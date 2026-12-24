@@ -9,3 +9,5 @@ React + XYFlow / REST + SSE / Hono / 原有 mini-workflow Core / SQLite，单包
 - 仅真实事件/产物展示日志。节点运行快照与编辑历史严格分离。阶段验收包括现有 core 测试、adapter/state/API 测试、浏览器编辑/运行/审批/刷新及 SSE 续传，最终验证生产入口。
 
 实现阶段由 README 和测试更新具体接口及限制。
+
+Phase 1：`pnpm dev` 启动 Vite 5173 与 Hono 3210；`pnpm build && pnpm start` 由 Hono 提供生产 SPA。React 19.3.1、Router 7.18.8、Vite 8.4.6、Tailwind 4.3.5 等已实际构建；62 项测试通过，生产健康接口与 SPA 路由通过，恶意 Origin 返回 403。主题支持 Light/Dark/System，后续阶段接入编辑和运行状态。
