@@ -1,0 +1,84 @@
+{
+  "name": "顺序执行",
+  "version": 0,
+  "definition": {
+    "id": "sequential",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "task",
+        "executor": "start",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      },
+      {
+        "id": "task",
+        "kind": "task",
+        "executor": "task",
+        "join": "all_success",
+        "config": {
+          "value": {
+            "message": "完成"
+          },
+          "delayMs": 300
+        },
+        "idempotent": true
+      },
+      {
+        "id": "end",
+        "kind": "task",
+        "executor": "end",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "task"
+      },
+      {
+        "from": "task",
+        "to": "end"
+      }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "start": {
+        "x": 300,
+        "y": 20
+      },
+      "task": {
+        "x": 300,
+        "y": 180
+      },
+      "end": {
+        "x": 300,
+        "y": 340
+      }
+    },
+    "viewport": {
+      "x": 20,
+      "y": 40,
+      "zoom": 1
+    },
+    "direction": "TB"
+  },
+  "meta": {
+    "start": {
+      "title": "开始",
+      "type": "start"
+    },
+    "task": {
+      "title": "处理输入",
+      "type": "task"
+    },
+    "end": {
+      "title": "结束",
+      "type": "end"
+    }
+  }
+}

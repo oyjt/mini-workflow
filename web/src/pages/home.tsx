@@ -1,3 +1,4 @@
+import { studioExamples } from '../../../studio/examples.ts'
 import {
   Dialog,
   DialogContent,
@@ -22,6 +23,7 @@ export function WorkflowList() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [query, setQuery] = useState('')
+  const [examplesOpen, setExamplesOpen] = useState(false)
   const [deleting, setDeleting] = useState<ParsedDocument | null>(null)
   const upload = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
@@ -64,6 +66,9 @@ export function WorkflowList() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setExamplesOpen(true)}>
+            示例模板
+          </Button>
           <input
             ref={upload}
             type="file"
@@ -196,6 +201,34 @@ export function WorkflowList() {
           ))}
         </div>
       )}
+      <Dialog open={examplesOpen} onOpenChange={setExamplesOpen}>
+        <DialogContent>
+          <DialogTitle>示例工作流</DialogTitle>
+          <DialogDescription>
+            选择示例建立独立模板，从编辑器运行。Agent 与受限脚本无外部副作用。
+          </DialogDescription>
+          <div className="grid gap-2">
+            {studioExamples.map((doc) => (
+              <button
+                className="flex items-center justify-between rounded-lg border bg-card p-3 text-left text-sm hover:border-primary"
+                key={doc.definition.id}
+                onClick={() => {
+                  setExamplesOpen(false)
+                  void action(async () => {
+                    const saved = await workflows.save(copyDocument(doc, doc.name))
+                    navigate('/workflows/' + saved.definition.id)
+                  })
+                }}
+              >
+                <span className="font-medium">{doc.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {doc.definition.nodes.length} 节点
+                </span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={Boolean(deleting)}
         onOpenChange={(open) => {

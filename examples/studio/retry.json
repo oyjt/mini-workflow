@@ -1,0 +1,89 @@
+{
+  "name": "失败重试",
+  "version": 0,
+  "definition": {
+    "id": "retry",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "task",
+        "executor": "start",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      },
+      {
+        "id": "retryTask",
+        "kind": "task",
+        "executor": "task",
+        "join": "all_success",
+        "config": {
+          "failAttempts": 1,
+          "delayMs": 150,
+          "value": "重试通过"
+        },
+        "idempotent": true,
+        "retry": {
+          "maxAttempts": 3,
+          "initialDelayMs": 400,
+          "multiplier": 2,
+          "maxDelayMs": 1000
+        }
+      },
+      {
+        "id": "end",
+        "kind": "task",
+        "executor": "end",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "retryTask"
+      },
+      {
+        "from": "retryTask",
+        "to": "end"
+      }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "start": {
+        "x": 300,
+        "y": 20
+      },
+      "retryTask": {
+        "x": 300,
+        "y": 180
+      },
+      "end": {
+        "x": 300,
+        "y": 340
+      }
+    },
+    "viewport": {
+      "x": 20,
+      "y": 40,
+      "zoom": 1
+    },
+    "direction": "TB"
+  },
+  "meta": {
+    "start": {
+      "title": "开始",
+      "type": "start"
+    },
+    "retryTask": {
+      "title": "第一次失败，自动重试",
+      "type": "task"
+    },
+    "end": {
+      "title": "结束",
+      "type": "end"
+    }
+  }
+}

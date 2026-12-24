@@ -89,16 +89,13 @@ function EditorContent() {
   const startRun = async () => {
     setSaving(true)
     try {
+      const input = z.json().parse(JSON.parse(inputText))
       const current = useEditorStore.getState()
       const doc =
         current.dirty || current.version === 0
           ? await workflows.save(current.document())
           : current.document()
-      const run = await runs.start(
-        doc.definition.id,
-        doc.version,
-        z.json().parse(JSON.parse(inputText)),
-      )
+      const run = await runs.start(doc.definition.id, doc.version, input)
       navigate('/runs/' + run.id)
     } catch (e) {
       useEditorStore.getState().setError(e instanceof Error ? e.message : '启动失败')
