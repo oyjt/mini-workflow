@@ -10,8 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json",
-    "lint": "oxlint src tests examples server scripts web/src web/vite.config.ts && oxfmt --check src tests examples server scripts web/src web/vite.config.ts",
-    "format": "oxfmt src tests examples server scripts web/src web/vite.config.ts",
+    "lint": "oxlint src tests examples server studio scripts web/src web/vite.config.ts && oxfmt --check src tests examples server studio scripts web/src web/vite.config.ts",
+    "format": "oxfmt src tests examples server studio scripts web/src web/vite.config.ts",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",

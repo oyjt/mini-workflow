@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { Button } from '../components/ui/button.tsx'
 import { Workflow, History } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
@@ -20,6 +22,9 @@ export function WorkflowList() {
       <div className="text-xs font-semibold uppercase tracking-widest text-primary">
         WORKSPACE / DAG
       </div>
+      <Button asChild className="float-right">
+        <Link to="/workflows/new">创建工作流</Link>
+      </Button>
       <h1 className="mt-3 text-3xl font-semibold tracking-tight">工作流</h1>
       <p className="mt-2 text-sm text-muted-foreground">设计、执行和追踪可恢复的 DAG 工作流。</p>
       <div className="mt-8 grid min-h-60 place-items-center rounded-xl border border-dashed bg-card text-center">

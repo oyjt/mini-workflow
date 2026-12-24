@@ -64,3 +64,5 @@
 React 19.3.1 与 XYFlow 13.1.0、Router 7、Zustand 5 均有兼容 peer；Vite 8.4.6、React plugin 6.4 与 Tailwind plugin 4.3.5 配套，Node 24 满足 engines。正式锁定以实际安装和编译验收为准。仅按需 registry、无 Vue/Monorepo。
 
 Phase 1 实际验证：官方 shadcn JSON registry `https://ui.shadcn.com/r/styles/new-york-v4/button.json` 成功读取 Button 源码，只调整本地 cn import（保留 MIT 许可来源）。AI Elements 旧域名 `https://elements.ai-sdk.dev/r/canvas.json` 返回 404；结合官方迁移公告，优先尝试新 registry，若不兼容则采用原生 React Flow，而不是维护已弃用包装。
+
+Phase 2 兼容性补充：旧 AI Elements 正确的 registry 路径是 `https://elements.ai-sdk.dev/api/registry/canvas.json`，已实际 200 并读取源码；新 shadcn 候选 canvas 路径 404，故直接复用 Canvas 源码并泛型化、调整背景（MIT）。安装的 XYFlow 13.1 已将旧 `applyNodeChanges` / `applyEdgeChanges` 公共导出替换为 `NodeChangeset.applyTo` / `EdgeChangeset.applyTo`；以已安装包 `src/hooks/useNodesEdgesState.ts` 和 `@xyflow/system/src/changes/index.ts` 为准，不降级、不依赖内部 store。节点采用真实 Handle，自定义分支端口。

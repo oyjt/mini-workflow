@@ -72,3 +72,12 @@
     outline-offset: 2px;
   }
 }
+.react-flow {
+  --xy-background-color: var(--background);
+  --xy-node-color: var(--foreground);
+  --xy-edge-stroke: var(--muted-foreground);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-minimap-background-color: var(--card);
+}
