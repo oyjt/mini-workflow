@@ -1,3 +1,4 @@
+import { EditorRecentRun } from '../components/workflow/editor-recent-run.tsx'
 import {
   Dialog,
   DialogContent,
@@ -6,7 +7,7 @@ import {
   DialogFooter,
 } from '../components/ui/dialog.tsx'
 import { useKeyboardShortcuts } from '../hooks/use-keyboard-shortcuts.ts'
-import { useReactFlow } from '@xyflow/react'
+import { getNodesBounds, getViewportForBounds } from '@xyflow/react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import {
   Undo2,
@@ -21,7 +22,7 @@ import { z } from 'zod'
 import { runs } from '../api/runs.ts'
 import { workflows } from '../api/client.ts'
 import { newWorkflowId, exportDocument } from '../lib/import-export.ts'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Save, Play } from 'lucide-react'
 import { validateDocument, emptyDocument } from '../../../studio/document.ts'
@@ -32,7 +33,7 @@ import { PropertyPanel } from '../components/workflow/property-panel.tsx'
 import { useEditorStore } from '../stores/editor-store.ts'
 
 function EditorContent() {
-  const { fitView } = useReactFlow()
+  const canvasRef = useRef<HTMLDivElement>(null)
   const [left, setLeft] = useState(true),
     [right, setRight] = useState(true),
     [runInput, setRunInput] = useState(false),
@@ -40,6 +41,9 @@ function EditorContent() {
   const undoCount = useEditorStore((s) => s.past.length),
     redoCount = useEditorStore((s) => s.future.length)
   const [navConfirm, setNavConfirm] = useState(false)
+  const [showLogs, setShowLogs] = useState(false)
+  const [spacing, setSpacing] = useState('compact')
+  const editingId = useEditorStore((s) => s.id)
   const { id } = useParams()
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true),
@@ -77,7 +81,7 @@ function EditorContent() {
     setSaving(true)
     try {
       const doc = await workflows.save(useEditorStore.getState().document())
-      load(doc)
+      useEditorStore.getState().markSaved(doc)
       useEditorStore.getState().setError('保存成功')
       if (id === 'new') navigate('/workflows/' + doc.definition.id, { replace: true })
     } catch (e) {
@@ -95,6 +99,7 @@ function EditorContent() {
         current.dirty || current.version === 0
           ? await workflows.save(current.document())
           : current.document()
+      if (current.dirty || current.version === 0) useEditorStore.getState().markSaved(doc)
       const run = await runs.start(doc.definition.id, doc.version, input)
       navigate('/runs/' + run.id)
     } catch (e) {
@@ -123,8 +128,29 @@ function EditorContent() {
     return () => window.removeEventListener('beforeunload', before)
   }, [])
   const autoLayout = (direction: 'LR' | 'TB') => {
-    useEditorStore.getState().layout(direction)
-    requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 250 }))
+    useEditorStore
+      .getState()
+      .layout(
+        direction,
+        spacing === 'compact'
+          ? { node: 48, rank: 58 }
+          : spacing === 'wide'
+            ? { node: 100, rank: 150 }
+            : { node: 65, rank: 100 },
+      )
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    const store = useEditorStore.getState()
+    if (bounds && store.nodes.length)
+      store.setViewport(
+        getViewportForBounds(
+          getNodesBounds(store.nodes),
+          bounds.width,
+          bounds.height,
+          0.1,
+          1.2,
+          0.12,
+        ),
+      )
   }
   if (loading || loadError)
     return (
@@ -206,6 +232,17 @@ function EditorContent() {
               <option value="TB">从上向下</option>
             </select>
           </label>
+          <select
+            aria-label="布局间距"
+            title="布局间距"
+            value={spacing}
+            onChange={(e) => setSpacing(e.target.value)}
+            className="rounded-md border p-1.5 text-xs"
+          >
+            <option value="compact">紧凑</option>
+            <option value="normal">标准</option>
+            <option value="wide">宽松</option>
+          </select>
           <Button
             aria-label="切换节点面板"
             title="切换节点面板"
@@ -258,7 +295,7 @@ function EditorContent() {
             </>
           )}
           <Panel id="canvas" minSize="240px">
-            <div className="relative h-full min-w-0 bg-background">
+            <div ref={canvasRef} className="relative h-full min-w-0 bg-background">
               <WorkflowCanvas />
               {error && (
                 <div
@@ -281,6 +318,19 @@ function EditorContent() {
             </>
           )}
         </Group>
+      </div>
+      <div className="shrink-0 border-t bg-card">
+        <div className="flex h-9 items-center justify-between px-3 text-xs">
+          <span className="font-medium">执行日志 / 输出</span>
+          <Button variant="ghost" size="sm" onClick={() => setShowLogs((v) => !v)}>
+            {showLogs ? '折叠' : '展开'}
+          </Button>
+        </div>
+        {showLogs && (
+          <div className="h-40 border-t">
+            <EditorRecentRun workflowId={editingId} />
+          </div>
+        )}
       </div>
       <Dialog open={runInput} onOpenChange={setRunInput}>
         <DialogContent showCloseButton={false}>

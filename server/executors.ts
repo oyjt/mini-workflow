@@ -32,19 +32,20 @@ export function createRegistry(): ExecutorRegistry {
     .register('end', ({ upstream }) => upstream)
     .register('condition', ({ config, upstream, input }) => {
       const c = conditionConfigSchema.parse(config ?? {})
-      const value =
-        c.source && Object.hasOwn(upstream, c.source)
+      const value = c.source
+        ? Object.hasOwn(upstream, c.source)
           ? (upstream[c.source] ?? null)
-          : Object.keys(upstream).length === 1
-            ? (Object.values(upstream)[0] ?? null)
-            : input
+          : null
+        : Object.keys(upstream).length === 1
+          ? (Object.values(upstream)[0] ?? null)
+          : input
       return { result: conditionsMatch(c.rule, value), value }
     })
     .register('task', async ({ config, input, upstream, signal, attempt }) => {
       const c = taskConfigSchema.parse(config ?? {})
       await delay(c.delayMs, undefined, { signal })
       if (attempt <= c.failAttempts) throw new RetryableError('配置的模拟失败')
-      return c.value ?? { input, upstream }
+      return c.value === undefined ? { input, upstream } : c.value
     })
     .register('script', ({ config, input, upstream }) => {
       const c = scriptConfigSchema.parse(config ?? {})

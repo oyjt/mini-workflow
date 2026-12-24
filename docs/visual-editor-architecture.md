@@ -11,3 +11,14 @@ React + XYFlow / REST + SSE / Hono / 原有 mini-workflow Core / SQLite，单包
 实现阶段由 README 和测试更新具体接口及限制。
 
 Phase 1：`pnpm dev` 启动 Vite 5173 与 Hono 3210；`pnpm build && pnpm start` 由 Hono 提供生产 SPA。React 19.3.1、Router 7.18.8、Vite 8.4.6、Tailwind 4.3.5 等已实际构建；62 项测试通过，生产健康接口与 SPA 路由通过，恶意 Origin 返回 403。主题支持 Light/Dark/System，后续阶段接入编辑和运行状态。
+
+## 实际模块与执行协议
+
+- `studio/document.ts`：跨端 Zod document/layout/meta schema、节点默认配置/端口、纯图校验；`studio/examples.ts` 七个可移植模板。
+- `web/src/lib/adapter.ts`：适配器只序列化 definition 与 layout，UI selection/dragging/measured/run status 不写回定义；`editor-store.ts` 使用 XYFlow 13.1 官方 Changeset.applyTo、addEdge/reconnectEdge；最多 50 条语义 Snapshot，连续拖拽只记一次。Dagre 批量布局，LR/TB 端口对应方向。
+- `server/storage.ts` 继承原 SQLiteStore，共享一连接和事务，`studio_workflows` 表版本乐观锁。Core 的可选 immutable metadata 只保存 JSON，不理解 UI；运行模板/布局在 createRun 同事务写入，历史不受模板删除/更新影响。
+- `server/executors.ts`：明确白名单七类节点，无 Shell/文件/网络能力。Start 和 End 是真实可持久化的普通执行器，分别转交输入与汇总选中上游；Approval 为原生审批状态。Condition 用 Core conditionsMatch 生成 result 布尔值，true/false 源 Handle 精确对应 JSON when。修复原 Core 在汇合时误传未选中边的上游输出，真实 attempt input 与 route_selected 同事务记录。
+- `server/service.ts` 只组织入口，状态转换仍由 WorkflowEngine。重启扫描 interruptedIds 调用 recover，暂停/取消/不确定保持原政策；幂等且有预算才允许恢复，人工核实需 reason。运行列表以及只读画布不修改模板。
+- `server/routes/runs.ts`：持久化 workflow event ID、Last-Event-ID（也支持 after cursor），先订阅后从 SQLite 读取历史，提交后通知只唤醒；循环比较 generation 防止 replay/subscribe/等待竞态，分批发送事件、权威 snapshot，关闭连接清理订阅。15 秒仅心跳/快照，不用来模拟进度。Run Store 校验 run ID、递增 cursor 去重；EventSource 原生断线重连。
+- `web/src/pages`：模板列表、工作流画布、运行列表、只读运行详情；路由拆包 lazy load 画布，浏览器只导入纯 core 类型/schema/graph，不包含 node:sqlite。
+- API：`GET/POST /api/workflows`，`GET/PUT/DELETE /api/workflows/:id`（版本校验），`POST /api/workflows/:id/validate`、`POST /api/workflows/:id/runs`；`GET /api/runs`、`GET /api/runs/:id`、`GET /api/runs/:id/events`，`POST /api/runs/:id/{pause,resume,cancel}`、`POST /api/runs/:id/nodes/:nodeId/{approve,reconcile}`。所有修改接口 JSON、Zod 校验，Host/Origin 校验以及 2MB body limit。

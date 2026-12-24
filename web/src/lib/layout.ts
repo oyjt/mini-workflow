@@ -5,7 +5,7 @@ export function layoutNodes(
   nodes: StudioNode[],
   edges: StudioEdge[],
   direction: 'LR' | 'TB',
-  spacing = { node: 60, rank: 100 },
+  spacing = { node: 48, rank: 58 },
 ): StudioNode[] {
   const graph = new dagre.graphlib.Graph()
     .setDefaultEdgeLabel(() => ({}))

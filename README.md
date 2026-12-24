@@ -81,3 +81,53 @@ await engine.resume(id)
 - [架构与各阶段设计](docs/architecture.md)
 
 **限制**：单进程、静态有向无环图、一个 SQLite 文件唯一活动调度器、协作式超时/取消。未实现可视化、HTTP 服务、分布式/Cron、多租户、运行中改图、通用有环图、完整事件溯源、真实 Sandbox。任意外部效果不能保证 exactly-once；非幂等未知结果需人工核实。Agent 示例是确定性 Mock，不代表实际模型质量。
+
+## 可视化分支：Workflow Studio
+
+`visual-editor` 是独立分支，保留 `main` 的 Core CLI 示例和测试。单包新增 React 19 + React Flow 13 + Zustand + Tailwind CSS 4 + shadcn/ui、Dagre、Hono、SSE，官方 AI Elements Canvas registry 源码轻量适配。
+
+```bash
+git clone -b visual-editor https://github.com/oyjt/mini-workflow.git
+cd mini-workflow
+pnpm install --frozen-lockfile
+pnpm dev
+# 浏览器打开 http://127.0.0.1:5173（后端 3210）
+
+# 生产模式
+pnpm build
+pnpm start
+# 浏览器打开 http://127.0.0.1:3210
+```
+
+Node.js 24 LTS。服务仅绑定 loopback，SQLite 默认 `.studio/workflows.sqlite`；可通过 `STUDIO_DB` 指定本地文件、`PORT` 修改生产端口。不要将无认证的本地工具直接暴露到公网。建议关闭其他同一数据库的调度器后启动；不支持同一 DB 的多进程调度。
+
+### 使用
+
+1. 创建空工作流，或从「示例模板」选择七个可运行模板（也可以导入 `examples/studio/*.json`）。拖拽或点击添加节点，连接 Handle，配置属性，校验并保存。
+2. 支持批量选中、拖拽、连线重连、删除、撤销/重做（Ctrl/Cmd+Z / Shift+Z）、复制/粘贴（Ctrl/Cmd+C/V）、保存（Ctrl/Cmd+S）、LR/TB 自动布局、折叠/拖动侧栏、主题切换。
+3. 点击运行，输入 JSON。运行记录以冻结 Definition、Layout、UI metadata 渲染；编辑原模板不影响历史。
+4. 运行详情通过 SQLite 事件 + SSE 显示节点实际状态、路由、尝试、输入输出、审批。断线自动续传，刷新重放历史并取得权威快照。暂停阻止领取新任务，恢复继续原运行，取消发出协作式 AbortSignal。
+5. 如果进程异常退出，重新启动服务后由 Core 识别中断；可安全重试的运行停在 paused 边界，点击恢复；非幂等外部结果未知时需先填写人工核实依据，选择确认成功、失败或显式授权重试。不会盲目重跑成功节点。
+6. 软件研发示例通过 Mock Agent 模拟需求、设计、规划、前端/后端并行、审查、测试、审批、交付；将测试节点「模拟测试不通过」勾选，实际进入失败报告分支而不是循环返工。
+
+### 开发与验证
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm exec playwright install chromium
+pnpm test:e2e
+pnpm examples:export
+```
+
+Playwright 可选使用系统 Chromium：设置 `CHROMIUM_PATH` 为可执行文件路径；CI 使用官方 Playwright 浏览器。单元/集成与浏览器测试互相隔离，E2E 启动临时数据库和真实生产服务器。
+
+- [源码调研 / AI Elements 能力审计](docs/visual-editor-research.md)
+- [可视化架构](docs/visual-editor-architecture.md)
+- [开发验收报告](docs/visual-editor-delivery.md)
+
+### 安全与限制
+
+Script 只提供 identity/count/sum 纯 JSON 操作，Agent 只生成明确标注 simulated 的模拟产物与真实运行事件，不访问宿主机目录、Shell、模型 API 或工具。节点配置使用 JSON 与 Zod，条件不执行 JavaScript；不存在虚构工具调用或推理记录。原 Core 的独立 AI SDK Executor 示例仍可运行，核心引擎无 AI SDK 强制依赖。外部副作用不保证 exactly-once，单进程运行；暂不实现认证、多用户、循环图、分布式调度和正式 agent-workbench 集成。

@@ -10,8 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json",
-    "lint": "oxlint src tests examples server studio scripts web/src web/vite.config.ts && oxfmt --check src tests examples server studio scripts web/src web/vite.config.ts",
-    "format": "oxfmt src tests examples server studio scripts web/src web/vite.config.ts",
+    "lint": "oxlint src tests examples server studio scripts web/src web/vite.config.ts && oxfmt --check src tests examples server studio scripts web/src web/vite.config.ts playwright.config.ts vitest.config.ts",
+    "format": "oxfmt src tests examples server studio scripts web/src web/vite.config.ts playwright.config.ts vitest.config.ts",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
@@ -24,7 +24,8 @@
     "example:ai-sdk": "node examples/ai-sdk-executor.ts",
     "dev": "node scripts/dev.ts",
     "start": "node server/index.ts",
-    "examples:export": "node scripts/export-examples.ts"
+    "examples:export": "node scripts/export-examples.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",

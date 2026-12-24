@@ -67,7 +67,7 @@ export function RunList() {
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/50 text-xs text-muted-foreground">
               <tr>
-                {['工作流', '状态', '开始时间', '耗时', '失败节点', '详情'].map((h) => (
+                {['工作流', '状态', '开始时间', '结束时间', '耗时', '失败节点', '详情'].map((h) => (
                   <th className="px-4 py-3" key={h}>
                     {h}
                   </th>
@@ -83,6 +83,11 @@ export function RunList() {
                   </td>
                   <td className="px-4 py-3">{runLabels[run.status]}</td>
                   <td className="px-4 py-3 text-xs">{new Date(run.createdAt).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-xs">
+                    {['succeeded', 'failed', 'cancelled'].includes(run.status)
+                      ? new Date(run.updatedAt).toLocaleString()
+                      : '—'}
+                  </td>
                   <td className="px-4 py-3">{(elapsed(run) / 1000).toFixed(2)} s</td>
                   <td className="px-4 py-3">
                     {Object.values(run.nodes).filter((n) => n.status === 'failed').length}

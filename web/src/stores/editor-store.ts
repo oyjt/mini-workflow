@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { addEdge, NodeChangeset, EdgeChangeset } from '@xyflow/react'
+import { addEdge, NodeChangeset, EdgeChangeset, reconnectEdge } from '@xyflow/react'
 import type { Connection, NodeChange, EdgeChange, Viewport, XYPosition } from '@xyflow/react'
 import { defaultNode, palette, edgeHandle } from '../../../studio/document.ts'
 import type { StudioNodeType, WorkflowDocument, NodeMeta } from '../../../studio/document.ts'
@@ -20,6 +20,7 @@ type State = FlowData & {
   saved: string
   clipboard?: { nodes: StudioNode[]; edges: StudioEdge[] }
   load: (doc: WorkflowDocument) => void
+  markSaved: (doc: WorkflowDocument) => void
   document: () => WorkflowDocument
   rename: (name: string) => void
   setViewport: (viewport: Viewport) => void
@@ -36,7 +37,7 @@ type State = FlowData & {
   redo: () => void
   copy: () => void
   paste: () => void
-  layout: (dir: 'LR' | 'TB') => void
+  layout: (dir: 'LR' | 'TB', spacing?: { node: number; rank: number }) => void
   setError: (message: string) => void
 }
 const MAX = 50
@@ -45,7 +46,8 @@ function document(s: State) {
 }
 function fingerprint(doc: WorkflowDocument) {
   const { viewport: _, ...layout } = doc.layout
-  return JSON.stringify({ ...doc, layout })
+  const { version: __, ...rest } = doc
+  return JSON.stringify({ ...rest, layout })
 }
 function entry(s: State, previous = document(s)) {
   return { past: [...s.past, previous].slice(-MAX), future: [], dirty: true }
@@ -104,6 +106,16 @@ export const useEditorStore = create<State>((set, get) => ({
       future: [],
       dragBefore: undefined,
       saved: fingerprint(doc),
+    }),
+  markSaved: (doc) =>
+    set({
+      ...toFlow(doc),
+      version: doc.version,
+      saved: fingerprint(doc),
+      name: doc.name,
+      dirty: false,
+      error: '',
+      dragBefore: undefined,
     }),
   document: () => document(get()),
   rename: (name) => {
@@ -170,7 +182,13 @@ export const useEditorStore = create<State>((set, get) => ({
       edge.data?.definition.when
     )
       next.data = { definition: { ...next.data!.definition, when: edge.data.definition.when } }
-    set({ ...entry(s), edges: s.edges.map((e) => (e.id === edge.id ? next : e)), error: '' })
+    set({
+      ...entry(s),
+      edges: reconnectEdge(edge, c, s.edges, { shouldReplaceId: false }).map((e) =>
+        e.id === edge.id ? next : e,
+      ),
+      error: '',
+    })
   },
   add: (type, position) => {
     const id = 'n' + crypto.randomUUID().replaceAll('-', ''),
@@ -316,9 +334,9 @@ export const useEditorStore = create<State>((set, get) => ({
       clipboard: { nodes, edges },
     })
   },
-  layout: (direction) => {
+  layout: (direction, spacing) => {
     const s = get()
-    set({ ...entry(s), direction, nodes: layoutNodes(s.nodes, s.edges, direction) })
+    set({ ...entry(s), direction, nodes: layoutNodes(s.nodes, s.edges, direction, spacing) })
   },
   setError: (error) => set({ error }),
 }))

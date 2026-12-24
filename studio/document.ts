@@ -123,8 +123,17 @@ export function validateDocument(input: unknown): ParsedDocument {
     const m = doc.meta[n.id]
     if (!m || !doc.layout.nodes[n.id]) throw Error('缺少节点布局或名称：' + n.id)
     if (m.type !== inferType(n)) throw Error('节点类型与执行器不一致：' + n.id)
+    if (n.kind === 'task' && !nodeTypeSchema.safeParse(n.executor).success)
+      throw Error('Studio 未注册执行器：' + n.executor)
     if (m.type === 'approval' && (n.retry || n.timeoutMs)) throw Error('审批不支持重试和超时')
-    if (m.type === 'condition') conditionConfigSchema.parse(n.config ?? {})
+    if (m.type === 'condition') {
+      const config = conditionConfigSchema.parse(n.config ?? {})
+      if (
+        config.source &&
+        !doc.definition.edges.some((e) => e.from === config.source && e.to === n.id)
+      )
+        throw Error('条件来源必须是直接上游节点：' + n.id)
+    }
     if (m.type === 'agent') agentConfigSchema.parse(n.config ?? {})
     if (m.type === 'script') scriptConfigSchema.parse(n.config ?? {})
     if (m.type === 'task' && n.executor === 'task') taskConfigSchema.parse(n.config ?? {})

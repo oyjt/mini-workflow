@@ -1,3 +1,5 @@
+import { useReactFlow } from '@xyflow/react'
+import { Group, Panel, Separator } from 'react-resizable-panels'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff } from 'lucide-react'
@@ -20,7 +22,9 @@ function JsonView({ title, value }: { title: string; value: unknown }) {
     </section>
   )
 }
-export function RunDetail() {
+function RunDetailContent() {
+  const { setCenter } = useReactFlow()
+  const [showLogs, setShowLogs] = useState(true)
   const { id = '' } = useParams()
   useWorkflowEvents(id)
   const run = useRunStore((s) => s.run),
@@ -58,213 +62,250 @@ export function RunDetail() {
   }
   const terminal = ['succeeded', 'failed', 'cancelled'].includes(run.status)
   return (
-    <ReactFlowProvider>
-      <div className="flex h-full flex-col">
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4">
-          <Link aria-label="返回执行记录" to="/runs">
-            <ArrowLeft size={19} />
-          </Link>
-          <span className="font-semibold">{doc.name}</span>
-          <span className="rounded-md bg-muted px-2 py-1 text-xs">{runLabels[run.status]}</span>
-          <span className="hidden text-xs text-muted-foreground sm:block">
-            v{doc.version} · {(elapsed(run) / 1000).toFixed(2)} s
+    <div className="flex h-full flex-col">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4">
+        <Link aria-label="返回执行记录" to="/runs">
+          <ArrowLeft size={19} />
+        </Link>
+        <span className="font-semibold">{doc.name}</span>
+        <span data-testid="run-status" className="rounded-md bg-muted px-2 py-1 text-xs">
+          {runLabels[run.status]}
+        </span>
+        <span className="hidden text-xs text-muted-foreground sm:block">
+          v{doc.version} · {(elapsed(run) / 1000).toFixed(2)} s
+        </span>
+        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          {connection === 'connected' ? (
+            <Wifi size={15} className="text-emerald-500" />
+          ) : (
+            <WifiOff size={15} />
+          )}
+          <span>
+            {connection === 'connected'
+              ? '实时连接'
+              : connection === 'connecting'
+                ? '连接中'
+                : '正在重连'}
           </span>
-          <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-            {connection === 'connected' ? (
-              <Wifi size={15} className="text-emerald-500" />
-            ) : (
-              <WifiOff size={15} />
-            )}
-            <span>
-              {connection === 'connected'
-                ? '实时连接'
-                : connection === 'connecting'
-                  ? '连接中'
-                  : '正在重连'}
-            </span>
-            {!terminal && (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    busy || !['running', 'waiting_approval', 'pending'].includes(run.status)
-                  }
-                  onClick={() => void action(() => runs.control(id, 'pause'))}
-                >
-                  <Pause size={15} />
-                  暂停
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || !['paused', 'waiting_approval', 'pending'].includes(run.status)}
-                  onClick={() => void action(() => runs.control(id, 'resume'))}
-                >
-                  <Play size={15} />
-                  恢复
-                </Button>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={busy || run.cancelRequested}
-                  onClick={() => void action(() => runs.control(id, 'cancel'))}
-                >
-                  <Square size={15} />
-                  取消
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-        {error && (
-          <div role="alert" className="border-b bg-card p-2 text-xs text-destructive">
-            {error}
-          </div>
-        )}
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_330px]">
-          <div className="flex min-h-0 flex-col">
-            <div className="min-h-0 flex-1">
-              <WorkflowCanvas readonly flow={flow} onSelect={setSelected} />
-            </div>
-            <div className="h-48 shrink-0 border-t bg-card">
-              <RunLogPanel events={events} />
-            </div>
-          </div>
-          <aside className="overflow-auto border-l bg-card p-4">
-            <h2 className="mb-3 text-sm font-semibold">执行详情</h2>
-            {node && def ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-medium">{meta?.title ?? selected}</h3>
-                  <span className={'text-xs ' + statusInfo[node.status].className}>
-                    {statusInfo[node.status].label}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">{node.attempts} 次执行尝试</p>
-                {node.error && (
-                  <p className="rounded-md border border-destructive/50 p-2 text-sm text-destructive">
-                    {node.error}
-                  </p>
-                )}
-                <JsonView title="实际输入" value={node.input} />
-                <JsonView title="输出 / 产物" value={node.output} />
-                <JsonView title="节点配置" value={def.config} />
-                <JsonView title="执行尝试" value={node.attemptHistory} />
-                {node.status === 'waiting_approval' && (
-                  <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
-                    <div className="flex gap-2 text-sm font-semibold text-amber-600">
-                      <ShieldCheck size={17} />
-                      等待人工审批
-                    </div>
-                    <div className="flex gap-2">
-                      <Button
-                        disabled={busy}
-                        size="sm"
-                        onClick={() => void action(() => runs.approve(id, selected, true))}
-                      >
-                        批准
-                      </Button>
-                      <Button
-                        disabled={busy}
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => void action(() => runs.approve(id, selected, false))}
-                      >
-                        拒绝
-                      </Button>
-                    </div>
-                  </div>
-                )}
-                {node.status === 'uncertain' && (
-                  <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
-                    <h3 className="text-sm font-semibold text-amber-600">核实外部执行结果</h3>
-                    <input
-                      aria-label="核实依据"
-                      placeholder="填写核实依据"
-                      className="w-full rounded border p-2 text-xs"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                    />
-                    <textarea
-                      aria-label="核实输出"
-                      className="w-full rounded border p-2 font-mono text-xs"
-                      value={result}
-                      onChange={(e) => setResult(e.target.value)}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        disabled={busy || !reason.trim()}
-                        onClick={() =>
-                          void action(() =>
-                            runs.reconcile(id, selected, {
-                              action: 'succeeded',
-                              reason,
-                              output: z.json().parse(JSON.parse(result)),
-                            }),
-                          )
-                        }
-                      >
-                        确认成功
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy || !reason.trim()}
-                        onClick={() =>
-                          void action(() =>
-                            runs.reconcile(id, selected, {
-                              action: 'failed',
-                              reason,
-                              error: '人工核实失败',
-                            }),
-                          )
-                        }
-                      >
-                        确认失败
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy || !reason.trim() || run.cancelRequested}
-                        onClick={() =>
-                          void action(() =>
-                            runs.reconcile(id, selected, { action: 'retry', reason }),
-                          )
-                        }
-                      >
-                        授权一次重试
-                      </Button>
-                    </div>
-                  </div>
-                )}
-                <div className="max-h-60 overflow-auto border rounded-md">
-                  <RunLogPanel events={events} nodeId={selected} />
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  选择画布节点，查看实际输入、输出和审批。
-                </p>
-                {Object.values(run.nodes)
-                  .filter((n) => n.status === 'waiting_approval' || n.status === 'uncertain')
-                  .map((n) => (
-                    <Button
-                      key={n.id}
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => setSelected(n.id)}
-                    >
-                      {doc.meta[n.id]?.title ?? n.id} · {statusInfo[n.status].label}
-                    </Button>
-                  ))}
-              </div>
-            )}
-          </aside>
+          {!terminal && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !['running', 'waiting_approval', 'pending'].includes(run.status)}
+                onClick={() => void action(() => runs.control(id, 'pause'))}
+              >
+                <Pause size={15} />
+                暂停
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !['paused', 'waiting_approval', 'pending'].includes(run.status)}
+                onClick={() => void action(() => runs.control(id, 'resume'))}
+              >
+                <Play size={15} />
+                恢复
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={busy || run.cancelRequested}
+                onClick={() => void action(() => runs.control(id, 'cancel'))}
+              >
+                <Square size={15} />
+                取消
+              </Button>
+            </>
+          )}
         </div>
       </div>
+      {error && (
+        <div role="alert" className="border-b bg-card p-2 text-xs text-destructive">
+          {error}
+        </div>
+      )}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_330px]">
+        <div className="flex min-h-0 flex-col">
+          <Group orientation="vertical">
+            <Panel id="run-canvas" minSize="220px">
+              <div className="relative h-full">
+                <WorkflowCanvas readonly flow={flow} onSelect={setSelected} />
+                <Button
+                  className="absolute top-2 right-2"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowLogs((v) => !v)}
+                >
+                  {showLogs ? '折叠日志' : '展开日志'}
+                </Button>
+              </div>
+            </Panel>
+            {showLogs && (
+              <>
+                <Separator className="h-1 bg-border hover:bg-primary/40" />
+                <Panel id="logs" defaultSize="190px" minSize="100px">
+                  <div className="h-full bg-card">
+                    <RunLogPanel events={events} />
+                  </div>
+                </Panel>
+              </>
+            )}
+          </Group>
+        </div>
+        <aside className="overflow-auto border-l bg-card p-4">
+          <h2 className="mb-3 text-sm font-semibold">执行详情</h2>
+          {node && def ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-medium">{meta?.title ?? selected}</h3>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const pos = doc.layout.nodes[selected]
+                    if (pos) void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
+                  }}
+                >
+                  定位
+                </Button>
+                <span className={'text-xs ' + statusInfo[node.status].className}>
+                  {statusInfo[node.status].label}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">{node.attempts} 次执行尝试</p>
+              {node.error && (
+                <p className="rounded-md border border-destructive/50 p-2 text-sm text-destructive">
+                  {node.error}
+                </p>
+              )}
+              <JsonView title="实际输入" value={node.input} />
+              <JsonView title="输出 / 产物" value={node.output} />
+              <JsonView title="节点配置" value={def.config} />
+              <JsonView title="执行尝试" value={node.attemptHistory} />
+              {node.status === 'waiting_approval' && (
+                <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
+                  <div className="flex gap-2 text-sm font-semibold text-amber-600">
+                    <ShieldCheck size={17} />
+                    等待人工审批
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      disabled={busy}
+                      size="sm"
+                      onClick={() => void action(() => runs.approve(id, selected, true))}
+                    >
+                      批准
+                    </Button>
+                    <Button
+                      disabled={busy}
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => void action(() => runs.approve(id, selected, false))}
+                    >
+                      拒绝
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {node.status === 'uncertain' && (
+                <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
+                  <h3 className="text-sm font-semibold text-amber-600">核实外部执行结果</h3>
+                  <input
+                    aria-label="核实依据"
+                    placeholder="填写核实依据"
+                    className="w-full rounded border p-2 text-xs"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                  <textarea
+                    aria-label="核实输出"
+                    className="w-full rounded border p-2 font-mono text-xs"
+                    value={result}
+                    onChange={(e) => setResult(e.target.value)}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      disabled={busy || !reason.trim()}
+                      onClick={() =>
+                        void action(() =>
+                          runs.reconcile(id, selected, {
+                            action: 'succeeded',
+                            reason,
+                            output: z.json().parse(JSON.parse(result)),
+                          }),
+                        )
+                      }
+                    >
+                      确认成功
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !reason.trim()}
+                      onClick={() =>
+                        void action(() =>
+                          runs.reconcile(id, selected, {
+                            action: 'failed',
+                            reason,
+                            error: '人工核实失败',
+                          }),
+                        )
+                      }
+                    >
+                      确认失败
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy || !reason.trim() || run.cancelRequested}
+                      onClick={() =>
+                        void action(() => runs.reconcile(id, selected, { action: 'retry', reason }))
+                      }
+                    >
+                      授权一次重试
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div className="max-h-60 overflow-auto border rounded-md">
+                <RunLogPanel events={events} nodeId={selected} />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                选择画布节点，查看实际输入、输出和审批。
+              </p>
+              {Object.values(run.nodes)
+                .filter((n) => n.status === 'waiting_approval' || n.status === 'uncertain')
+                .map((n) => (
+                  <Button
+                    key={n.id}
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      setSelected(n.id)
+                      const pos = doc.layout.nodes[n.id]
+                      if (pos) void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
+                    }}
+                  >
+                    {doc.meta[n.id]?.title ?? n.id} · {statusInfo[n.status].label}
+                  </Button>
+                ))}
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+export function RunDetail() {
+  return (
+    <ReactFlowProvider>
+      <RunDetailContent />
     </ReactFlowProvider>
   )
 }

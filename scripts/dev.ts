@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process'
 const children = [
   spawn(process.execPath, ['--watch', 'server/index.ts'], { stdio: 'inherit' }),
-  spawn('pnpm', ['exec', 'vite', '--config', 'web/vite.config.ts'], {
+  spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'web/vite.config.ts'], {
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   }),
 ]
 let stopping = false

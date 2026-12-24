@@ -1,0 +1,193 @@
+import { test, expect, type Page, type Locator } from '@playwright/test'
+import { emptyDocument, defaultNode } from '../../studio/document.ts'
+import type { WorkflowRun } from '../../src/types.ts'
+import { mkdirSync } from 'node:fs'
+
+const node = (page: Page, id: string) => page.locator('.react-flow__node[data-id="' + id + '"]')
+async function connect(page: Page, source: Locator, target: Locator) {
+  const a = await source.boundingBox(),
+    b = await target.boundingBox()
+  if (!a || !b) throw Error('找不到端口')
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 15 })
+  await page.mouse.up()
+}
+async function choice(page: Page, name: string) {
+  await page.goto('/')
+  await page.getByRole('button', { name: '示例模板' }).click()
+  await page.getByRole('button', { name: new RegExp(name) }).click()
+  await page.waitForURL(/\/workflows\/w/)
+  await expect(page.getByRole('button', { name: '校验', exact: true })).toBeVisible()
+}
+async function execute(page: Page, input: unknown = null) {
+  await page.getByRole('button', { name: '运行', exact: true }).click()
+  await page.getByRole('textbox', { name: '工作流输入' }).fill(JSON.stringify(input))
+  await page.getByRole('button', { name: '开始执行' }).click()
+  await page.waitForURL(/\/runs\//)
+}
+const screen = process.env.STUDIO_SCREENSHOTS
+async function screenshot(page: Page, name: string) {
+  if (screen) {
+    mkdirSync(screen, { recursive: true })
+    await page.screenshot({ path: screen + '/' + name + '.png' })
+  }
+}
+test('真实画布拖拽、连线、删除、重连、历史、保存刷新及导出导入', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/')
+  await page.getByRole('link', { name: '创建工作流' }).click()
+  await expect(page.locator('.react-flow__node')).toHaveCount(2)
+  await page.getByRole('textbox', { name: '工作流名称' }).fill('E2E 编排')
+  const canvas = page.locator('.react-flow')
+  await page
+    .getByRole('button', { name: /普通任务/ })
+    .dragTo(canvas, { targetPosition: { x: 330, y: 260 } })
+  await expect(page.locator('.react-flow__node')).toHaveCount(3)
+  const task = page.locator('.react-flow__node').filter({ hasText: '普通任务' }).first()
+  const taskId = await task.getAttribute('data-id')
+  expect(taskId).toBeTruthy()
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.locator('.react-flow__node')).toHaveCount(2)
+  await page.getByRole('button', { name: '重做', exact: true }).click()
+  await expect(page.locator('.react-flow__node')).toHaveCount(3)
+  // 删除默认 start→end，再使用真实 Handle 鼠标连线。
+  await page.locator('.react-flow__edge').first().click({ force: true })
+  await page.keyboard.press('Delete')
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0)
+  await connect(
+    page,
+    node(page, 'start').locator('.react-flow__handle.source'),
+    node(page, taskId!).locator('.react-flow__handle.target'),
+  )
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+  await connect(
+    page,
+    node(page, taskId!).locator('.react-flow__handle.source'),
+    node(page, 'end').locator('.react-flow__handle.target'),
+  )
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2)
+  // 拖动真实边的目标 anchor 到另一 Handle，再撤销重连。
+  const sourceEdge = page.locator('.react-flow__edge[data-id="start:' + taskId + '"]')
+  await connect(
+    page,
+    sourceEdge.locator('.react-flow__edgeupdater-target'),
+    node(page, 'end').locator('.react-flow__handle.target'),
+  )
+  await expect(page.locator('.react-flow__edge[data-id="start:end"]')).toHaveCount(1)
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(sourceEdge).toHaveCount(1)
+  // 重复连接被拒绝。
+  await connect(
+    page,
+    node(page, 'start').locator('.react-flow__handle.source'),
+    node(page, taskId!).locator('.react-flow__handle.target'),
+  )
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2)
+  await page.getByLabel('自动布局').selectOption('LR')
+  await page.getByRole('button', { name: '校验', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('校验通过')
+  await node(page, taskId!).click()
+  await page.getByRole('textbox', { name: '节点名称' }).fill('编辑任务')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.waitForURL(/\/workflows\/w/)
+  await page.reload()
+  await expect(page.getByText('编辑任务', { exact: true })).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出', exact: true }).click()
+  const file = await download
+  const path = await file.path()
+  await page.getByRole('link', { name: '工作流', exact: true }).click()
+  await page.locator('input[type=file]').setInputFiles(path!)
+  await page.waitForURL(/\/workflows\/w/)
+  await expect(page.getByText('编辑任务', { exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻结', async ({
+  page,
+  context,
+  request,
+}) => {
+  await choice(page, '软件研发 Agent 工作流')
+  await page.getByLabel('自动布局').selectOption('TB')
+  // 自动布局完成后整图位于画布内，防止旧测量/动画导致保存截断视口。
+  await expect
+    .poll(async () =>
+      page.locator('.react-flow').evaluate((root) => {
+        const frame = root.getBoundingClientRect()
+        return [...root.querySelectorAll('.react-flow__node')].every((n) => {
+          const r = n.getBoundingClientRect()
+          return (
+            r.top >= frame.top - 2 &&
+            r.bottom <= frame.bottom + 2 &&
+            r.left >= frame.left - 2 &&
+            r.right <= frame.right + 2
+          )
+        })
+      }),
+    )
+    .toBe(true)
+
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('保存成功')
+  const workflowUrl = page.url()
+  await page.waitForTimeout(350) // 等待真实视口动画结束再截图。
+  await screenshot(page, '01-editor')
+  await execute(page, { requirement: '实现可视化 DAG 工作流' })
+  await expect(page.getByTestId('run-status')).toHaveText('待审批', { timeout: 15000 })
+  await page.reload()
+  await expect(page.getByTestId('run-status')).toHaveText('待审批')
+  await page.getByRole('button', { name: /交付审批.*待审批/ }).click()
+  await expect(page.getByText('等待人工审批', { exact: true })).toBeVisible()
+  await page.waitForTimeout(350)
+  await screenshot(page, '02-approval')
+  const id = page.url().split('/').at(-1)!
+  await context.setOffline(true)
+  const approval = await request.post('/api/runs/' + id + '/nodes/approval/approve', {
+    data: { approved: true },
+  })
+  expect(approval.status()).toBe(200)
+  await context.setOffline(false)
+  await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 15000 })
+  const run = (await (await request.get('/api/runs/' + id)).json()) as WorkflowRun
+  expect(run.nodes.delivery?.status).toBe('succeeded')
+  expect(run.nodes.report?.status).toBe('skipped')
+  await node(page, 'delivery').click()
+  await expect(page.getByText('输出 / 产物')).toBeVisible()
+  await screenshot(page, '03-run-complete')
+  await page.goto(workflowUrl)
+  await page.getByRole('textbox', { name: '工作流名称' }).fill('新模板名称')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.goto('/runs/' + id)
+  await expect(page.getByText('软件研发 Agent 工作流', { exact: true })).toBeVisible()
+})
+test('真实暂停、恢复、取消及深色主题', async ({ page, request }) => {
+  const doc = emptyDocument('controlsTest', '控制测试')
+  doc.definition.nodes.splice(1, 0, {
+    ...defaultNode('task', 'slow'),
+    config: { delayMs: 900, value: 'done' },
+  })
+  doc.meta.slow = { type: 'task', title: '慢任务' }
+  doc.layout.nodes.slow = { x: 260, y: 100 }
+  doc.definition.edges = [
+    { from: 'start', to: 'slow' },
+    { from: 'slow', to: 'end' },
+  ]
+  const created = await request.post('/api/workflows', { data: doc })
+  expect(created.status()).toBe(201)
+  await page.goto('/workflows/controlsTest')
+  await execute(page)
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('已暂停', { timeout: 10000 })
+  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 10000 })
+  await page.goto('/workflows/controlsTest')
+  await execute(page)
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('已取消', { timeout: 10000 })
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('切换主题').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await screenshot(page, '04-dark')
+})
