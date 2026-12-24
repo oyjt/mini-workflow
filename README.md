@@ -4,7 +4,7 @@
 
 [源码调研](docs/research.md) · [架构设计](docs/architecture.md)
 
-Node.js 24 + TypeScript + pnpm + Zod + node:sqlite，单包模块化，不依赖第三方工作流框架。当前 v0.4.0 实现 DAG 校验、执行引擎、流程控制、SQLite 持久化、重试、超时及真实进程故障恢复。能力以实际测试与源码为准。
+Node.js 24 + TypeScript + pnpm + Zod + node:sqlite，单包模块化，不依赖第三方工作流框架。当前 v0.5.0 实现全部五个阶段的核心能力，包含真实进程恢复及 Agent 研发流程示例。能力以实际测试与源码为准。
 
 ## 快速开始
 
@@ -16,6 +16,8 @@ pnpm example:parallel
 pnpm example:conditional
 pnpm example:approval
 pnpm example:recovery
+pnpm example:coding
+pnpm example:ai-sdk
 ```
 
 ```ts
@@ -67,3 +69,15 @@ await engine.resume(id)
 ```
 
 真实子进程测试在外部写入后、SQLite 结果提交前 SIGKILL：非幂等节点不重放，人工确认后才继续下游。幂等测试使用外部唯一键原子写入，重试使用相同 key；再次中断导致预算耗尽仍进入 uncertain。另测审批决定已提交但尚未继续时 SIGKILL，重启重复审批仅保存一次。引擎无法证明任意外部系统 exactly-once；幂等键必须由外部系统真实支持。单 SQLite owner，不支持跨机器共享库；恢复时应注册相同名称且语义相容的执行器版本，定义快照不能冻结任意 JS 实现。
+
+## 软件研发流程与 AI SDK 示例
+
+`pnpm example:coding` 运行完整 Mock DAG：需求分析 → 技术设计 → 任务规划 → 前端/后端并行 → 代码审查 → 测试验收 → 人工审批 → 交付。示例不修改真实业务代码、不调用在线模型；默认模拟审批仅用于演示，真实应用必须由可信用户操作提供决定。
+
+`pnpm example:ai-sdk` 使用真正的 Vercel AI SDK ToolLoopAgent 与其 MockLanguageModel，默认不需要真实模型密钥、不访问模型网络。只有显式 `pnpm example:ai-sdk --live` 且提供环境变量 AGENT_BASE_URL / AGENT_MODEL（需要时 AGENT_API_KEY）才调用 OpenAI Compatible 服务。AI SDK 是 devDependency，仅示例与集成测试导入，`src/` 核心无 AI SDK 依赖。
+
+- [实现原理及验收清单](docs/implementation.md)
+- [五个参考项目源码对比及后续 Agent Workbench 集成建议](docs/research.md)
+- [架构与各阶段设计](docs/architecture.md)
+
+**限制**：单进程、静态有向无环图、一个 SQLite 文件唯一活动调度器、协作式超时/取消。未实现可视化、HTTP 服务、分布式/Cron、多租户、运行中改图、通用有环图、完整事件溯源、真实 Sandbox。任意外部效果不能保证 exactly-once；非幂等未知结果需人工核实。Agent 示例是确定性 Mock，不代表实际模型质量。
