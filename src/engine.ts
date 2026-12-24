@@ -20,8 +20,10 @@ import {
   TimeoutError,
 } from './retry.ts'
 import { MemoryStore, type RunStore } from './storage/memory.ts'
+import { recoverRun, reconcileRun } from './recovery.ts'
 import type {
   ApprovalDecision,
+  ReconciliationDecision,
   JsonValue,
   NodeRun,
   WorkflowRun,
@@ -103,6 +105,24 @@ export class WorkflowEngine {
     return this.store.read(id)
   }
 
+  /** 本次 SQLite owner 取得时发现的上一进程遗留运行。 */
+  interruptedIds(): string[] {
+    return this.store.interruptedIds?.() ?? []
+  }
+
+  /** 显式恢复上一进程中断运行，不对当前活执行器做重置。 */
+  recover(id: string): WorkflowRun {
+    if (this.controls.has(id)) throw Error('当前运行仍有活动执行器')
+    if (!this.store.recoverInterrupted) throw Error('存储不支持进程中断恢复')
+    return this.store.recoverInterrupted(id, (run) => Object.assign(run, recoverRun(run)))
+  }
+
+  /** 操作员记录核实依据，决定已完成、失败或显式授权一次重试。 */
+  reconcile(id: string, nodeId: string, decision: ReconciliationDecision): WorkflowRun {
+    if (this.controls.has(id)) throw Error('请先等待当前运行到达安全边界')
+    return this.store.update(id, (run) => Object.assign(run, reconcileRun(run, nodeId, decision)))
+  }
+
   /** 审批决定只消费一次，相同重试幂等，冲突决定拒绝。 */
   approve(id: string, nodeId: string, decision: ApprovalDecision): WorkflowRun {
     const valid = approvalSchema.parse(decision)
@@ -122,7 +142,7 @@ export class WorkflowEngine {
         ...transitionNode(node, parsed.approved ? 'succeeded' : 'failed'),
         approval: { ...parsed, decidedAt: Date.now() },
         ...(parsed.approved
-          ? { output: parsed.output ?? { approved: true } }
+          ? { output: parsed.output === undefined ? { approved: true } : parsed.output }
           : { error: '人工拒绝' }),
       }
     })

@@ -19,7 +19,7 @@ const runTransitions: Record<RunStatus, readonly RunStatus[]> = {
   running: ['succeeded', 'failed', 'waiting_approval', 'paused', 'uncertain', 'cancelled'],
   waiting_approval: ['running', 'paused', 'cancelled'],
   paused: ['running', 'cancelled'],
-  uncertain: ['running', 'cancelled'],
+  uncertain: ['running', 'paused', 'cancelled'],
   succeeded: [],
   failed: [],
   cancelled: [],
@@ -112,6 +112,13 @@ export function assertRunMutation(before: WorkflowRun, after: WorkflowRun): void
       throw Error('不允许修改终态节点')
     if (old.approval && !isDeepStrictEqual(old.approval, next.approval))
       throw Error('审批决定不可修改')
+    if (
+      !isDeepStrictEqual(old.reconciliation, next.reconciliation) &&
+      (old.status !== 'uncertain' ||
+        next.status === 'uncertain' ||
+        next.reconciliation?.attempt !== old.attempts)
+    )
+      throw Error('非法人工核实记录')
     const oldAttempts = old.attemptHistory ?? [],
       attempts = next.attemptHistory ?? []
     const starting = old.status === 'ready' && next.status === 'running'

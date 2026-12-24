@@ -78,6 +78,12 @@ export interface WorkflowEvent {
   detail: JsonValue
 }
 
+export type ReconciliationDecision =
+  | { action: 'succeeded'; output: JsonValue; reason: string }
+  | { action: 'failed'; error: string; reason: string }
+  | { action: 'retry'; reason: string }
+export type StoredReconciliation = ReconciliationDecision & { attempt: number; decidedAt: number }
+
 export interface NodeRun {
   id: string
   status: NodeStatus
@@ -87,7 +93,7 @@ export interface NodeRun {
   approval?: StoredApproval
   attemptHistory?: NodeAttempt[]
   nextAttemptAt?: number
-  reconciliation?: { action: string; reason: string; decidedAt: number }
+  reconciliation?: StoredReconciliation
 }
 
 export interface WorkflowRun {

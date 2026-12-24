@@ -1,6 +1,6 @@
 {
   "name": "mini-workflow",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -18,7 +18,8 @@
     "example:sequential": "node examples/sequential.ts",
     "example:parallel": "node examples/parallel.ts",
     "example:conditional": "node examples/conditional.ts",
-    "example:approval": "node examples/approval.ts"
+    "example:approval": "node examples/approval.ts",
+    "example:recovery": "node examples/recovery.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

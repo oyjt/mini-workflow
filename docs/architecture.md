@@ -42,3 +42,9 @@ router 将成功来源的 JSON 输出与边规则比较。eq/ne 使用深层 JSO
 `SQLiteStore` 实现同一 RunStore 同步原子接口。真实四张业务表 workflow_runs（冻结 definition_json + header）、node_runs、node_attempts、workflow_events；以 BEGIN IMMEDIATE、WAL、外键、busy_timeout、synchronous FULL 保证一次本地事务的状态和事件一致。数据库新建限制文件权限；scheduler_owner 记录 PID/token，活 PID 阻止第二调度器，关闭时检查是否仍有活动 run。内存与 SQLite 都检查状态机、快照不变、尝试单调及审批决定不可修改；事件是观察记录而非完整事件溯源。
 
 领取时原子记录 running/NodeAttempt 以及稳定幂等键；完成时校验尝试编号并结束记录，再将成功结果/失败/退避状态提交。状态变化和 attempt 开始/结束、审批、暂停、取消均生成事件。同一审批重复提交不变更状态/事件。重试预算含首次，失败后指数退避至上限，定时器与完成/控制事件竞争唤醒；retry_wait 不占执行槽。实际超时通过 AbortController 发出 TimeoutError 并等待函数结算，非幂等未知效果进入 uncertain。正常错误默认不重试非幂等任务；明确 idempotent 或 RetryableError 才可自动重试。SQLite store 只允许启动时发现的上一 owner 遗留运行进入专门恢复事务。Phase 4b 实现公开恢复/核实 API 与真实 SIGKILL 测试。
+
+## Phase 4b：进程恢复和外部副作用核实
+
+独占 SQLite owner 初始化时捕获上一次进程遗留的 running 运行 ID；recover 仅允许恢复这批 ID，活调度器不能关闭数据库、也不能重新标记活运行。对每个未完成 attempt，记录旧尝试 uncertain 并保留历史。未请求取消、明确幂等、仍有预算则转 retry_wait（稳定 key 与退避），否则 node/run uncertain；已成功节点不修改。可恢复运行转 paused，再显式 resume；取消遇到未知效果仍保留 uncertain。人工 reconcile 记录 action、reason、attempt 和决定时间，允许确认成功输出、失败原因或明确授权一次重试（取消后禁止再执行）；该人工动作不会改写旧 attempt。重复相同当前尝试决定为无操作。全部未知已核实后先到 paused，明确 resume，或者已经取消则 cancelled。
+
+真实 Node 子进程使用 SIGKILL 覆盖：非幂等 marker 写后未提交，重启前置和 marker 各一次、人工确认后下游一次；外部具备唯一键的幂等写入，在重启尝试 2 时仍仅一份，第二次也崩溃则预算耗尽停 uncertain；审批决定提交后进程被杀，恢复不重复审批和交付。额外验证非幂等取消保持未知效果、活动 owner 不能被 reset/close。Local DB 只保证应用内事务，不能让一般远程服务具备通用 exactly-once。

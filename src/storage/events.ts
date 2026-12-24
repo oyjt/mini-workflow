@@ -33,7 +33,16 @@ export function deriveEvents(before: WorkflowRun | undefined, after: WorkflowRun
         node.id,
       )
     if (node.reconciliation && !isDeepStrictEqual(old?.reconciliation, node.reconciliation))
-      add('reconciled', node.reconciliation, node.id)
+      add(
+        'reconciled',
+        {
+          action: node.reconciliation.action,
+          reason: node.reconciliation.reason,
+          attempt: node.reconciliation.attempt,
+          decidedAt: node.reconciliation.decidedAt,
+        },
+        node.id,
+      )
     for (const attempt of node.attemptHistory ?? []) {
       const previous = old?.attemptHistory?.find((a) => a.attempt === attempt.attempt)
       if (!previous)
