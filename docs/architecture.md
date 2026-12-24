@@ -30,3 +30,9 @@ pending → ready → running → succeeded/failed/retry_wait/uncertain/cancelle
 `WorkflowEngine.createRun` 创建独立定义和输入快照，验证所有 executor 已注册。执行先原子转换 run → running，依赖索引初始化 FIFO ReadyQueue（Set 去重），每次领取把 ready → running 并自增 attempts。每个执行器只读取独立 workflow input / direct upstream output，返回 JSON，错误转换为 failed。
 
 执行完成写入 completion queue 并唤醒调度器，释放一个并发槽、写入结果、只检查当前节点的 dependents（跳过时递归传播）。因此不需要全图分层或全局 Promise.all。竞争完成通过状态和队列去重防止重复领取。最大并发为每个运行的上限，工作流整体失败不阻塞无关分支。内存存储提供同步 create/read/update 事务边界和复制快照；后续 SQLite 实现复用契约。Phase 2 TDD 覆盖真实异步菱形、并发上限、慢节点不阻塞其他下游、失败传播与非法迁移。
+
+## Phase 3：安全路由与人机控制
+
+router 将成功来源的 JSON 输出与边规则比较。eq/ne 使用深层 JSON 相等，exists 判断自有路径（null 也存在），缺失路径不会命中 ne，禁止原型名称。已跳过来源使出边 skip；失败/取消来源保守标记 failure。按 run 的冻结定义和持久节点输出重新判定，无任意动态表达式。
+
+调度器在每次完成/审批事件后检查直接下游，条件不匹配的 skip 递归传播。三种 Join Rule 等所有入边有结果后计算；all_done 并不掩盖真实失败。人工审批节点不调用 NodeExecutor、不占执行并发槽，状态 waiting_approval；决定以节点 approval 记录保存，重复相同决定不修改记录，冲突拒绝。正在运行时批准直接唤醒调度器，空闲时执行 resume。pauseRequested 阻止领取新任务，cancelRequested 标记未领取节点取消并将 AbortSignal 传递已领取节点；协作式取消不能保证强制终止代码，也不撤销外部操作。非幂等被取消后报错的节点进入 uncertain，后续通过 Phase 4 对账。真实单进程测试覆盖这些边界。

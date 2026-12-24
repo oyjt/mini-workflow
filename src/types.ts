@@ -41,12 +41,21 @@ export type RunStatus =
   | 'uncertain'
   | 'cancelled'
 
+export interface ApprovalDecision {
+  approved: boolean
+  output?: JsonValue
+}
+export interface StoredApproval extends ApprovalDecision {
+  decidedAt: number
+}
+
 export interface NodeRun {
   id: string
   status: NodeStatus
   attempts: number
   output?: JsonValue
   error?: string
+  approval?: StoredApproval
 }
 
 export interface WorkflowRun {
@@ -58,6 +67,8 @@ export interface WorkflowRun {
   maxConcurrency: number
   createdAt: number
   updatedAt: number
+  pauseRequested?: boolean
+  cancelRequested?: boolean
 }
 
 export interface ExecutorContext {

@@ -1,6 +1,6 @@
 {
   "name": "mini-workflow",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -16,7 +16,9 @@
     "build": "tsc -p tsconfig.build.json",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "example:sequential": "node examples/sequential.ts",
-    "example:parallel": "node examples/parallel.ts"
+    "example:parallel": "node examples/parallel.ts",
+    "example:conditional": "node examples/conditional.ts",
+    "example:approval": "node examples/approval.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

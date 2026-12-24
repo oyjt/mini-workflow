@@ -27,3 +27,5 @@ export type {
   WorkflowRun,
   RunStatus,
 } from './types.ts'
+export { conditionsMatch, edgeState, type EdgeState } from './router.ts'
+export type { ApprovalDecision, StoredApproval } from './types.ts'

@@ -1,20 +1,25 @@
 import type { CompiledGraph } from './graph.ts'
-import { isTerminal } from './state.ts'
+import { edgeState } from './router.ts'
 import type { NodeRun } from './types.ts'
 
 export type Readiness = 'ready' | 'wait' | 'skip'
 
-/** Phase 2: 所有前驱成功才运行；失败/跳过待所有前驱终结后传播。 */
+/** 汇合先等待每条边可判定，再依据 join 策略。全未选分支不得复活。 */
 export function readiness(
   graph: CompiledGraph,
   id: string,
   nodes: Readonly<Record<string, NodeRun>>,
 ): Readiness {
   const edges = graph.incoming.get(id)
-  if (!edges) throw Error('节点不存在：' + id)
-  const upstream = edges.map((edge) => nodes[edge.from]!)
-  if (upstream.some((node) => !isTerminal(node.status))) return 'wait'
-  return upstream.every((node) => node.status === 'succeeded') ? 'ready' : 'skip'
+  const node = graph.nodes.get(id)
+  if (!edges || !node) throw Error('节点不存在：' + id)
+  if (edges.length === 0) return 'ready'
+  const states = edges.map((edge) => edgeState(edge, nodes[edge.from]!))
+  if (states.includes('pending')) return 'wait'
+  if (node.join === 'all_success') return states.every((s) => s === 'success') ? 'ready' : 'skip'
+  if (node.join === 'all_done')
+    return states.some((s) => s === 'success' || s === 'failure') ? 'ready' : 'skip'
+  return !states.includes('failure') && states.includes('success') ? 'ready' : 'skip'
 }
 
 /** FIFO ready queue，Set 防止多个父节点完成时重复入队。 */

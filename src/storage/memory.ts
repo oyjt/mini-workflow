@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { WorkflowRun } from '../types.ts'
 
 /** 同步原子变更入口。Phase 4 SQLite 实现相同契约，调度器不依赖底层存储。 */
@@ -24,6 +25,7 @@ export class MemoryStore implements RunStore {
   update(id: string, mutate: (run: WorkflowRun) => void): WorkflowRun {
     const run = this.read(id)
     mutate(run)
+    if (isDeepStrictEqual(run, this.runs.get(id))) return run
     run.updatedAt = Date.now()
     this.runs.set(id, structuredClone(run))
     return structuredClone(run)
