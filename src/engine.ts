@@ -1,3 +1,4 @@
+import { edgeState } from './router.ts'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -28,6 +29,7 @@ import type {
   NodeRun,
   WorkflowRun,
   WorkflowDefinition,
+  ExecutionInput,
 } from './types.ts'
 
 type Completion =
@@ -53,6 +55,20 @@ export interface EngineOptions {
 }
 
 const approvalSchema = z.strictObject({ approved: z.boolean(), output: z.json().optional() })
+
+/** 仅选择实际激活的成功入边；跳过的条件边不得泄漏上游数据。 */
+function executionInput(run: WorkflowRun, id: string, graph: CompiledGraph): ExecutionInput {
+  return {
+    input: run.input,
+    upstream: Object.fromEntries(
+      graph.incoming
+        .get(id)!
+        .filter((edge) => edgeState(edge, run.nodes[edge.from]!) === 'success')
+        .map((edge) => [edge.from, run.nodes[edge.from]!.output ?? null]),
+    ),
+    config: structuredClone(graph.nodes.get(id)!.config ?? null),
+  }
+}
 
 /** 单进程依赖驱动引擎；完成/批准事件唤醒调度，而非整层 Promise.all 屏障。 */
 export class WorkflowEngine {
@@ -286,7 +302,10 @@ export class WorkflowEngine {
             const definition = graph.nodes.get(nodeId)!
             if (definition.kind === 'approval') {
               this.store.update(id, (run) => {
-                run.nodes[nodeId] = transitionNode(run.nodes[nodeId]!, 'waiting_approval')
+                run.nodes[nodeId] = {
+                  ...transitionNode(run.nodes[nodeId]!, 'waiting_approval'),
+                  input: executionInput(run, nodeId, graph),
+                }
               })
               continue
             }
@@ -295,7 +314,12 @@ export class WorkflowEngine {
               continue
             }
             const claimed = this.store.update(id, (run) => {
-              run.nodes[nodeId] = beginAttempt(run.nodes[nodeId]!, id)
+              run.nodes[nodeId] = beginAttempt(
+                run.nodes[nodeId]!,
+                id,
+                Date.now(),
+                executionInput(run, nodeId, graph),
+              )
             })
             const controller = new AbortController()
             control.active.set(nodeId, controller)
@@ -393,20 +417,12 @@ export class WorkflowEngine {
       ? setTimeout(() => controller.abort(new TimeoutError()), definition.timeoutMs)
       : undefined
     try {
-      const upstream = Object.fromEntries(
-        graph.incoming
-          .get(id)!
-          .filter((edge) => run.nodes[edge.from]!.status === 'succeeded')
-          .map((edge) => [edge.from, run.nodes[edge.from]!.output ?? null]),
-      )
       const output = await this.registry.get(definition.executor!)({
         runId: run.id,
         nodeId: id,
         attempt,
         idempotencyKey: run.id + ':' + id,
-        input: run.input,
-        upstream,
-        config: structuredClone(definition.config ?? null),
+        ...executionInput(run, id, graph),
         signal,
       })
       return { id, attempt, status: 'succeeded', output: z.json().parse(output) }

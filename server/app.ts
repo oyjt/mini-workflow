@@ -1,3 +1,5 @@
+import { StudioService } from './service.ts'
+import { runRoutes, startRunRoute } from './routes/runs.ts'
 import { bodyLimit } from 'hono/body-limit'
 import { ZodError } from 'zod'
 import type { WorkflowEngine } from '../src/engine.ts'
@@ -31,7 +33,13 @@ export function createApp(deps?: { store: StudioStore; engine: WorkflowEngine })
       return c.json({ error: error.message }, 400)
     return c.json({ error: '请求失败' }, 500)
   })
-  if (deps) app.route('/api/workflows', workflowRoutes(deps.store))
+  if (deps) {
+    const service = new StudioService(deps.store, deps.engine)
+    service.recover()
+    app.route('/api/workflows', workflowRoutes(deps.store))
+    app.route('/api/workflows', startRunRoute(service))
+    app.route('/api/runs', runRoutes(service))
+  }
   app.get('/api/health', (c) => c.json({ status: 'ok' }))
   return app
 }

@@ -1,3 +1,4 @@
+import type { WorkflowRun } from '../src/types.ts'
 import { SQLiteStore } from '../src/storage/sqlite.ts'
 import { validateDocument } from '../studio/document.ts'
 import type { ParsedDocument, WorkflowDocument } from '../studio/document.ts'
@@ -12,6 +13,35 @@ export class StudioError extends Error {
 
 /** 单个 SQLite 连接与 Core 调度器共享原子事务；模板与冻结运行分别管理。 */
 export class StudioStore extends SQLiteStore {
+  private readonly listeners = new Map<string, Set<() => void>>()
+  /** 订阅仅作唤醒；真实事件来自 SQLite，提交后通知。 */
+  subscribe(id: string, listener: () => void): () => void {
+    const set = this.listeners.get(id) ?? new Set<() => void>()
+    set.add(listener)
+    this.listeners.set(id, set)
+    return () => {
+      set.delete(listener)
+      if (!set.size) this.listeners.delete(id)
+    }
+  }
+  private notify(id: string) {
+    for (const listener of this.listeners.get(id) ?? []) listener()
+  }
+  override create(run: WorkflowRun) {
+    super.create(run)
+    this.notify(run.id)
+  }
+  override update(id: string, mutate: (run: WorkflowRun) => void) {
+    const run = super.update(id, mutate)
+    this.notify(id)
+    return run
+  }
+  override recoverInterrupted(id: string, mutate: (run: WorkflowRun) => void) {
+    const run = super.recoverInterrupted(id, mutate)
+    this.notify(id)
+    return run
+  }
+
   constructor(path: string) {
     super(path)
     this.db.exec(

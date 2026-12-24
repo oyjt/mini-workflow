@@ -121,10 +121,15 @@ export class SQLiteStore implements RunStore {
   }
 
   events(id: string): WorkflowEvent[] {
+    return this.eventsAfter(id, 0, 1_000_000)
+  }
+
+  /** 持久化 cursor；只读取当前 run 的增量事件。 */
+  eventsAfter(id: string, after: number, limit = 500): WorkflowEvent[] {
     this.read(id)
     return this.db
-      .prepare('SELECT * FROM workflow_events WHERE run_id=? ORDER BY id')
-      .all(id)
+      .prepare('SELECT * FROM workflow_events WHERE run_id=? AND id>? ORDER BY id LIMIT ?')
+      .all(id, after, limit)
       .map((row) => ({
         id: Number(row.id),
         runId: String(row.run_id),

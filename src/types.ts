@@ -57,6 +57,7 @@ export interface NodeAttempt {
   status: AttemptStatus
   startedAt: number
   finishedAt?: number
+  input?: ExecutionInput
   error?: string
 }
 
@@ -73,6 +74,8 @@ export interface WorkflowEvent {
     | 'pause_requested'
     | 'cancel_requested'
     | 'reconciled'
+    | 'route_selected'
+    | 'node_log'
   nodeId?: string
   time: number
   detail: JsonValue
@@ -88,6 +91,7 @@ export interface NodeRun {
   id: string
   status: NodeStatus
   attempts: number
+  input?: ExecutionInput
   output?: JsonValue
   error?: string
   approval?: StoredApproval
@@ -109,6 +113,12 @@ export interface WorkflowRun {
   updatedAt: number
   pauseRequested?: boolean
   cancelRequested?: boolean
+}
+
+export interface ExecutionInput {
+  input: JsonValue
+  upstream: Record<string, JsonValue>
+  config: JsonValue
 }
 
 export interface ExecutorContext {

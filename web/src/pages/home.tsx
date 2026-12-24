@@ -1,14 +1,7 @@
-import {
-  Workflow,
-  History,
-  Search,
-  Plus,
-  Upload,
-  Download,
-  Copy,
-  Trash2,
-  ArrowUpRight,
-} from 'lucide-react'
+import { runs } from '../api/runs.ts'
+import { runLabels } from '../lib/run-view.ts'
+import type { WorkflowRun } from '../../../src/types.ts'
+import { Workflow, Search, Plus, Upload, Download, Copy, Trash2, ArrowUpRight } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button.tsx'
@@ -17,6 +10,7 @@ import { copyDocument, importDocument, exportDocument } from '../lib/import-expo
 import type { ParsedDocument } from '../../../studio/document.ts'
 
 export function WorkflowList() {
+  const [recent, setRecent] = useState<WorkflowRun[]>([])
   const [docs, setDocs] = useState<ParsedDocument[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
@@ -26,7 +20,9 @@ export function WorkflowList() {
   const navigate = useNavigate()
   const refresh = async () => {
     try {
-      setDocs(await workflows.list())
+      const [docs, history] = await Promise.all([workflows.list(), runs.list()])
+      setDocs(docs)
+      setRecent(history)
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : '加载失败')
@@ -139,8 +135,13 @@ export function WorkflowList() {
                   <div className="min-w-0">
                     <h2 className="truncate font-semibold">{doc.name}</h2>
                     <div className="mt-1 text-xs text-muted-foreground">
-                      v{doc.version} · {doc.definition.nodes.length} 节点 ·{' '}
-                      {doc.definition.edges.length} 连线
+                      v{doc.version} ·{' '}
+                      {recent.find((r) => r.definition.id === doc.definition.id)
+                        ? runLabels[
+                            recent.find((r) => r.definition.id === doc.definition.id)!.status
+                          ]
+                        : '未运行'}{' '}
+                      · {doc.definition.nodes.length} 节点 · {doc.definition.edges.length} 连线
                     </div>
                   </div>
                 </div>
@@ -149,7 +150,19 @@ export function WorkflowList() {
                   className="text-muted-foreground group-hover:text-primary"
                 />
               </Link>
-              <div className="mt-5 flex items-center gap-1 border-t pt-3">
+              <div className="mt-5 flex flex-wrap items-center gap-1 border-t pt-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void action(async () => {
+                      const run = await runs.start(doc.definition.id, doc.version)
+                      navigate('/runs/' + run.id)
+                    })
+                  }
+                >
+                  运行
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -206,17 +219,6 @@ export function WorkflowList() {
           </div>
         </div>
       )}
-    </section>
-  )
-}
-export function RunList() {
-  return (
-    <section className="mx-auto max-w-5xl px-6 py-10">
-      <h1 className="text-3xl font-semibold">执行记录</h1>
-      <div className="mt-6 rounded-xl border bg-card p-12 text-center text-muted-foreground">
-        <History className="mx-auto mb-3" size={28} />
-        暂无运行记录
-      </div>
     </section>
   )
 }

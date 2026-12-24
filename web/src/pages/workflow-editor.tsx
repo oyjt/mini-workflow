@@ -1,3 +1,4 @@
+import { runs } from '../api/runs.ts'
 import { workflows } from '../api/client.ts'
 import { newWorkflowId, exportDocument } from '../lib/import-export.ts'
 import { useEffect, useState } from 'react'
@@ -57,6 +58,22 @@ export function WorkflowEditor() {
       setSaving(false)
     }
   }
+  const startRun = async () => {
+    setSaving(true)
+    try {
+      const current = useEditorStore.getState()
+      const doc =
+        current.dirty || current.version === 0
+          ? await workflows.save(current.document())
+          : current.document()
+      const run = await runs.start(doc.definition.id, doc.version)
+      navigate('/runs/' + run.id)
+    } catch (e) {
+      useEditorStore.getState().setError(e instanceof Error ? e.message : '启动失败')
+    } finally {
+      setSaving(false)
+    }
+  }
   const validate = () => {
     try {
       validateDocument(useEditorStore.getState().document())
@@ -104,7 +121,7 @@ export function WorkflowEditor() {
               <Save size={15} />
               保存
             </Button>
-            <Button size="sm" disabled>
+            <Button size="sm" disabled={saving} onClick={() => void startRun()}>
               <Play size={15} />
               运行
             </Button>
