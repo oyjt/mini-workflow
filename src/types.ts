@@ -49,6 +49,35 @@ export interface StoredApproval extends ApprovalDecision {
   decidedAt: number
 }
 
+export type AttemptStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain'
+
+export interface NodeAttempt {
+  attempt: number
+  idempotencyKey: string
+  status: AttemptStatus
+  startedAt: number
+  finishedAt?: number
+  error?: string
+}
+
+export interface WorkflowEvent {
+  id: number
+  runId: string
+  type:
+    | 'run_created'
+    | 'run_status'
+    | 'node_status'
+    | 'attempt_started'
+    | 'attempt_finished'
+    | 'approval_decided'
+    | 'pause_requested'
+    | 'cancel_requested'
+    | 'reconciled'
+  nodeId?: string
+  time: number
+  detail: JsonValue
+}
+
 export interface NodeRun {
   id: string
   status: NodeStatus
@@ -56,6 +85,9 @@ export interface NodeRun {
   output?: JsonValue
   error?: string
   approval?: StoredApproval
+  attemptHistory?: NodeAttempt[]
+  nextAttemptAt?: number
+  reconciliation?: { action: string; reason: string; decidedAt: number }
 }
 
 export interface WorkflowRun {

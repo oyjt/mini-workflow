@@ -4,7 +4,21 @@ import { z } from 'zod'
 import { compileGraph, type CompiledGraph } from './graph.ts'
 import { ExecutorRegistry } from './executor.ts'
 import { ReadyQueue, readiness } from './scheduler.ts'
-import { isRunTerminal, isTerminal, transitionNode, transitionRun } from './state.ts'
+import {
+  isRunTerminal,
+  isTerminal,
+  transitionNode,
+  transitionRun,
+  beginAttempt,
+  finishAttempt,
+} from './state.ts'
+import {
+  retryDelay,
+  hasRetryBudget,
+  RetryableError,
+  UncertainExecutionError,
+  TimeoutError,
+} from './retry.ts'
 import { MemoryStore, type RunStore } from './storage/memory.ts'
 import type {
   ApprovalDecision,
@@ -16,7 +30,13 @@ import type {
 
 type Completion =
   | { id: string; attempt: number; status: 'succeeded'; output: JsonValue }
-  | { id: string; attempt: number; status: 'failed' | 'cancelled' | 'uncertain'; error: string }
+  | {
+      id: string
+      attempt: number
+      status: 'failed' | 'cancelled' | 'uncertain' | 'retry_wait'
+      error: string
+      attemptStatus: 'failed' | 'cancelled' | 'uncertain'
+    }
 
 type Control = {
   active: Map<string, AbortController>
@@ -53,14 +73,17 @@ export class WorkflowEngine {
   createRun(definition: WorkflowDefinition, input: JsonValue = null): string {
     const graph = compileGraph(definition)
     for (const node of graph.nodes.values()) {
-      if (node.retry || node.timeoutMs)
-        throw Error('当前阶段尚未支持重试或超时控制策略：' + node.id)
+      if (node.kind === 'approval' && (node.retry || node.timeoutMs))
+        throw Error('审批节点不支持执行器超时或重试')
       if (node.kind === 'task') this.registry.get(node.executor!)
     }
     const now = Date.now()
     const id = randomUUID()
     const nodes: Record<string, NodeRun> = Object.fromEntries(
-      graph.order.map((nodeId) => [nodeId, { id: nodeId, status: 'pending', attempts: 0 }]),
+      graph.order.map((nodeId) => [
+        nodeId,
+        { id: nodeId, status: 'pending', attempts: 0, attemptHistory: [] },
+      ]),
     )
     this.store.create({
       id,
@@ -143,6 +166,7 @@ export class WorkflowEngine {
       for (const node of Object.values(run.nodes)) {
         if (['pending', 'ready', 'waiting_approval', 'retry_wait'].includes(node.status)) {
           run.nodes[node.id] = transitionNode(node, 'cancelled')
+          delete run.nodes[node.id]!.nextAttemptAt
         }
       }
       if (run.status !== 'running' && run.status !== 'uncertain')
@@ -177,12 +201,33 @@ export class WorkflowEngine {
           control.active.delete(result.id)
           this.store.update(id, (run) => {
             const node = run.nodes[result.id]!
-            if (node.status !== 'running' || node.attempts !== result.attempt)
-              throw Error('节点尝试不匹配')
-            run.nodes[result.id] =
-              result.status === 'succeeded'
-                ? { ...transitionNode(node, 'succeeded'), output: result.output }
-                : { ...transitionNode(node, result.status), error: result.error }
+            const finished = finishAttempt(
+              node,
+              result.attempt,
+              result.status === 'succeeded' ? 'succeeded' : result.attemptStatus,
+              result.status === 'succeeded' ? undefined : result.error,
+            )
+            if (result.status === 'succeeded') {
+              run.nodes[result.id] = {
+                ...transitionNode(finished, 'succeeded'),
+                output: result.output,
+              }
+            } else if (result.status === 'retry_wait' && !run.cancelRequested) {
+              run.nodes[result.id] = {
+                ...transitionNode(finished, 'retry_wait'),
+                error: result.error,
+                nextAttemptAt:
+                  Date.now() + retryDelay(graph.nodes.get(result.id)!.retry, result.attempt),
+              }
+            } else {
+              run.nodes[result.id] = {
+                ...transitionNode(
+                  finished,
+                  result.status === 'retry_wait' ? 'cancelled' : result.status,
+                ),
+                error: result.error,
+              }
+            }
           })
           control.dirty.add(result.id)
         }
@@ -194,12 +239,25 @@ export class WorkflowEngine {
           this.propagate(id, graph, queue, candidates)
         }
 
-        const state = this.getRun(id)
-        if (
-          !state.pauseRequested &&
-          !state.cancelRequested &&
-          !Object.values(state.nodes).some((n) => n.status === 'uncertain')
-        ) {
+        let state = this.getRun(id)
+        const blocked =
+          state.pauseRequested ||
+          state.cancelRequested ||
+          Object.values(state.nodes).some((n) => n.status === 'uncertain')
+        if (!blocked) {
+          const now = Date.now()
+          const due = Object.values(state.nodes).filter(
+            (n) => n.status === 'retry_wait' && (n.nextAttemptAt ?? Infinity) <= now,
+          )
+          if (due.length) {
+            state = this.store.update(id, (run) => {
+              for (const n of due) {
+                run.nodes[n.id] = transitionNode(run.nodes[n.id]!, 'ready')
+                delete run.nodes[n.id]!.nextAttemptAt
+                queue.push(n.id)
+              }
+            })
+          }
           // 一次扫描队列。审批不占执行槽，即使普通任务已达并发上限仍能挂起等待。
           for (let remaining = queue.size; remaining > 0; remaining--) {
             const nodeId = queue.pop()!
@@ -216,25 +274,36 @@ export class WorkflowEngine {
               continue
             }
             const claimed = this.store.update(id, (run) => {
-              const current = run.nodes[nodeId]!
-              run.nodes[nodeId] = {
-                ...transitionNode(current, 'running'),
-                attempts: current.attempts + 1,
-              }
+              run.nodes[nodeId] = beginAttempt(run.nodes[nodeId]!, id)
             })
             const controller = new AbortController()
             control.active.set(nodeId, controller)
-            void this.invoke(claimed, nodeId, graph, controller.signal).then((result) => {
+            void this.invoke(claimed, nodeId, graph, controller).then((result) => {
               control.completed.push(result)
               control.wake?.()
             })
           }
         }
-        if (control.active.size === 0) break
+        // 退避等待不占执行槽。任务完成、审批、暂停、取消都能提前唤醒等待。
+        state = this.getRun(id)
+        const retries =
+          !state.pauseRequested &&
+          !state.cancelRequested &&
+          !Object.values(state.nodes).some((n) => n.status === 'uncertain')
+            ? Object.values(state.nodes)
+                .filter((n) => n.status === 'retry_wait')
+                .map((n) => n.nextAttemptAt ?? Infinity)
+            : []
+        const nextAt = retries.length ? Math.min(...retries) : Infinity
+        if (control.active.size === 0 && nextAt === Infinity) break
         if (control.completed.length === 0 && control.dirty.size === 0) {
+          let timer: ReturnType<typeof setTimeout> | undefined
           await new Promise<void>((resolve) => {
             control.wake = resolve
+            if (Number.isFinite(nextAt))
+              timer = setTimeout(resolve, Math.max(0, nextAt - Date.now()))
           })
+          if (timer) clearTimeout(timer)
           control.wake = undefined
         }
       }
@@ -294,10 +363,14 @@ export class WorkflowEngine {
     run: WorkflowRun,
     id: string,
     graph: CompiledGraph,
-    signal: AbortSignal,
+    controller: AbortController,
   ): Promise<Completion> {
     const attempt = run.nodes[id]!.attempts
     const definition = graph.nodes.get(id)!
+    const signal = controller.signal
+    const timer = definition.timeoutMs
+      ? setTimeout(() => controller.abort(new TimeoutError()), definition.timeoutMs)
+      : undefined
     try {
       const upstream = Object.fromEntries(
         graph.incoming
@@ -317,9 +390,33 @@ export class WorkflowEngine {
       })
       return { id, attempt, status: 'succeeded', output: z.json().parse(output) }
     } catch (error) {
-      // 取消只能证明信号已发出；非幂等执行失败的外部效果可能未知。
-      const status = signal.aborted ? (definition.idempotent ? 'cancelled' : 'uncertain') : 'failed'
-      return { id, attempt, status, error: error instanceof Error ? error.message : String(error) }
+      const timedOut = signal.reason instanceof TimeoutError
+      const message = timedOut
+        ? '节点执行超时'
+        : error instanceof Error
+          ? error.message
+          : String(error)
+      const uncertain =
+        error instanceof UncertainExecutionError || (signal.aborted && !definition.idempotent)
+      if (signal.aborted && !timedOut) {
+        const status = uncertain ? 'uncertain' : 'cancelled'
+        return { id, attempt, status, error: message, attemptStatus: status }
+      }
+      if (
+        (definition.idempotent || error instanceof RetryableError) &&
+        hasRetryBudget(definition.retry, attempt)
+      )
+        return {
+          id,
+          attempt,
+          status: 'retry_wait',
+          error: message,
+          attemptStatus: uncertain ? 'uncertain' : 'failed',
+        }
+      const status = uncertain ? 'uncertain' : 'failed'
+      return { id, attempt, status, error: message, attemptStatus: status }
+    } finally {
+      if (timer) clearTimeout(timer)
     }
   }
 }

@@ -36,3 +36,9 @@ pending → ready → running → succeeded/failed/retry_wait/uncertain/cancelle
 router 将成功来源的 JSON 输出与边规则比较。eq/ne 使用深层 JSON 相等，exists 判断自有路径（null 也存在），缺失路径不会命中 ne，禁止原型名称。已跳过来源使出边 skip；失败/取消来源保守标记 failure。按 run 的冻结定义和持久节点输出重新判定，无任意动态表达式。
 
 调度器在每次完成/审批事件后检查直接下游，条件不匹配的 skip 递归传播。三种 Join Rule 等所有入边有结果后计算；all_done 并不掩盖真实失败。人工审批节点不调用 NodeExecutor、不占执行并发槽，状态 waiting_approval；决定以节点 approval 记录保存，重复相同决定不修改记录，冲突拒绝。正在运行时批准直接唤醒调度器，空闲时执行 resume。pauseRequested 阻止领取新任务，cancelRequested 标记未领取节点取消并将 AbortSignal 传递已领取节点；协作式取消不能保证强制终止代码，也不撤销外部操作。非幂等被取消后报错的节点进入 uncertain，后续通过 Phase 4 对账。真实单进程测试覆盖这些边界。
+
+## Phase 4a：SQLite、尝试和重试/超时
+
+`SQLiteStore` 实现同一 RunStore 同步原子接口。真实四张业务表 workflow_runs（冻结 definition_json + header）、node_runs、node_attempts、workflow_events；以 BEGIN IMMEDIATE、WAL、外键、busy_timeout、synchronous FULL 保证一次本地事务的状态和事件一致。数据库新建限制文件权限；scheduler_owner 记录 PID/token，活 PID 阻止第二调度器，关闭时检查是否仍有活动 run。内存与 SQLite 都检查状态机、快照不变、尝试单调及审批决定不可修改；事件是观察记录而非完整事件溯源。
+
+领取时原子记录 running/NodeAttempt 以及稳定幂等键；完成时校验尝试编号并结束记录，再将成功结果/失败/退避状态提交。状态变化和 attempt 开始/结束、审批、暂停、取消均生成事件。同一审批重复提交不变更状态/事件。重试预算含首次，失败后指数退避至上限，定时器与完成/控制事件竞争唤醒；retry_wait 不占执行槽。实际超时通过 AbortController 发出 TimeoutError 并等待函数结算，非幂等未知效果进入 uncertain。正常错误默认不重试非幂等任务；明确 idempotent 或 RetryableError 才可自动重试。SQLite store 只允许启动时发现的上一 owner 遗留运行进入专门恢复事务。Phase 4b 实现公开恢复/核实 API 与真实 SIGKILL 测试。

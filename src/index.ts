@@ -29,3 +29,6 @@ export type {
 } from './types.ts'
 export { conditionsMatch, edgeState, type EdgeState } from './router.ts'
 export type { ApprovalDecision, StoredApproval } from './types.ts'
+export { SQLiteStore } from './storage/sqlite.ts'
+export { RetryableError, UncertainExecutionError, TimeoutError, retryDelay } from './retry.ts'
+export type { NodeAttempt, AttemptStatus, WorkflowEvent } from './types.ts'
