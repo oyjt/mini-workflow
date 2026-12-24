@@ -77,7 +77,7 @@ export function WorkflowCanvas({
         nodesConnectable={!readonly}
         edgesReconnectable={!readonly}
         elementsSelectable
-        deleteKeyCode={readonly ? null : ['Backspace', 'Delete']}
+        deleteKeyCode={null}
         fitView={readonly}
         minZoom={0.1}
         maxZoom={2.5}

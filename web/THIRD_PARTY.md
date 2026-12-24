@@ -36,3 +36,4 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+- Dialog: shadcn/ui 官方 new-york-v4 registry（https://ui.shadcn.com/r/styles/new-york-v4/dialog.json），MIT，使用同上 shadcn 许可及本地 import 调整。

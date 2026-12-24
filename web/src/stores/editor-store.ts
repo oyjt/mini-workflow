@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { addEdge, NodeChangeset, EdgeChangeset } from '@xyflow/react'
 import type { Connection, NodeChange, EdgeChange, Viewport, XYPosition } from '@xyflow/react'
-import { defaultNode, palette } from '../../../studio/document.ts'
+import { defaultNode, palette, edgeHandle } from '../../../studio/document.ts'
 import type { StudioNodeType, WorkflowDocument, NodeMeta } from '../../../studio/document.ts'
-import type { NodeDefinition, EdgeDefinition } from '../../../src/types.ts'
-import { fromFlow, toFlow, connectionError, connectionEdge } from '../lib/adapter.ts'
+import type { NodeDefinition, EdgeDefinition, JsonValue } from '../../../src/types.ts'
+import { fromFlow, toFlow, connectionError, connectionEdge, edgeId } from '../lib/adapter.ts'
 import type { FlowData, StudioNode, StudioEdge } from '../lib/adapter.ts'
+import { layoutNodes } from '../lib/layout.ts'
 type State = FlowData & {
   id: string
   name: string
@@ -13,6 +14,11 @@ type State = FlowData & {
   direction: 'LR' | 'TB'
   dirty: boolean
   error: string
+  past: WorkflowDocument[]
+  future: WorkflowDocument[]
+  dragBefore?: WorkflowDocument
+  saved: string
+  clipboard?: { nodes: StudioNode[]; edges: StudioEdge[] }
   load: (doc: WorkflowDocument) => void
   document: () => WorkflowDocument
   rename: (name: string) => void
@@ -25,8 +31,53 @@ type State = FlowData & {
   updateNode: (id: string, definition: NodeDefinition, meta: NodeMeta) => void
   updateEdge: (id: string, definition: EdgeDefinition) => void
   remove: (id: string) => void
+  deleteSelection: () => void
+  undo: () => void
+  redo: () => void
+  copy: () => void
+  paste: () => void
+  layout: (dir: 'LR' | 'TB') => void
   setError: (message: string) => void
 }
+const MAX = 50
+function document(s: State) {
+  return fromFlow(s.id, s.name, s.version, s, s.direction)
+}
+function fingerprint(doc: WorkflowDocument) {
+  const { viewport: _, ...layout } = doc.layout
+  return JSON.stringify({ ...doc, layout })
+}
+function entry(s: State, previous = document(s)) {
+  return { past: [...s.past, previous].slice(-MAX), future: [], dirty: true }
+}
+function restore(s: State, doc: WorkflowDocument) {
+  const flow = toFlow(doc)
+  return {
+    ...flow,
+    viewport: s.viewport,
+    name: doc.name,
+    direction: doc.layout.direction ?? 'LR',
+    dirty: fingerprint(doc) !== s.saved,
+    error: '',
+  }
+}
+function remapConfig(
+  config: JsonValue | undefined,
+  mapping: Map<string, string>,
+): JsonValue | undefined {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return config
+  const result = { ...config }
+  if (typeof result.source === 'string' && mapping.has(result.source))
+    result.source = mapping.get(result.source)!
+  if (typeof result.prompt === 'string')
+    result.prompt = result.prompt.replace(
+      /\{\{\s*upstream\.([A-Za-z][A-Za-z0-9_-]*)\s*\}\}/g,
+      (match: string, id: string) =>
+        mapping.has(id) ? '{{upstream.' + mapping.get(id) + '}}' : match,
+    )
+  return result
+}
+/** 选择、测量、缩放和运行事件不进入语义历史。 */
 export const useEditorStore = create<State>((set, get) => ({
   id: 'draft',
   name: '未命名工作流',
@@ -37,6 +88,9 @@ export const useEditorStore = create<State>((set, get) => ({
   nodes: [],
   edges: [],
   viewport: { x: 0, y: 0, zoom: 1 },
+  past: [],
+  future: [],
+  saved: '',
   load: (doc) =>
     set({
       ...toFlow(doc),
@@ -46,49 +100,68 @@ export const useEditorStore = create<State>((set, get) => ({
       direction: doc.layout.direction ?? 'LR',
       dirty: false,
       error: '',
+      past: [],
+      future: [],
+      dragBefore: undefined,
+      saved: fingerprint(doc),
     }),
-  document: () => {
+  document: () => document(get()),
+  rename: (name) => {
     const s = get()
-    return fromFlow(s.id, s.name, s.version, s, s.direction)
+    if (name !== s.name) set({ ...entry(s), name })
   },
-  rename: (name) => set({ name, dirty: true }),
-  setViewport: (viewport) => set({ viewport, dirty: true }),
+  setViewport: (viewport) => {
+    const s = get()
+    if (JSON.stringify(viewport) !== JSON.stringify(s.viewport)) set({ viewport, dirty: true })
+  },
   changeNodes: (changes) => {
-    const batch = Array.isArray(changes) ? new NodeChangeset(changes) : changes
-    const nodes = batch.applyTo(get().nodes)
-    const removed = new Set(batch.getByType('remove').map((c) => c.id))
-    set({
-      nodes,
-      edges: get().edges.filter((e) => !removed.has(e.source) && !removed.has(e.target)),
-      ...(batch
-        .toArray()
-        .some(
-          (c) =>
-            c.type === 'remove' ||
-            c.type === 'position' ||
-            c.type === 'add' ||
-            c.type === 'replace',
-        )
-        ? { dirty: true }
-        : {}),
-    })
+    const s = get(),
+      batch = Array.isArray(changes) ? new NodeChangeset(changes) : changes
+    const nodes = batch.applyTo(s.nodes),
+      removed = new Set(batch.getByType('remove').map((c) => c.id))
+    const edges = s.edges.filter((e) => !removed.has(e.source) && !removed.has(e.target))
+    const positions = batch.getByType('position')
+    const structural = batch
+      .toArray()
+      .some((c) => c.type === 'remove' || c.type === 'add' || c.type === 'replace')
+    if (structural) {
+      set({ ...entry(s), nodes, edges, dragBefore: undefined })
+      return
+    }
+    if (positions.some((c) => c.dragging === true)) {
+      set({ nodes, dragBefore: s.dragBefore ?? document(s), dirty: true })
+      return
+    }
+    if (positions.length) {
+      const previous = s.dragBefore ?? document(s)
+      const changed =
+        JSON.stringify(previous.layout.nodes) !==
+        JSON.stringify(Object.fromEntries(nodes.map((n) => [n.id, n.position])))
+      set({ nodes, dragBefore: undefined, ...(changed ? entry(s, previous) : {}) })
+      return
+    }
+    set({ nodes })
   },
   changeEdges: (changes) => {
-    const batch = Array.isArray(changes) ? new EdgeChangeset(changes) : changes
-    set({
-      edges: batch.applyTo(get().edges),
-      ...(batch.toArray().some((c) => c.type !== 'select') ? { dirty: true } : {}),
-    })
+    const s = get(),
+      batch = Array.isArray(changes) ? new EdgeChangeset(changes) : changes
+    if (batch.isEmpty()) return
+    const edges = batch.applyTo(s.edges)
+    const structural =
+      batch.toArray().some((c) => c.type !== 'select') &&
+      JSON.stringify(edges.map((e) => e.data?.definition)) !==
+        JSON.stringify(s.edges.map((e) => e.data?.definition))
+    set({ edges, ...(structural ? entry(s) : {}) })
   },
   connect: (c) => {
-    const s = get()
-    const error = connectionError(c, s.nodes, s.edges)
+    const s = get(),
+      error = connectionError(c, s.nodes, s.edges)
     if (error) return set({ error })
-    set({ edges: addEdge(connectionEdge(c), s.edges), dirty: true, error: '' })
+    set({ ...entry(s), edges: addEdge(connectionEdge(c), s.edges), error: '' })
   },
   reconnect: (edge, c) => {
-    const s = get()
-    const error = connectionError(c, s.nodes, s.edges, edge.id)
+    const s = get(),
+      error = connectionError(c, s.nodes, s.edges, edge.id)
     if (error) return set({ error })
     const next = connectionEdge(c)
     if (
@@ -97,12 +170,13 @@ export const useEditorStore = create<State>((set, get) => ({
       edge.data?.definition.when
     )
       next.data = { definition: { ...next.data!.definition, when: edge.data.definition.when } }
-    set({ edges: s.edges.map((e) => (e.id === edge.id ? next : e)), dirty: true, error: '' })
+    set({ ...entry(s), edges: s.edges.map((e) => (e.id === edge.id ? next : e)), error: '' })
   },
   add: (type, position) => {
-    const id = 'n' + crypto.randomUUID().replaceAll('-', '')
-    const s = get()
+    const id = 'n' + crypto.randomUUID().replaceAll('-', ''),
+      s = get()
     set({
+      ...entry(s),
       nodes: [
         ...s.nodes.map((n) => ({ ...n, selected: false })),
         {
@@ -118,28 +192,133 @@ export const useEditorStore = create<State>((set, get) => ({
         },
       ],
       edges: s.edges.map((e) => ({ ...e, selected: false })),
-      dirty: true,
     })
   },
-  updateNode: (id, definition, meta) =>
+  updateNode: (id, definition, meta) => {
+    const s = get()
     set({
-      nodes: get().nodes.map((n) =>
+      ...entry(s),
+      nodes: s.nodes.map((n) =>
         n.id === id ? { ...n, data: { ...n.data, definition, meta } } : n,
       ),
-      dirty: true,
-    }),
-  updateEdge: (id, definition) =>
+    })
+  },
+  updateEdge: (id, definition) => {
+    const s = get()
+    const type = s.nodes.find((n) => n.id === definition.from)?.data.meta.type ?? 'task'
+    const handle = edgeHandle(definition, type)
     set({
-      edges: get().edges.map((e) =>
-        e.id === id ? { ...e, data: { definition }, label: definition.when?.op } : e,
+      ...entry(s),
+      edges: s.edges.map((e) =>
+        e.id === id
+          ? {
+              ...e,
+              data: { definition },
+              sourceHandle: handle,
+              label: handle === 'out' ? definition.when?.op : handle,
+            }
+          : e,
       ),
-      dirty: true,
-    }),
-  remove: (id) =>
+    })
+  },
+  remove: (id) => {
+    const s = get()
     set({
-      nodes: get().nodes.filter((n) => n.id !== id),
-      edges: get().edges.filter((e) => e.id !== id && e.source !== id && e.target !== id),
-      dirty: true,
-    }),
+      ...entry(s),
+      nodes: s.nodes.filter((n) => n.id !== id),
+      edges: s.edges.filter((e) => e.id !== id && e.source !== id && e.target !== id),
+    })
+  },
+  deleteSelection: () => {
+    const s = get(),
+      ids = new Set(s.nodes.filter((n) => n.selected).map((n) => n.id))
+    if (ids.size || s.edges.some((e) => e.selected))
+      set({
+        ...entry(s),
+        nodes: s.nodes.filter((n) => !ids.has(n.id)),
+        edges: s.edges.filter((e) => !e.selected && !ids.has(e.source) && !ids.has(e.target)),
+      })
+  },
+  undo: () => {
+    const s = get(),
+      prev = s.past.at(-1)
+    if (!prev) return
+    set({
+      ...restore(s, prev),
+      past: s.past.slice(0, -1),
+      future: [document(s), ...s.future].slice(0, MAX),
+      dragBefore: undefined,
+    })
+  },
+  redo: () => {
+    const s = get(),
+      next = s.future[0]
+    if (!next) return
+    set({
+      ...restore(s, next),
+      past: [...s.past, document(s)].slice(-MAX),
+      future: s.future.slice(1),
+      dragBefore: undefined,
+    })
+  },
+  copy: () => {
+    const s = get(),
+      nodes = s.nodes.filter((n) => n.selected),
+      ids = new Set(nodes.map((n) => n.id))
+    if (nodes.length)
+      set({
+        clipboard: structuredClone({
+          nodes,
+          edges: s.edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+        }),
+      })
+  },
+  paste: () => {
+    const s = get(),
+      clip = s.clipboard
+    if (!clip?.nodes.length) return
+    const map = new Map(
+      clip.nodes.map((n) => [n.id, 'n' + crypto.randomUUID().replaceAll('-', '')]),
+    )
+    const nodes = clip.nodes.map((n) => {
+      const id = map.get(n.id)!
+      return {
+        ...n,
+        id,
+        selected: true,
+        position: { x: n.position.x + 40, y: n.position.y + 40 },
+        data: {
+          ...n.data,
+          definition: {
+            ...n.data.definition,
+            id,
+            config: remapConfig(n.data.definition.config, map),
+          },
+        },
+      }
+    })
+    const edges = clip.edges.map((e) => {
+      const source = map.get(e.source)!,
+        target = map.get(e.target)!
+      return {
+        ...e,
+        id: edgeId(source, target),
+        source,
+        target,
+        selected: false,
+        data: { definition: { ...e.data?.definition, from: source, to: target } },
+      }
+    })
+    set({
+      ...entry(s),
+      nodes: [...s.nodes.map((n) => ({ ...n, selected: false })), ...nodes],
+      edges: [...s.edges.map((e) => ({ ...e, selected: false })), ...edges],
+      clipboard: { nodes, edges },
+    })
+  },
+  layout: (direction) => {
+    const s = get()
+    set({ ...entry(s), direction, nodes: layoutNodes(s.nodes, s.edges, direction) })
+  },
   setError: (error) => set({ error }),
 }))

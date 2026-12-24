@@ -1,3 +1,10 @@
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../components/ui/dialog.tsx'
 import { runs } from '../api/runs.ts'
 import { runLabels } from '../lib/run-view.ts'
 import type { WorkflowRun } from '../../../src/types.ts'
@@ -189,36 +196,32 @@ export function WorkflowList() {
           ))}
         </div>
       )}
-      {deleting && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="删除工作流"
-            className="w-90 rounded-xl border bg-card p-5 shadow-xl"
-          >
-            <h2 className="font-semibold">删除工作流？</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              删除「{deleting.name}」模板，已保存运行不受影响。
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setDeleting(null)}>
-                取消
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={() => {
-                  const doc = deleting
-                  setDeleting(null)
-                  void action(() => workflows.remove(doc))
-                }}
-              >
-                确认删除
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={Boolean(deleting)}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null)
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogTitle>删除工作流？</DialogTitle>
+          <DialogDescription>删除「{deleting?.name}」模板，已保存运行不受影响。</DialogDescription>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                const doc = deleting
+                setDeleting(null)
+                if (doc) void action(() => workflows.remove(doc))
+              }}
+            >
+              确认删除
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

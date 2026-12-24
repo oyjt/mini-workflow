@@ -1,4 +1,10 @@
-import { useState } from 'react'
+import {
+  agentConfigSchema,
+  conditionConfigSchema,
+  scriptConfigSchema,
+  taskConfigSchema,
+} from '../../../../studio/document.ts'
+import { useState, useEffect } from 'react'
 import { Settings2, Trash2 } from 'lucide-react'
 import { z } from 'zod'
 import { conditionSchema, joinRuleSchema, nodeSchema } from '../../../../src/schema.ts'
@@ -18,6 +24,10 @@ function JsonField({
 }) {
   const [draft, setDraft] = useState(JSON.stringify(value ?? null, null, 2)),
     [error, setError] = useState('')
+  useEffect(() => {
+    setDraft(JSON.stringify(value ?? null, null, 2))
+    setError('')
+  }, [JSON.stringify(value)])
   return (
     <label className="block text-xs font-medium">
       {label}
@@ -38,6 +48,168 @@ function JsonField({
       {error && <span className="text-destructive">{error}</span>}
     </label>
   )
+}
+function BusinessConfig({
+  node,
+  setConfig,
+}: {
+  node: StudioNode
+  setConfig: (config: unknown) => void
+}) {
+  const type = node.data.meta.type,
+    value = node.data.definition.config
+  const nodes = useEditorStore((s) => s.nodes),
+    edges = useEditorStore((s) => s.edges)
+  const parents = nodes.filter((n) => edges.some((e) => e.source === n.id && e.target === node.id))
+  if (type === 'agent') {
+    const config = agentConfigSchema.safeParse(value ?? {}).data ?? agentConfigSchema.parse({})
+    return (
+      <div className="space-y-3 rounded-lg border p-3">
+        <h3 className="text-xs font-semibold">模拟 Agent 配置</h3>
+        <label className="block text-xs">
+          Prompt
+          <textarea
+            aria-label="Agent Prompt"
+            className={control + ' mt-1 min-h-28'}
+            value={config.prompt}
+            onChange={(e) => setConfig({ ...config, prompt: e.target.value })}
+          />
+        </label>
+        <label className="block text-xs">
+          插入上游变量
+          <select
+            aria-label="插入上游变量"
+            className={control + ' mt-1'}
+            value=""
+            onChange={(e) => {
+              if (e.target.value) setConfig({ ...config, prompt: config.prompt + e.target.value })
+            }}
+          >
+            <option value="">选择变量</option>
+            <option value="{{input}}">工作流输入</option>
+            {parents.map((n) => (
+              <option key={n.id} value={'{{upstream.' + n.id + '}}'}>
+                {n.data.meta.title} · 输出
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs">
+          模拟耗时 (ms)
+          <input
+            aria-label="模拟耗时"
+            className={control + ' mt-1'}
+            type="number"
+            min={0}
+            max={60000}
+            value={config.delayMs}
+            onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
+          />
+        </label>
+        <label className="flex gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={config.simulateFailure}
+            onChange={(e) => setConfig({ ...config, simulateFailure: e.target.checked })}
+          />
+          模拟测试不通过
+        </label>
+      </div>
+    )
+  }
+  if (type === 'condition') {
+    const config =
+      conditionConfigSchema.safeParse(value ?? {}).data ?? conditionConfigSchema.parse({})
+    return (
+      <div className="space-y-3 rounded-lg border p-3">
+        <h3 className="text-xs font-semibold">条件分支规则</h3>
+        <label className="block text-xs">
+          比较来源
+          <select
+            aria-label="条件来源"
+            className={control + ' mt-1'}
+            value={config.source ?? ''}
+            onChange={(e) => setConfig({ ...config, source: e.target.value || undefined })}
+          >
+            <option value="">自动上游 / 工作流输入</option>
+            {parents.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.data.meta.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <JsonField
+          label="安全条件规则"
+          value={config.rule}
+          onCommit={(rule) => setConfig({ ...config, rule: conditionSchema.parse(rule) })}
+        />
+        <p className="text-[11px] text-muted-foreground">true/false 端口依据 result 布尔值选择。</p>
+      </div>
+    )
+  }
+  if (type === 'script') {
+    const config = scriptConfigSchema.safeParse(value).data ?? { operation: 'identity' as const }
+    return (
+      <div className="space-y-3 rounded-lg border p-3">
+        <h3 className="text-xs font-semibold">受限数据操作</h3>
+        <select
+          aria-label="脚本操作"
+          className={control}
+          value={config.operation}
+          onChange={(e) => setConfig({ ...config, operation: e.target.value })}
+        >
+          <option value="identity">原样返回</option>
+          <option value="count">元素计数</option>
+          <option value="sum">数字求和</option>
+        </select>
+        <JsonField
+          label="输入覆盖 (JSON)"
+          value={'value' in config ? config.value : undefined}
+          onCommit={(value) => setConfig({ ...config, value: z.json().parse(value) })}
+        />
+        <p className="text-[11px] text-muted-foreground">不会执行 Shell 或任意脚本。</p>
+      </div>
+    )
+  }
+  if (type === 'task' && node.data.definition.executor === 'task') {
+    const config = taskConfigSchema.safeParse(value ?? {}).data ?? taskConfigSchema.parse({})
+    return (
+      <div className="space-y-3 rounded-lg border p-3">
+        <h3 className="text-xs font-semibold">任务配置</h3>
+        <label className="block text-xs">
+          延时 (ms)
+          <input
+            aria-label="任务耗时"
+            type="number"
+            min={0}
+            max={60000}
+            className={control + ' mt-1'}
+            value={config.delayMs}
+            onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
+          />
+        </label>
+        <label className="block text-xs">
+          前 N 次模拟失败
+          <input
+            aria-label="模拟失败次数"
+            type="number"
+            min={0}
+            max={100}
+            className={control + ' mt-1'}
+            value={config.failAttempts}
+            onChange={(e) => setConfig({ ...config, failAttempts: Number(e.target.value) })}
+          />
+        </label>
+        <JsonField
+          label="固定输出 (JSON)"
+          value={config.value}
+          onCommit={(value) => setConfig({ ...config, value: z.json().parse(value) })}
+        />
+      </div>
+    )
+  }
+  return null
 }
 function NodeProperties({ node }: { node: StudioNode }) {
   const { definition, meta } = node.data
@@ -99,6 +271,16 @@ function NodeProperties({ node }: { node: StudioNode }) {
             onCommit={(value) => {
               const parsed = nodeSchema.parse({ ...definition, retry: value ?? undefined })
               setDef({ retry: parsed.retry })
+            }}
+          />
+          <BusinessConfig
+            node={node}
+            setConfig={(config) => {
+              try {
+                setDef({ config: z.json().parse(JSON.parse(JSON.stringify(config))) })
+              } catch (e) {
+                useEditorStore.getState().setError(e instanceof Error ? e.message : '配置无效')
+              }
             }}
           />
           <JsonField
