@@ -18,3 +18,58 @@ export type EdgeDefinition = z.input<typeof edgeSchema>
 export type WorkflowDefinition = z.input<typeof workflowSchema>
 export type ParsedNode = z.output<typeof nodeSchema>
 export type ParsedWorkflow = z.output<typeof workflowSchema>
+
+export type NodeStatus =
+  | 'pending'
+  | 'ready'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'skipped'
+  | 'waiting_approval'
+  | 'retry_wait'
+  | 'uncertain'
+  | 'cancelled'
+
+export type RunStatus =
+  | 'pending'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'waiting_approval'
+  | 'paused'
+  | 'uncertain'
+  | 'cancelled'
+
+export interface NodeRun {
+  id: string
+  status: NodeStatus
+  attempts: number
+  output?: JsonValue
+  error?: string
+}
+
+export interface WorkflowRun {
+  id: string
+  status: RunStatus
+  definition: ParsedWorkflow
+  input: JsonValue
+  nodes: Record<string, NodeRun>
+  maxConcurrency: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ExecutorContext {
+  runId: string
+  nodeId: string
+  attempt: number
+  /** 同一节点的所有重试共享稳定键；外部系统仍须真正实现幂等。 */
+  idempotencyKey: string
+  input: JsonValue
+  upstream: Readonly<Record<string, JsonValue>>
+  config: JsonValue
+  signal: AbortSignal
+}
+
+export type NodeExecutor = (context: ExecutorContext) => JsonValue | Promise<JsonValue>

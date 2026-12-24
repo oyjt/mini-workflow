@@ -15,3 +15,15 @@ export type {
   RetryPolicy,
   WorkflowDefinition,
 } from './types.ts'
+export { WorkflowEngine, type EngineOptions } from './engine.ts'
+export { ExecutorRegistry } from './executor.ts'
+export { MemoryStore, type RunStore } from './storage/memory.ts'
+export { isTerminal, isRunTerminal, transitionNode, transitionRun } from './state.ts'
+export type {
+  ExecutorContext,
+  NodeExecutor,
+  NodeRun,
+  NodeStatus,
+  WorkflowRun,
+  RunStatus,
+} from './types.ts'

@@ -24,3 +24,9 @@ pending → ready → running → succeeded/failed/retry_wait/uncertain/cancelle
 - none_failed_min_one_success：无失败且至少一条成功；允许未选分支跳过。
 
 失败节点仍保留失败，all_done 可清理但不把整体失败隐式转换成成功。
+
+## Phase 2：依赖驱动执行器
+
+`WorkflowEngine.createRun` 创建独立定义和输入快照，验证所有 executor 已注册。执行先原子转换 run → running，依赖索引初始化 FIFO ReadyQueue（Set 去重），每次领取把 ready → running 并自增 attempts。每个执行器只读取独立 workflow input / direct upstream output，返回 JSON，错误转换为 failed。
+
+执行完成写入 completion queue 并唤醒调度器，释放一个并发槽、写入结果、只检查当前节点的 dependents（跳过时递归传播）。因此不需要全图分层或全局 Promise.all。竞争完成通过状态和队列去重防止重复领取。最大并发为每个运行的上限，工作流整体失败不阻塞无关分支。内存存储提供同步 create/read/update 事务边界和复制快照；后续 SQLite 实现复用契约。Phase 2 TDD 覆盖真实异步菱形、并发上限、慢节点不阻塞其他下游、失败传播与非法迁移。

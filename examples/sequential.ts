@@ -1,4 +1,4 @@
-import { compileGraph, type WorkflowDefinition } from '../src/index.ts'
+import { ExecutorRegistry, WorkflowEngine, type WorkflowDefinition } from '../src/index.ts'
 
 const definition: WorkflowDefinition = {
   id: 'sequential',
@@ -8,4 +8,11 @@ const definition: WorkflowDefinition = {
   ],
   edges: [{ from: 'start', to: 'finish' }],
 }
-console.log('拓扑顺序：', compileGraph(definition).order)
+const registry = new ExecutorRegistry().register('mock', (ctx) => ({
+  node: ctx.nodeId,
+  input: ctx.input,
+  upstream: ctx.upstream,
+}))
+const engine = new WorkflowEngine(registry)
+const run = await engine.execute(engine.createRun(definition, { goal: '演示顺序执行' }))
+console.log(JSON.stringify(run, null, 2))
