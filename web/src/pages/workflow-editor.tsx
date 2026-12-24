@@ -1,5 +1,7 @@
-import { useEffect } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { workflows } from '../api/client.ts'
+import { newWorkflowId, exportDocument } from '../lib/import-export.ts'
+import { useEffect, useState } from 'react'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Save, Play } from 'lucide-react'
 import { validateDocument, emptyDocument } from '../../../studio/document.ts'
 import { Button } from '../components/ui/button.tsx'
@@ -10,13 +12,51 @@ import { useEditorStore } from '../stores/editor-store.ts'
 
 export function WorkflowEditor() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const [loading, setLoading] = useState(true),
+    [saving, setSaving] = useState(false),
+    [loadError, setLoadError] = useState('')
   const load = useEditorStore((s) => s.load),
     name = useEditorStore((s) => s.name),
     dirty = useEditorStore((s) => s.dirty),
     error = useEditorStore((s) => s.error)
   useEffect(() => {
-    load(emptyDocument(id === 'new' || !id ? 'w' + crypto.randomUUID().replaceAll('-', '') : id))
+    const abort = new AbortController()
+    setLoading(true)
+    setLoadError('')
+    if (id === 'new' || !id) {
+      load(emptyDocument(newWorkflowId()))
+      setLoading(false)
+    } else
+      workflows
+        .get(id, abort.signal)
+        .then((doc) => {
+          if (!abort.signal.aborted) {
+            load(doc)
+            setLoading(false)
+          }
+        })
+        .catch((e) => {
+          if (!abort.signal.aborted) {
+            setLoadError(e instanceof Error ? e.message : '加载失败')
+            setLoading(false)
+          }
+        })
+    return () => abort.abort()
   }, [id, load])
+  const save = async () => {
+    setSaving(true)
+    try {
+      const doc = await workflows.save(useEditorStore.getState().document())
+      load(doc)
+      useEditorStore.getState().setError('保存成功')
+      if (id === 'new') navigate('/workflows/' + doc.definition.id, { replace: true })
+    } catch (e) {
+      useEditorStore.getState().setError(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
   const validate = () => {
     try {
       validateDocument(useEditorStore.getState().document())
@@ -25,6 +65,15 @@ export function WorkflowEditor() {
       useEditorStore.getState().setError(e instanceof Error ? e.message : '校验失败')
     }
   }
+  if (loading || loadError)
+    return (
+      <div className="p-8 text-sm">
+        {loadError || '加载工作流…'}{' '}
+        <Link className="text-primary" to="/">
+          返回列表
+        </Link>
+      </div>
+    )
   return (
     <ReactFlowProvider>
       <div className="flex h-full flex-col">
@@ -44,7 +93,14 @@ export function WorkflowEditor() {
               <CheckCircle2 size={15} />
               校验
             </Button>
-            <Button size="sm" variant="outline" disabled>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => exportDocument(useEditorStore.getState().document())}
+            >
+              导出
+            </Button>
+            <Button size="sm" variant="outline" disabled={saving} onClick={() => void save()}>
               <Save size={15} />
               保存
             </Button>

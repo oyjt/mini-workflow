@@ -98,6 +98,7 @@ export function assertRunMutation(before: WorkflowRun, after: WorkflowRun): void
     before.maxConcurrency !== after.maxConcurrency ||
     !isDeepStrictEqual(before.definition, after.definition) ||
     !isDeepStrictEqual(before.input, after.input) ||
+    !isDeepStrictEqual(before.metadata, after.metadata) ||
     Object.keys(before.nodes).length !== Object.keys(after.nodes).length
   )
     throw Error('不允许修改运行定义快照')

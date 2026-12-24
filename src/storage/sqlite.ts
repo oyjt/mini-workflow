@@ -46,7 +46,7 @@ type StoredNode = Omit<NodeRun, 'attemptHistory'>
 
 /** SQLite 单进程持久存储。每次状态变更、尝试、事件使用同一 BEGIN IMMEDIATE 事务。 */
 export class SQLiteStore implements RunStore {
-  private readonly db: DatabaseSync
+  protected readonly db: DatabaseSync
   private readonly token = randomUUID()
   private readonly interrupted = new Set<string>()
   private closed = false
@@ -94,6 +94,15 @@ export class SQLiteStore implements RunStore {
   read(id: string): WorkflowRun {
     this.ensureOpen()
     return this.readRun(id)
+  }
+
+  /** 列表读取冻结运行，用于本地历史；不写入状态。 */
+  list(): WorkflowRun[] {
+    this.ensureOpen()
+    return this.db
+      .prepare('SELECT id FROM workflow_runs ORDER BY rowid DESC')
+      .all()
+      .map((row) => this.readRun(String(row.id)))
   }
 
   update(id: string, mutate: (run: WorkflowRun) => void): WorkflowRun {
@@ -144,7 +153,7 @@ export class SQLiteStore implements RunStore {
   private ensureOpen() {
     if (this.closed) throw Error('数据库已关闭')
   }
-  private atomic<T>(fn: () => T, verify = true): T {
+  protected atomic<T>(fn: () => T, verify = true): T {
     this.ensureOpen()
     this.db.exec('BEGIN IMMEDIATE')
     try {

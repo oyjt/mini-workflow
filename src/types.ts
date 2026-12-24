@@ -101,6 +101,8 @@ export interface WorkflowRun {
   status: RunStatus
   definition: ParsedWorkflow
   input: JsonValue
+  /** 可选的不可变运行元数据；Core 不解释客户端展示内容。 */
+  metadata?: JsonValue
   nodes: Record<string, NodeRun>
   maxConcurrency: number
   createdAt: number

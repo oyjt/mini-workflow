@@ -72,7 +72,7 @@ export class WorkflowEngine {
   }
 
   /** 复制并校验定义，创建独立运行快照。 */
-  createRun(definition: WorkflowDefinition, input: JsonValue = null): string {
+  createRun(definition: WorkflowDefinition, input: JsonValue = null, metadata?: JsonValue): string {
     const graph = compileGraph(definition)
     for (const node of graph.nodes.values()) {
       if (node.kind === 'approval' && (node.retry || node.timeoutMs))
@@ -91,6 +91,7 @@ export class WorkflowEngine {
       id,
       definition: graph.definition,
       input: z.json().parse(input),
+      ...(metadata === undefined ? {} : { metadata: z.json().parse(metadata) }),
       status: 'pending',
       nodes,
       maxConcurrency: this.maxConcurrency,
