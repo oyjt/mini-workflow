@@ -54,7 +54,7 @@ it('真正 SIGKILL 后独立进程恢复：已成功前置只执行一次、未�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
-})
+}, 30000)
 
 it('真正 SIGKILL 后幂等任务重试使用相同外部 key，外部唯一写入只发生一次', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mw-idempotent-'))

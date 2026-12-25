@@ -31,6 +31,10 @@ const plan = {
     { from: 'summary', to: 'end' },
   ],
 }
+const refinement = {
+  name: '文章总结',
+  agents: [{ id: 'summary', title: '总结', prompt: '按来源总结正文' }],
+}
 const usage = {
   inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 3, text: 3, reasoning: undefined },
@@ -59,7 +63,7 @@ async function waitFor(engine: WorkflowEngine, id: string): Promise<WorkflowRun>
 describe('AI 生成与执行', () => {
   it('通过真实 SDK 结构化输出生成 DAG，校验、保存、编辑、执行任务与结果持久化', async () => {
     const model = new MockLanguageModelV4({
-      doGenerate: [answer(JSON.stringify(plan)), answer('文章总结：依赖满足后节点就绪。')],
+      doGenerate: [answer(JSON.stringify(refinement)), answer('文章总结：依赖满足后节点就绪。')],
     })
     const store = new StudioStore(':memory:')
     const engine = new WorkflowEngine(createRegistry(model, reader), { store })
@@ -232,7 +236,7 @@ it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
     bodies.push(body)
-    const content = body.response_format ? JSON.stringify(plan) : '本地协议测试结果'
+    const content = body.response_format ? JSON.stringify(refinement) : '本地协议测试结果'
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(
       JSON.stringify({
@@ -255,7 +259,7 @@ it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 
       AI_API_KEY: 'test-only',
     })!
     const doc = await generateWorkflow(model, '生成一篇文章总结的工作流')
-    expect(doc.definition.nodes).toHaveLength(4)
+    expect(doc.definition.nodes).toHaveLength(5)
     const result = await executeAgent(model, {
       runId: 'run',
       nodeId: 'a',

@@ -1,3 +1,4 @@
+import { verifyConfigSchema } from '../studio/agent.ts'
 import type { WorkflowEngine } from '../src/engine.ts'
 import type { StudioStore } from './storage.ts'
 import { StudioError } from './storage.ts'
@@ -26,8 +27,15 @@ export class StudioService {
   start(workflowId: string, version: number, input: JsonValue): WorkflowRun {
     const doc = this.store.getDocument(workflowId)
     if (doc.version !== version) throw new StudioError('模板版本已变化，请重新加载', 409)
-    if (!this.aiConfigured && doc.definition.nodes.some((n) => n.executor === 'agent'))
-      throw new StudioError('请先配置 AI 模型再运行 Agent 工作流')
+    if (
+      !this.aiConfigured &&
+      doc.definition.nodes.some(
+        (n) =>
+          n.executor === 'agent' ||
+          (n.executor === 'verify' && verifyConfigSchema.parse(n.config).mode === 'judge'),
+      )
+    )
+      throw new StudioError('请先配置 AI 模型再运行 Agent 或 Judge 工作流')
     const id = this.engine.createRun(doc.definition, input, z.json().parse(doc))
     return this.launch(id)
   }

@@ -5,6 +5,15 @@ import {
   scriptConfigSchema,
   taskConfigSchema,
 } from '../../../../studio/document.ts'
+import {
+  roles,
+  skills,
+  roleSchema,
+  skillSchema,
+  verifyConfigSchema,
+  defaultVerifyConfig,
+} from '../../../../studio/agent.ts'
+import { workflows } from '../../api/client.ts'
 import { useState, useEffect } from 'react'
 import { Settings2, Trash2 } from 'lucide-react'
 import { z } from 'zod'
@@ -50,6 +59,40 @@ function JsonField({
     </label>
   )
 }
+function ModelPicker({
+  value,
+  onChange,
+}: {
+  value?: string
+  onChange: (value: string | undefined) => void
+}) {
+  const [ids, setIds] = useState<string[]>([])
+  useEffect(() => {
+    void workflows
+      .aiStatus()
+      .then((r) => setIds(r.models))
+      .catch(() => setIds([]))
+  }, [])
+  return (
+    <label className="block text-xs">
+      节点模型
+      <select
+        aria-label="节点模型"
+        className={control + ' mt-1'}
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || undefined)}
+      >
+        <option value="">默认服务端模型</option>
+        {value && !ids.includes(value) && <option value={value}>{value}（未登记）</option>}
+        {ids.map((id) => (
+          <option value={id} key={id}>
+            {id}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
 function BusinessConfig({
   node,
   setConfig,
@@ -67,6 +110,64 @@ function BusinessConfig({
     return (
       <div className="space-y-3 rounded-lg border p-3">
         <h3 className="text-xs font-semibold">AI Agent · 真实模型</h3>
+        <label className="block text-xs">
+          角色
+          <select
+            aria-label="Agent 角色"
+            className={control + ' mt-1'}
+            value={config.role}
+            onChange={(e) => {
+              const role = roleSchema.parse(e.target.value)
+              setConfig({
+                ...config,
+                role,
+                allowReadWebpage: role === 'reviewer' ? false : config.allowReadWebpage,
+              })
+            }}
+          >
+            {Object.entries(roles).map(([key, role]) => (
+              <option key={key} value={key}>
+                {role.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ModelPicker value={config.model} onChange={(model) => setConfig({ ...config, model })} />
+        <div className="space-y-1">
+          <p className="text-xs font-medium">Skills · 内置指令</p>
+          {Object.entries(skills).map(([id, item]) => {
+            const skill = skillSchema.parse(id)
+            return (
+              <label key={id} className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={config.skills.includes(skill)}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      skills: e.target.checked
+                        ? [...config.skills, skill]
+                        : config.skills.filter((v) => v !== skill),
+                    })
+                  }
+                />
+                {item.label}
+              </label>
+            )
+          })}
+          <p className="text-[11px] text-muted-foreground">技能只提供指令，不新增工具权限。</p>
+        </div>
+        <label className="block text-xs">
+          System Prompt（可选）
+          <textarea
+            aria-label="系统提示词"
+            rows={3}
+            className={control + ' mt-1'}
+            value={config.systemPrompt}
+            onChange={(e) => setConfig({ ...config, systemPrompt: e.target.value })}
+          />
+        </label>
+
         <label className="block text-xs">
           节点指令
           <textarea
@@ -105,6 +206,7 @@ function BusinessConfig({
           <input
             type="checkbox"
             checked={config.allowReadWebpage}
+            disabled={config.role === 'reviewer'}
             onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
           />{' '}
           允许读取用户输入的公开网页（只读）
@@ -112,6 +214,85 @@ function BusinessConfig({
         <p className="text-[11px] text-muted-foreground">
           使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。
         </p>
+      </div>
+    )
+  }
+  if (type === 'verify') {
+    const config = verifyConfigSchema.safeParse(value ?? {}).data ?? defaultVerifyConfig
+    return (
+      <div className="space-y-3 rounded-lg border p-3">
+        <h3 className="text-xs font-semibold">质量验收 · Verify</h3>
+        <label className="block text-xs">
+          验收方式
+          <select
+            aria-label="验收方式"
+            className={control + ' mt-1'}
+            value={config.mode}
+            onChange={(e) => {
+              setConfig(
+                e.target.value === 'assert'
+                  ? { ...defaultVerifyConfig, source: config.source }
+                  : {
+                      mode: 'judge',
+                      source: config.source,
+                      criteria: ['产物满足任务中明确的要求'],
+                    },
+              )
+            }}
+          >
+            <option value="assert">确定性 Assert</option>
+            <option value="judge">AI Judge</option>
+          </select>
+        </label>
+        <label className="block text-xs">
+          验收来源
+          <select
+            aria-label="验收来源"
+            className={control + ' mt-1'}
+            value={config.source ?? ''}
+            onChange={(e) => setConfig({ ...config, source: e.target.value || undefined })}
+          >
+            <option value="">自动（单上游产物 / 多上游集合）</option>
+            {parents.map((parent) => (
+              <option key={parent.id} value={parent.id}>
+                {parent.data.meta.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        {config.mode === 'assert' ? (
+          <>
+            <JsonField
+              key={node.id + 'assert'}
+              label="断言列表 (JSON)"
+              value={config.assertions}
+              onCommit={(assertions) =>
+                setConfig(verifyConfigSchema.parse({ ...config, assertions }))
+              }
+            />
+            <p className="text-[11px] text-muted-foreground">
+              每项包含 label、path、op；eq/contains/min_length/max_length 还需 value。path 如
+              [“text”]，空数组代表整体。支持
+              exists、non_empty、eq、contains、min_length、max_length。
+            </p>
+          </>
+        ) : (
+          <>
+            <ModelPicker
+              value={config.model}
+              onChange={(model) => setConfig({ ...config, model })}
+            />
+            <JsonField
+              key={node.id + 'criteria'}
+              label="验收标准 (JSON 字符串数组)"
+              value={config.criteria}
+              onCommit={(criteria) => setConfig(verifyConfigSchema.parse({ ...config, criteria }))}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              独立模型按标准逐项评判并引用证据。验收失败、模型输出错误和调用故障均阻断正常下游。
+            </p>
+          </>
+        )}
       </div>
     )
   }
@@ -318,7 +499,7 @@ function NodeProperties({ node }: { node: StudioNode }) {
               }
             />
           </label>
-          {meta.type !== 'agent' && (
+          {meta.type !== 'agent' && meta.type !== 'verify' && (
             <>
               <label className="flex items-center gap-2 text-xs">
                 <input

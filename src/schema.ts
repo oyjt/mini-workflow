@@ -6,7 +6,9 @@ export const idSchema = z
   .refine((id) => !['constructor', 'prototype'].includes(id), '保留标识符')
 
 export const joinRuleSchema = z.enum(['all_success', 'all_done', 'none_failed_min_one_success'])
-const pathSchema = z.array(z.union([z.string().min(1).max(128), z.int().nonnegative()])).max(32)
+export const pathSchema = z
+  .array(z.union([z.string().min(1).max(128), z.int().nonnegative()]))
+  .max(32)
 
 /** 条件仅允许 JSON 路径比较，不接受 JS 字符串、函数或表达式。 */
 export const conditionSchema = z.discriminatedUnion('op', [

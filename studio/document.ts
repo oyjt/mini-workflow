@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { workflowSchema, idSchema, conditionSchema } from '../src/schema.ts'
+import { agentConfigSchema, verifyConfigSchema, defaultVerifyConfig } from './agent.ts'
+export { agentConfigSchema, verifyConfigSchema } from './agent.ts'
 import { compileGraph } from '../src/graph.ts'
 import type { NodeDefinition, EdgeDefinition } from '../src/types.ts'
 
@@ -9,6 +11,7 @@ export const nodeTypeSchema = z.enum([
   'task',
   'script',
   'agent',
+  'verify',
   'demo-agent',
   'read-webpage',
   'condition',
@@ -39,11 +42,6 @@ export const conditionConfigSchema = z.strictObject({
   rule: conditionSchema.default({ op: 'eq', path: ['ok'], value: true }),
   source: z.string().optional(),
 })
-export const agentConfigSchema = z.strictObject({
-  prompt: z.string().max(20000).default(''),
-  maxSteps: z.int().min(1).max(8).default(4),
-  allowReadWebpage: z.boolean().default(false),
-})
 export const demoAgentConfigSchema = z.strictObject({
   prompt: z.string().max(20000).default(''),
   delayMs: z.int().min(0).max(60000).default(100),
@@ -69,6 +67,7 @@ export const palette: Record<
   approval: { label: '人工审批', description: '暂停并等待决定', group: '流程控制' },
   task: { label: '普通任务', description: '执行已注册任务', group: '执行节点' },
   script: { label: '受限脚本', description: '仅内置纯数据操作', group: '执行节点' },
+  verify: { label: '验收', description: '确定性断言或 LLM 逐项评判', group: 'AI 与工具' },
   agent: { label: 'AI Agent', description: '真实模型、任务推理及工具调用', group: 'AI 与工具' },
   'read-webpage': {
     label: '网页阅读',
@@ -82,22 +81,24 @@ export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
   const config: NodeDefinition['config'] =
     type === 'agent'
       ? { prompt: '', maxSteps: 4, allowReadWebpage: false }
-      : type === 'demo-agent'
-        ? { prompt: '', delayMs: 100, simulateFailure: false }
-        : type === 'task'
-          ? { delayMs: 100, failAttempts: 0 }
-          : type === 'script'
-            ? { operation: 'identity' }
-            : type === 'condition'
-              ? { rule: { op: 'eq', path: ['ok'], value: true } }
-              : {}
+      : type === 'verify'
+        ? structuredClone(defaultVerifyConfig)
+        : type === 'demo-agent'
+          ? { prompt: '', delayMs: 100, simulateFailure: false }
+          : type === 'task'
+            ? { delayMs: 100, failAttempts: 0 }
+            : type === 'script'
+              ? { operation: 'identity' }
+              : type === 'condition'
+                ? { rule: { op: 'eq', path: ['ok'], value: true } }
+                : {}
   return {
     id,
     kind: 'task',
     executor: type,
-    idempotent: type !== 'agent',
+    idempotent: type !== 'agent' && type !== 'verify',
     config,
-    ...(type === 'agent' ? { timeoutMs: 120_000 } : {}),
+    ...(['agent', 'verify'].includes(type) ? { timeoutMs: 120_000 } : {}),
   }
 }
 export function inferType(node: NodeDefinition): StudioNodeType {
@@ -163,6 +164,18 @@ export function validateDocument(input: unknown): ParsedDocument {
       agentConfigSchema.parse(n.config ?? {})
       if (n.idempotent || n.retry)
         throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
+    }
+    if (m.type === 'verify') {
+      const config = verifyConfigSchema.parse(n.config ?? {})
+      if (
+        config.source &&
+        !doc.definition.edges.some((e) => e.from === config.source && e.to === n.id)
+      )
+        throw Error('验收来源必须是直接上游节点：' + n.id)
+      if (!doc.definition.edges.some((e) => e.to === n.id))
+        throw Error('验收节点必须连接待核验产物')
+      if (n.retry || (config.mode === 'judge' && n.idempotent))
+        throw Error('验收节点不自动重试，Judge 不可声明幂等')
     }
     if (m.type === 'demo-agent') demoAgentConfigSchema.parse(n.config ?? {})
     if (m.type === 'read-webpage') z.strictObject({}).parse(n.config ?? {})

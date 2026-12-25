@@ -11,6 +11,14 @@ import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
 import { useRunStore } from '../stores/run-store.ts'
 import { runs } from '../api/runs.ts'
 import { runDocument, runFlow, runLabels, elapsed } from '../lib/run-view.ts'
+import {
+  failureLabels,
+  nodeDuration,
+  reportUsage,
+  runUsage,
+  verificationSchema,
+  type Usage,
+} from '../lib/run-metrics.ts'
 import { statusInfo } from '../nodes/registry.tsx'
 function JsonView({ title, value }: { title: string; value: unknown }) {
   return (
@@ -19,6 +27,55 @@ function JsonView({ title, value }: { title: string; value: unknown }) {
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-2 text-xs">
         {value === undefined ? '暂无数据' : JSON.stringify(value, null, 2)}
       </pre>
+    </section>
+  )
+}
+function UsageView({ usage }: { usage: Usage }) {
+  return (
+    <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/30 p-2 text-xs">
+      {(
+        [
+          ['输入', usage.inputTokens],
+          ['输出', usage.outputTokens],
+          ['总量', usage.totalTokens],
+        ] as const
+      ).map(([label, value]) => (
+        <div key={label}>
+          <div className="text-muted-foreground">{label}</div>
+          <div className="font-medium">
+            {value === null ? '未知' : value.toLocaleString()} {value !== null && 'tokens'}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+function VerificationView({ value }: { value: unknown }) {
+  const report = verificationSchema.safeParse(value).data
+  if (!report) return null
+  return (
+    <section className="space-y-2 rounded-lg border p-3" aria-label="验收结果">
+      <div className="flex items-center justify-between text-sm">
+        <span className="font-semibold">
+          {report.mode === 'assert' ? 'Assert 验收' : 'LLM Judge 验收'}
+        </span>
+        <span className={report.passed ? 'text-emerald-600' : 'text-destructive'}>
+          {report.passed ? '通过' : '未通过'}
+        </span>
+      </div>
+      {report.checks.map((check, index) => (
+        <div key={index} className="border-t pt-2 text-xs">
+          <p className="font-medium">
+            {check.passed ? '✓' : '✕'} {check.criterion}
+          </p>
+          <p className="mt-1 text-muted-foreground">{check.reason}</p>
+          {check.evidence && (
+            <p className="mt-1 whitespace-pre-wrap break-words rounded bg-muted/50 p-1.5">
+              {check.evidence}
+            </p>
+          )}
+        </div>
+      ))}
     </section>
   )
 }
@@ -32,6 +89,14 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
           typeof value.text === 'string'
         ? value.text
         : undefined
+  const usage = reportUsage(value)
+  if (verificationSchema.safeParse(value).success)
+    return (
+      <div className="space-y-2">
+        <VerificationView value={value} />
+        {usage && <UsageView usage={usage} />}
+      </div>
+    )
   if (text === undefined) return <JsonView title={title} value={value} />
   return (
     <section className="space-y-2">
@@ -44,9 +109,13 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
       <div className="rounded-lg border bg-background p-3 text-sm leading-relaxed whitespace-pre-wrap break-words">
         {text}
       </div>
-      {typeof value === 'object' && value !== null && 'usage' in value && (
-        <JsonView title="模型使用量" value={value.usage} />
-      )}
+      {usage && <UsageView usage={usage} />}
+      {typeof value === 'object' &&
+        value !== null &&
+        'model' in value &&
+        typeof value.model === 'string' && (
+          <p className="text-xs text-muted-foreground">模型：{value.model}</p>
+        )}
     </section>
   )
 }
@@ -89,6 +158,7 @@ function RunDetailContent() {
     }
   }
   const terminal = ['succeeded', 'failed', 'cancelled'].includes(run.status)
+  const usage = runUsage(run)
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4">
@@ -208,11 +278,31 @@ function RunDetailContent() {
                   {statusInfo[node.status].label}
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground">{node.attempts} 次执行尝试</p>
+              <p className="text-xs text-muted-foreground">
+                {node.attempts} 次执行尝试 · 节点耗时{' '}
+                {nodeDuration(node) === null
+                  ? node.status === 'running'
+                    ? '运行中'
+                    : '未记录'
+                  : ((nodeDuration(node) ?? 0) / 1000).toFixed(2) + ' s'}
+              </p>
               {node.error && (
                 <p className="rounded-md border border-destructive/50 p-2 text-sm text-destructive">
+                  {node.failure && (
+                    <strong className="block">
+                      {failureLabels[node.failure.code] ?? node.failure.code}
+                    </strong>
+                  )}
                   {node.error}
                 </p>
+              )}
+              {node.failure?.detail !== undefined && (
+                <div className="space-y-2">
+                  <VerificationView value={node.failure.detail} />
+                  {reportUsage(node.failure.detail) && (
+                    <UsageView usage={reportUsage(node.failure.detail)!} />
+                  )}
+                </div>
               )}
               <JsonView title="实际输入" value={node.input} />
               <OutputView title="输出 / 产物" value={node.output} />
@@ -310,6 +400,33 @@ function RunDetailContent() {
             </div>
           ) : (
             <div className="space-y-3">
+              {usage.attempts > 0 && (
+                <section className="space-y-2">
+                  <h3 className="text-xs font-semibold">实际 Token Usage 汇总</h3>
+                  <UsageView usage={usage} />
+                  {usage.partial && (
+                    <p className="text-xs text-muted-foreground">
+                      部分请求用量未知，显示已报告的合计。
+                    </p>
+                  )}
+                </section>
+              )}
+              {Object.values(run.nodes)
+                .filter((n) => n.status === 'failed')
+                .map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="w-full rounded-lg border border-destructive/40 p-3 text-left text-xs"
+                    onClick={() => setSelected(n.id)}
+                  >
+                    <strong className="text-destructive">
+                      {doc.meta[n.id]?.title ?? n.id} ·{' '}
+                      {n.failure ? (failureLabels[n.failure.code] ?? n.failure.code) : '执行失败'}
+                    </strong>
+                    <p className="mt-1 text-muted-foreground">{n.error}</p>
+                  </button>
+                ))}
               {run.status === 'succeeded' && (
                 <section className="space-y-3">
                   <h3 className="font-semibold">任务结果</h3>

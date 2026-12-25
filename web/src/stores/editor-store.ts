@@ -223,13 +223,13 @@ export const useEditorStore = create<State>((set, get) => ({
     if (!a || !b) return
     const config = b.data.definition.config
     if (
-      b.data.meta.type === 'condition' &&
+      (b.data.meta.type === 'condition' || b.data.meta.type === 'verify') &&
       config &&
       typeof config === 'object' &&
       !Array.isArray(config) &&
       config.source === a.id
     )
-      return set({ error: '该条件读取原上游，请先调整条件来源再插入节点' })
+      return set({ error: '该节点读取原上游，请先调整来源再插入节点' })
     const id = 'n' + crypto.randomUUID().replaceAll('-', '')
     const inserted: StudioNode = {
       id,

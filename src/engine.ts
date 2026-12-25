@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { compileGraph, type CompiledGraph } from './graph.ts'
-import { ExecutorRegistry } from './executor.ts'
+import { ExecutorRegistry, ExecutorFailure } from './executor.ts'
 import { ReadyQueue, readiness } from './scheduler.ts'
 import {
   isRunTerminal,
@@ -30,6 +30,7 @@ import type {
   WorkflowRun,
   WorkflowDefinition,
   ExecutionInput,
+  NodeFailure,
 } from './types.ts'
 
 type Completion =
@@ -39,6 +40,7 @@ type Completion =
       attempt: number
       status: 'failed' | 'cancelled' | 'uncertain' | 'retry_wait'
       error: string
+      failure?: NodeFailure
       attemptStatus: 'failed' | 'cancelled' | 'uncertain'
     }
 
@@ -243,6 +245,8 @@ export class WorkflowEngine {
               result.attempt,
               result.status === 'succeeded' ? 'succeeded' : result.attemptStatus,
               result.status === 'succeeded' ? undefined : result.error,
+              Date.now(),
+              result.status === 'succeeded' ? undefined : result.failure,
             )
             if (result.status === 'succeeded') {
               run.nodes[result.id] = {
@@ -253,6 +257,7 @@ export class WorkflowEngine {
               run.nodes[result.id] = {
                 ...transitionNode(finished, 'retry_wait'),
                 error: result.error,
+                ...(result.failure ? { failure: result.failure } : {}),
                 nextAttemptAt:
                   Date.now() + retryDelay(graph.nodes.get(result.id)!.retry, result.attempt),
               }
@@ -263,6 +268,7 @@ export class WorkflowEngine {
                   result.status === 'retry_wait' ? 'cancelled' : result.status,
                 ),
                 error: result.error,
+                ...(result.failure ? { failure: result.failure } : {}),
               }
             }
           })
@@ -441,6 +447,7 @@ export class WorkflowEngine {
         return { id, attempt, status, error: message, attemptStatus: status }
       }
       if (
+        !(error instanceof ExecutorFailure) &&
         (definition.idempotent || error instanceof RetryableError) &&
         hasRetryBudget(definition.retry, attempt)
       )
@@ -452,7 +459,14 @@ export class WorkflowEngine {
           attemptStatus: uncertain ? 'uncertain' : 'failed',
         }
       const status = uncertain ? 'uncertain' : 'failed'
-      return { id, attempt, status, error: message, attemptStatus: status }
+      return {
+        id,
+        attempt,
+        status,
+        error: message,
+        attemptStatus: status,
+        ...(!signal.aborted && error instanceof ExecutorFailure ? { failure: error.failure } : {}),
+      }
     } finally {
       if (timer) clearTimeout(timer)
     }

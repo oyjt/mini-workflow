@@ -7,19 +7,9 @@ import { createRegistry } from '../../server/executors.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 
-const plan = {
+const refinement = {
   name: '知识收集 AI 生成测试',
-  nodes: [
-    { id: 'start', type: 'start', title: '开始', prompt: '' },
-    { id: 'read', type: 'read-webpage', title: '阅读正文', prompt: '' },
-    { id: 'summary', type: 'agent', title: '知识总结', prompt: '总结正文' },
-    { id: 'end', type: 'end', title: '结束', prompt: '' },
-  ],
-  edges: [
-    { from: 'start', to: 'read' },
-    { from: 'read', to: 'summary' },
-    { from: 'summary', to: 'end' },
-  ],
+  agents: [{ id: 'summary', title: '知识总结', prompt: '总结正文' }],
 }
 const model = new MockLanguageModelV4({
   doGenerate: async (options) => ({
@@ -28,7 +18,7 @@ const model = new MockLanguageModelV4({
         type: 'text',
         text:
           options.responseFormat?.type === 'json'
-            ? JSON.stringify(plan)
+            ? JSON.stringify(refinement)
             : '示例文章总结：DAG 节点在依赖满足时运行。',
       },
     ],
@@ -42,15 +32,19 @@ const model = new MockLanguageModelV4({
 })
 const store = new StudioStore(process.env.STUDIO_DB ?? ':memory:')
 const engine = new WorkflowEngine(
-  createRegistry(model, async (url) => ({
-    url,
-    title: '文章',
-    text: 'DAG 依赖驱动调度',
-    truncated: false,
-  })),
+  createRegistry(
+    model,
+    async (url) => ({
+      url,
+      title: '文章',
+      text: 'DAG 依赖驱动调度',
+      truncated: false,
+    }),
+    (id) => (id === 'fixture-reviewer' ? model : undefined),
+  ),
   { store },
 )
-const app = createApp({ store, engine, model })
+const app = createApp({ store, engine, model, modelIds: ['fixture-reviewer'] })
 app.get('/api/*', (c) => c.json({ error: '接口不存在' }, 404))
 app.use('/assets/*', serveStatic({ root: './web/dist' }))
 app.get('*', serveStatic({ path: './web/dist/index.html' }))

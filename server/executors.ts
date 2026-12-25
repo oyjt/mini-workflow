@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { ExecutorRegistry } from '../src/executor.ts'
+import { ExecutorRegistry, ExecutorFailure } from '../src/executor.ts'
 import { conditionsMatch } from '../src/router.ts'
 import { RetryableError } from '../src/retry.ts'
 import {
@@ -7,8 +7,12 @@ import {
   conditionConfigSchema,
   scriptConfigSchema,
   taskConfigSchema,
+  agentConfigSchema,
+  verifyConfigSchema,
 } from '../studio/document.ts'
-import { configuredModel, executeAgent } from './ai.ts'
+import { executeAgent } from './ai.ts'
+import { configuredModel, type ModelResolver } from './models.ts'
+import { executeVerify } from './verify.ts'
 import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
 import type { LanguageModel } from 'ai'
 import type { JsonValue } from '../src/types.ts'
@@ -32,6 +36,7 @@ export function renderPrompt(
 export function createRegistry(
   model: LanguageModel | null | undefined = configuredModel(),
   reader: ReadArticle = readArticle,
+  resolveModel?: ModelResolver,
 ): ExecutorRegistry {
   return new ExecutorRegistry()
     .register('start', ({ input }) => input)
@@ -67,17 +72,28 @@ export function createRegistry(
     })
     .register('read-webpage', async ({ input, signal }) => reader(inputUrl(input), signal))
     .register('agent', async (ctx) => {
-      if (!model)
-        throw Error(
-          '尚未配置 AI 模型，请设置 AI_MODEL 与 AI_BASE_URL/AI_API_KEY 或 AI_GATEWAY_API_KEY',
-        )
+      const config = agentConfigSchema.parse(ctx.config)
+      const selected = config.model ? resolveModel?.(config.model) : model
+      if (!selected)
+        throw new ExecutorFailure('未配置 Agent 模型或模型不在服务端白名单', {
+          code: 'model_configuration',
+        })
       try {
-        return await executeAgent(model, ctx, reader)
+        return await executeAgent(selected, ctx, reader)
       } catch (error) {
-        if (ctx.signal.aborted) throw error
+        ctx.signal.throwIfAborted()
+        if (error instanceof ExecutorFailure) throw error
         // API 错误可能含有模型凭据或完整请求体，不保存原始异常。
-        throw Error('AI Agent 执行失败，请检查模型配置、服务状态和输入。')
+        throw new ExecutorFailure('AI Agent 执行失败，请检查模型配置、服务状态和输入。', {
+          code: 'model_error',
+        })
       }
+    })
+    .register('verify', (ctx) => {
+      const config = verifyConfigSchema.parse(ctx.config)
+      const selected =
+        config.mode === 'judge' ? (config.model ? resolveModel?.(config.model) : model) : undefined
+      return executeVerify(ctx, selected ?? undefined)
     })
     .register('demo-agent', async ({ config, input, upstream, signal }) => {
       const c = demoAgentConfigSchema.parse(config ?? {})

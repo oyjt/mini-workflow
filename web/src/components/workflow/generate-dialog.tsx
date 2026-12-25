@@ -11,10 +11,13 @@ import { Button } from '../ui/button.tsx'
 import { workflows } from '../../api/client.ts'
 import type { ParsedDocument } from '../../../../studio/document.ts'
 
-const suggestions = [
-  '建立一个软件开发工作流，包括需求分析、技术设计、任务规划、前后端并行、审查、测试、人工审批和交付。',
-  '建立一个知识收集工作流：输入公开文章链接，阅读正文，整理关键观点、数据、来源与局限。',
-]
+import {
+  categoryLabels,
+  categoryExamples,
+  generationCategorySchema,
+  classifyTask,
+  type GenerationCategory,
+} from '../../../../studio/templates.ts'
 
 export function GenerateDialog({
   open,
@@ -26,6 +29,7 @@ export function GenerateDialog({
   onCreated: (document: ParsedDocument) => void
 }) {
   const [prompt, setPrompt] = useState('')
+  const [category, setCategory] = useState<GenerationCategory>('auto')
   const [busy, setBusy] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [error, setError] = useState('')
@@ -40,7 +44,7 @@ export function GenerateDialog({
     setBusy(true)
     setError('')
     try {
-      const draft = await workflows.generate(prompt)
+      const draft = await workflows.generate(prompt, undefined, category)
       const doc = await workflows.save(draft)
       onOpenChange(false)
       onCreated(doc)
@@ -64,20 +68,51 @@ export function GenerateDialog({
         <DialogDescription>
           描述想要的流程，AI 生成合法 DAG 并保存为可编辑的工作流；生成不会运行任何节点。
         </DialogDescription>
-        <div className="flex flex-col gap-2">
-          {suggestions.map((suggestion, i) => (
+        <label className="block text-sm">
+          任务类别
+          <select
+            aria-label="任务类别"
+            value={category}
+            onChange={(e) => setCategory(generationCategorySchema.parse(e.target.value))}
+            disabled={busy}
+            className="mt-1 w-full rounded-md border bg-background p-2.5 text-sm"
+          >
+            <option value="auto">
+              自动识别{prompt.trim() ? ' · ' + categoryLabels[classifyTask(prompt)] : ''}
+            </option>
+            {Object.entries(categoryLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          {Object.entries(categoryExamples).map(([key, suggestion]) => (
             <button
               type="button"
-              key={suggestion}
+              key={key}
               disabled={busy}
-              onClick={() => setPrompt(suggestion)}
+              onClick={() => {
+                setPrompt(suggestion)
+                setCategory(generationCategorySchema.parse(key))
+              }}
               className="rounded-lg border p-2.5 text-left text-xs hover:border-primary"
             >
-              <span className="font-semibold">{i === 0 ? '软件开发' : '知识收集'}</span>
+              <span className="font-semibold">
+                {
+                  categoryLabels[
+                    generationCategorySchema.parse(key) as Exclude<GenerationCategory, 'auto'>
+                  ]
+                }
+              </span>
               <span className="mt-1 block text-muted-foreground">{suggestion}</span>
             </button>
           ))}
         </div>
+        <p className="text-xs text-muted-foreground">
+          已知类别由固定 DAG 模板约束验收和审批，AI 仅细化节点职责；自由编排仍需合法性校验。
+        </p>
         <textarea
           aria-label="工作流描述"
           value={prompt}

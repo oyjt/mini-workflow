@@ -12,7 +12,7 @@ import { useEditorStore } from '../../stores/editor-store.ts'
 import { palette, type StudioNodeType } from '../../../../studio/document.ts'
 import { icons } from '../../nodes/registry.tsx'
 
-const options: StudioNodeType[] = ['agent', 'read-webpage', 'approval', 'task', 'script']
+const options: StudioNodeType[] = ['agent', 'verify', 'read-webpage', 'approval', 'task', 'script']
 function InsertEdge(props: EdgeProps<StudioEdge>) {
   const [open, setOpen] = useState(false)
   const [path, x, y] = getSmoothStepPath(props)

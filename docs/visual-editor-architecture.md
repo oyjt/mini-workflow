@@ -29,3 +29,7 @@ Phase 1：`pnpm dev` 启动 Vite 5173 与 Hono 3210；`pnpm build && pnpm start`
 - `server/webpage.ts`：受限 HTTP(S) 正文提取、DNS 地址固定及跳转验证。
 - `POST /api/workflows/generate` 返回尚未保存的草稿，前端显式操作保存后进入编辑器；`GET /api/ai/status` 仅返回是否配置，不泄露密钥或地址。
 - 使用任务/URL/JSON 通用运行弹窗，运行结果展示真实 Agent 文本与 usage，离线教学节点与真实 Agent 分开。选中边后插入节点，一次撤销恢复。
+
+## Agent 编排与 Verify
+
+角色、技能、服务端模型选项和系统提示词由 Agent 配置管理；验收节点作为普通 DAG 执行器，业务失败详情持久化到节点及尝试记录，不进入成功依赖。模型按可信模板细化指令。详见 [Agent 编排增量设计与源码审查](agent-orchestration.md)。
