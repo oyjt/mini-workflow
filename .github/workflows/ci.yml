@@ -17,7 +17,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
+      - run: |
+          node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
       - run: pnpm check
       - run: pnpm example:sequential
 
