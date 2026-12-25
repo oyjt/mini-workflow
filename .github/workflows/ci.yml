@@ -24,7 +24,7 @@ jobs:
       - run: pnpm example:sequential
       - name: Install Playwright Chromium
         run: |
-          if ! pnpm exec playwright install --with-deps chromium; then
+          if ! timeout --kill-after=15s 120s pnpm exec playwright install --with-deps chromium; then
             chrome="$(command -v google-chrome || command -v chromium)"
             "$chrome" --version
             echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
