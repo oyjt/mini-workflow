@@ -52,7 +52,9 @@ export function createApp(deps?: {
       try {
         const draft = await generateWorkflow(model, prompt, c.req.raw.signal, category)
         return c.json(draft)
-      } catch {
+      } catch (error) {
+        // 只记录异常类型，避免模型凭据或请求体进入日志。
+        console.error('AI 生成失败：' + (error instanceof Error ? error.name : typeof error))
         return c.json(
           {
             error: 'AI 生成失败：检查模型是否支持结构化输出，或简化工作流描述。未保存任何工作流。',

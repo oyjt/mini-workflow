@@ -6,6 +6,7 @@ import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import {
   buildGeneratedDocument,
+  extractJson,
   executeAgent,
   configuredModel,
   generateWorkflow,
@@ -122,6 +123,27 @@ describe('AI 生成与执行', () => {
     bad.meta.summary!.type = 'approval'
     expect(() => validateDocument(bad)).toThrow(/未注册/)
   })
+  it('忽略结构化输出的模型从 Markdown 正文提取 JSON，仍经 Zod 与 DAG 校验', async () => {
+    const nodes = plan.nodes.map(({ title, ...node }) => ({
+      ...node,
+      ...(node.id === 'summary' ? {} : { title }),
+    }))
+    const text =
+      '## 工作流结构\n\n```json\n' +
+      JSON.stringify({ workflow: { ...plan, nodes } }) +
+      '\n```\n\n## 说明\n这是严格 DAG。'
+    expect(() => extractJson('没有 JSON')).toThrow()
+    expect(() => extractJson('{"name":"a"')).toThrow(/不完整/)
+    const model = new MockLanguageModelV4({ doGenerate: [answer(text)] })
+    const doc = await generateWorkflow(model, '生成一篇文章总结的工作流', undefined, 'custom')
+    expect(doc.name).toBe('文章总结')
+    expect(doc.meta.summary?.title).toBe('AI Agent')
+    const templateModel = new MockLanguageModelV4({
+      doGenerate: [answer('说明文字\n```json\n' + JSON.stringify(refinement) + '\n```')],
+    })
+    const templated = await generateWorkflow(templateModel, '设计一篇文章的知识收集工作流')
+    expect(templated.name).toBe('文章总结')
+  })
   it('真实 ToolLoopAgent 工具循环仅允许读取用户指定 URL', async () => {
     let urlRead = ''
     const model = new MockLanguageModelV4({
@@ -158,6 +180,35 @@ describe('AI 生成与执行', () => {
     expect(result.tools).toEqual([{ name: 'read_webpage', id: 'read' }])
     expect(result.text).toBe('总结完成')
     expect(model.doGenerateCalls).toHaveLength(2)
+    expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(12000)
+  })
+  it('Agent 按环境变量传递推理强度与输出预算', async () => {
+    const previousEffort = process.env.AI_REASONING_EFFORT
+    const previousTokens = process.env.AI_MAX_OUTPUT_TOKENS
+    process.env.AI_REASONING_EFFORT = 'low'
+    process.env.AI_MAX_OUTPUT_TOKENS = '9000'
+    try {
+      const model = new MockLanguageModelV4({ doGenerate: [answer('完成')] })
+      await executeAgent(model, {
+        runId: 'run',
+        nodeId: 'agent',
+        attempt: 1,
+        idempotencyKey: 'run:agent',
+        input: '任务',
+        upstream: {},
+        config: { prompt: '总结内容' },
+        signal: new AbortController().signal,
+      })
+      expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(9000)
+      expect(model.doGenerateCalls[0]?.providerOptions).toMatchObject({
+        miniWorkflow: { reasoningEffort: 'low' },
+      })
+    } finally {
+      if (previousEffort === undefined) delete process.env.AI_REASONING_EFFORT
+      else process.env.AI_REASONING_EFFORT = previousEffort
+      if (previousTokens === undefined) delete process.env.AI_MAX_OUTPUT_TOKENS
+      else process.env.AI_MAX_OUTPUT_TOKENS = previousTokens
+    }
   })
   it('未配置模型时拒绝生成与运行真实 Agent，普通 DAG 无需密钥', async () => {
     const store = new StudioStore(':memory:')
