@@ -1,0 +1,32 @@
+# Node.js / SQLite 运行时兼容性
+
+- 最低**功能兼容版本** Node.js 22.18.0；`.nvmrc` 按约定固定 22.23.2（本地开发兼容测试）。
+- 22.13.0 的原生 `node:sqlite` 已可用，但默认不能直接运行本项目的 ESM TypeScript 入口（`ERR_UNKNOWN_FILE_EXTENSION`）。22.18.0 起原生类型剥离默认启用；保留现有运行方式，不额外引入编译包装器、Polyfill 或 SQLite 驱动。
+- 功能兼容不等于安全推荐。22.13.0 / 22.18.0 / 22.23.2 是历史版本；不得作为生产部署推荐。22.x 至少使用 22.24.0（以及后续安全更新），24.x 至少 24.24.0，26.x 至少 26.15.1。请及时跟进 Node.js 官方安全更新。
+
+## 引擎版本
+
+以下为实际 Node 二进制输出的 `process.versions.sqlite`，并通过原生 SQLite 内存数据库执行建表、BEGIN IMMEDIATE、插入、COMMIT、查询。
+
+| Node.js | SQLite | 用途 |
+| --- | --- | --- |
+| 22.13.0 | 3.47.2 | 历史候选；原生 TS 入口不支持 |
+| 22.18.0 | 3.50.2 | 最低功能兼容 |
+| 22.23.2 | 3.51.3 | 本地开发兼容性 |
+| 22.24.0 | 3.54.1 | 22.x 安全修复基线 |
+| 24.24.0 | 3.54.1 | 24.x 安全修复基线 |
+| 26.15.1 | 3.54.1 | 26.x 安全修复基线 |
+
+SQLite 引擎由 Node.js 自身提供，并非 npm 依赖。旧引擎缺少后续 CVE 修复（SQLite 3.49.1、3.50.2/3、3.53.2、3.54.0 等），不能仅因 API 正常就视为安全。现有存储使用 DatabaseSync、exec、prepare、run/get/all、close，保留事务、WAL 与故障恢复测试；没有依赖较新 SQLite 专有 API。
+
+## 依赖与验证
+
+- `@types/node` 由 24.19.5 调整至 ^22.0.0；实际锁定版本见 pnpm-lock.yaml。保持 AI SDK v7（ai 7.1.20）及其他运行时依赖版本。
+- 锁文件中的直接/间接依赖 Node engines 均满足候选 22.13.0：AI SDK >=22；Vite/rolldown >=22.12.0（部分 WASM 可选依赖 >=22.13.0）；pnpm 11.25.0 >=22.13.0。提高功能最低版本是直接运行 TS 入口和子进程的必要条件，而非盲目调整依赖。
+- CI 以 22.18.0、22.23.2、22.24.0、24.x、26.x 分别执行冻结锁安装、lint/typecheck/test/build 和顺序执行示例，并单独记录 22.13.0 的不支持探针。visual-editor 分支另执行真实浏览器 E2E。
+
+参考：[Node 原生 TypeScript](https://nodejs.org/api/typescript.html) · [Node 22.13.0](https://nodejs.org/en/blog/release/v22.13.0) · [Node 22.18.0](https://nodejs.org/en/blog/release/v22.18.0) · [SQLite CVE](https://sqlite.org/cves.html) · [Node 2026 年 12 月安全更新](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)。
+
+## 验证结果
+
+Node 22.18.0 最低功能版本实际通过冻结锁安装、`pnpm check`（19 个文件、85 项测试）、顺序执行示例及真实 Chromium 158 浏览器测试（3 项全部通过，含审批、SSE、重启恢复场景）。多版本回归由本仓库 CI 矩阵独立执行；可在 Actions 查看精确 Node/SQLite 版本及每项结果。锁定版本仅调整 `@types/node` 24.19.5 → 22.20.8（声明 ^22.0.0），间接类型依赖 `undici-types` 7.24.6 → 6.21.0，Vite/Vitest 等 peer 解析随之更新；运行时依赖无变更。
