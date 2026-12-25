@@ -65,5 +65,3 @@
 | 并发 | active 上限 | node 锁 | 组合边界 | World queue | superstep | 完成驱动 + 上限 |
 | 持久化 | run/attempt | snapshot/generation | snapshot/step | World/hooks | checkpoint/writes | SQLite snapshot/attempt/event |
 | 未知副作用 | 业务判断 | 工作区丢失阻断 | 业务幂等 | step 恢复非 exactly-once | checkpoint 非外部事务 | uncertain 人工核实 |
-
-Agent Workbench 后续可通过独立 NodeExecutor 适配已经验证的 ToolLoopAgent 或 CLI 服务，传递可信审批、AbortSignal、稳定幂等键、结构化输出。不应仅因存在 mini-workflow 就替换已经验证的官方 Workflow；静态 DAG、不同 Join Rule 和依赖即时唤醒有明确需求时才进行 A/B 验证。

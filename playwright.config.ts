@@ -24,7 +24,7 @@ export default defineConfig({
       : undefined,
   },
   webServer: {
-    command: 'node server/index.ts',
+    command: 'node tests/fixtures/studio-server.ts',
     url: 'http://127.0.0.1:' + port + '/api/health',
     env: { PORT: String(port), STUDIO_DB: join(directory, 'test.sqlite') },
     reuseExistingServer: false,

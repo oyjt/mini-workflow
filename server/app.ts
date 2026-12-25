@@ -5,10 +5,16 @@ import { ZodError } from 'zod'
 import type { WorkflowEngine } from '../src/engine.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 import { workflowRoutes } from './routes/workflows.ts'
+import { configuredModel, generateWorkflow, generationSchema } from './ai.ts'
+import type { LanguageModel } from 'ai'
 import { Hono } from 'hono'
 
 /** 仅允许本地浏览器；生产与 Vite 开发代理均使用同源 API。 */
-export function createApp(deps?: { store: StudioStore; engine: WorkflowEngine }) {
+export function createApp(deps?: {
+  store: StudioStore
+  engine: WorkflowEngine
+  model?: LanguageModel | null
+}) {
   const app = new Hono()
   app.use('/api/*', async (c, next) => {
     const host = c.req.header('host') ?? new URL(c.req.url).host
@@ -34,7 +40,24 @@ export function createApp(deps?: { store: StudioStore; engine: WorkflowEngine })
     return c.json({ error: '请求失败' }, 500)
   })
   if (deps) {
-    const service = new StudioService(deps.store, deps.engine)
+    const model = deps.model === undefined ? configuredModel() : deps.model
+    const service = new StudioService(deps.store, deps.engine, Boolean(model))
+    app.get('/api/ai/status', (c) => c.json({ configured: Boolean(model) }))
+    app.post('/api/workflows/generate', async (c) => {
+      const { prompt } = generationSchema.parse(await c.req.json())
+      if (!model) return c.json({ error: '请先在服务端配置 AI 模型' }, 400)
+      try {
+        const draft = await generateWorkflow(model, prompt, c.req.raw.signal)
+        return c.json(draft)
+      } catch {
+        return c.json(
+          {
+            error: 'AI 生成失败：检查模型是否支持结构化输出，或简化工作流描述。未保存任何工作流。',
+          },
+          422,
+        )
+      }
+    })
     service.recover()
     app.route('/api/workflows', workflowRoutes(deps.store))
     app.route('/api/workflows', startRunRoute(service))

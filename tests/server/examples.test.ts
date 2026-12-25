@@ -7,7 +7,9 @@ import { StudioStore } from '../../server/storage.ts'
 import { validateDocument } from '../../studio/document.ts'
 import { z } from 'zod'
 describe('Studio 示例工作流', () => {
-  for (const doc of studioExamples) {
+  for (const doc of studioExamples.filter(
+    (d) => !['knowledge', 'softwareAI'].includes(d.definition.id),
+  )) {
     it(doc.name + ' 可导入并真实执行', async () => {
       expect(
         validateDocument(

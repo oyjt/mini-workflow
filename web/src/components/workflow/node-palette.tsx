@@ -21,7 +21,7 @@ export function NodePalette() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      {['流程控制', '执行节点'].map((group) => (
+      {['流程控制', 'AI 与工具', '执行节点'].map((group) => (
         <div key={group} className="mt-5">
           <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             {group}

@@ -29,6 +29,7 @@ type State = FlowData & {
   connect: (c: Connection) => void
   reconnect: (edge: StudioEdge, c: Connection) => void
   add: (type: StudioNodeType, pos: XYPosition) => void
+  insertOnEdge: (edgeId: string, type: StudioNodeType) => void
   updateNode: (id: string, definition: NodeDefinition, meta: NodeMeta) => void
   updateEdge: (id: string, definition: EdgeDefinition) => void
   remove: (id: string) => void
@@ -211,6 +212,62 @@ export const useEditorStore = create<State>((set, get) => ({
       ],
       edges: s.edges.map((e) => ({ ...e, selected: false })),
     })
+  },
+  /** Coze 式在连线上插入节点；保持原条件，并合并为一次历史操作。 */
+  insertOnEdge: (selectedEdge, type) => {
+    const s = get()
+    const edge = s.edges.find((e) => e.id === selectedEdge)
+    if (!edge || ['start', 'end', 'condition'].includes(type)) return
+    const a = s.nodes.find((n) => n.id === edge.source)
+    const b = s.nodes.find((n) => n.id === edge.target)
+    if (!a || !b) return
+    const config = b.data.definition.config
+    if (
+      b.data.meta.type === 'condition' &&
+      config &&
+      typeof config === 'object' &&
+      !Array.isArray(config) &&
+      config.source === a.id
+    )
+      return set({ error: '该条件读取原上游，请先调整条件来源再插入节点' })
+    const id = 'n' + crypto.randomUUID().replaceAll('-', '')
+    const inserted: StudioNode = {
+      id,
+      type: 'workflow',
+      selected: true,
+      position: { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 },
+      data: {
+        definition: defaultNode(type, id),
+        meta: { type, title: palette[type].label },
+        direction: s.direction,
+      },
+    }
+    const first = connectionEdge({
+      source: a.id,
+      target: id,
+      sourceHandle: edge.sourceHandle ?? 'out',
+      targetHandle: 'in',
+    })
+    if (edge.data?.definition.when) {
+      first.data = { definition: { from: a.id, to: id, when: edge.data.definition.when } }
+      first.label = edge.label
+    }
+    const second = connectionEdge({
+      source: id,
+      target: b.id,
+      sourceHandle: 'out',
+      targetHandle: edge.targetHandle ?? 'in',
+    })
+    const edges = s.edges
+      .filter((e) => e.id !== selectedEdge)
+      .map<StudioEdge>((e) => ({ ...e, selected: false }))
+      .concat(first, second)
+    const nodes = layoutNodes(
+      s.nodes.map<StudioNode>((n) => ({ ...n, selected: false })).concat(inserted),
+      edges,
+      s.direction,
+    )
+    set({ ...entry(s), nodes, edges, error: '' })
   },
   updateNode: (id, definition, meta) => {
     const s = get()

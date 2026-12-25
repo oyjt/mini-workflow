@@ -1,0 +1,35 @@
+# mini-workflow 设计
+
+## 项目定位
+
+一个可实际运行的 DAG 学习与 AI 编排项目，而不是通用低代码平台。采用单包架构；不实现子工作流、动态 DAG、分布式调度、复杂插件市场、Agent Harness。保留已有 Core 调度、SQLite 持久化、人工审批与故障恢复。
+
+## AI 编辑与执行
+
+```mermaid
+flowchart LR
+  P[用户输入流程描述] --> M[AI SDK 结构化输出]
+  M --> V[Zod + Graph 编译验证]
+  V --> L[Dagre 布局]
+  L --> E[保存并编辑]
+  E --> R[选择工作流和输入任务]
+  R --> D[冻结定义/布局/输入]
+  D --> S[依赖驱动调度]
+  S --> X[受限节点执行器]
+  X --> B[SQLite 状态和事件]
+  B --> U[SSE 执行结果]
+```
+
+- AI 生成只返回支持的节点类型和连线，要求唯一 start/end、节点全部可达、DAG 无环。独立 ID、布局及元数据由服务端构建。不可生成任意代码、工具权限或配置凭据；失败不写入草稿。
+- 已保存工作流可编辑、版本 CAS、复制、导入导出。UI 编辑状态与运行状态分离，React Flow 控制节点和边。Coze 式拖入、点选、在线插入节点、属性面板与运行状态均使用 React Flow 官方能力。插入节点在一个撤销记录内提交，保留原条件边。
+- Agent 节点直接使用官方 ToolLoopAgent，不自研工具循环。节点 config 包含 prompt、maxSteps、allowReadWebpage。用户任务和实际激活的前驱输出作为模型用户消息；允许网页工具时，仅可读取任务指定 URL。输出真实 text、step count、token usage 和实际工具调用标识，禁止伪造工具日志。模型配置由服务端环境变量提供。
+- 网页节点在服务端用 Node HTTP(S) + pin DNS、安全公网 IP 验证和 Cheerio 提取正文，无执行 JS、登录或内网访问。URL 来自任务输入，非模型任意生成；正文有限大小并视为不可信数据。
+- 纯教学节点、离线模拟 Agent 仍便于学习 DAG 与审批，但 UI 明确标识，与真实 AI 节点不可混用为同一类型。
+
+## 可靠性
+
+Core 维持 compileGraph → ReadyQueue → beginAttempt → NodeExecutor → finishAttempt → SQLite events。边状态从冻结的来源节点结果派生，三种 Join Rule 先等所有入边可判定，全跳过不复活。节点输出与状态同事务，运行保存冻结定义和布局。等待审批不占普通执行槽，取消不再领取任务，执行器协作停止。稳定 idempotencyKey 只能在外部有实际幂等措施时防重复；未知效果人工核实。真实 Agent 禁止自动重试。迟到结果检查 AbortSignal，避免超时后错误成功。Scheduler 单实例、每 run 并发限制；不设计额外全局资源服务。
+
+浏览器只使用共享 schema、图算法、领域类型和 Studio Adapter；Core 不导入 UI 或 AI SDK。运行权威在 SQLite，SSE 仅传播已提交的事件与快照。
+
+更完整的核心流程见 [docs/architecture.md](docs/architecture.md)，实际使用见 [README.md](README.md)。

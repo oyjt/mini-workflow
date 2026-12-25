@@ -18,7 +18,8 @@ import {
   PanelRightClose,
   LayoutGrid,
 } from 'lucide-react'
-import { z } from 'zod'
+import type { JsonValue } from '../../../src/types.ts'
+import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { runs } from '../api/runs.ts'
 import { workflows } from '../api/client.ts'
 import { newWorkflowId, exportDocument } from '../lib/import-export.ts'
@@ -36,8 +37,7 @@ function EditorContent() {
   const canvasRef = useRef<HTMLDivElement>(null)
   const [left, setLeft] = useState(true),
     [right, setRight] = useState(true),
-    [runInput, setRunInput] = useState(false),
-    [inputText, setInputText] = useState('null')
+    [runInput, setRunInput] = useState(false)
   const undoCount = useEditorStore((s) => s.past.length),
     redoCount = useEditorStore((s) => s.future.length)
   const [navConfirm, setNavConfirm] = useState(false)
@@ -90,10 +90,9 @@ function EditorContent() {
       setSaving(false)
     }
   }
-  const startRun = async () => {
+  const startRun = async (input: JsonValue) => {
     setSaving(true)
     try {
-      const input = z.json().parse(JSON.parse(inputText))
       const current = useEditorStore.getState()
       const doc =
         current.dirty || current.version === 0
@@ -102,8 +101,6 @@ function EditorContent() {
       if (current.dirty || current.version === 0) useEditorStore.getState().markSaved(doc)
       const run = await runs.start(doc.definition.id, doc.version, input)
       navigate('/runs/' + run.id)
-    } catch (e) {
-      useEditorStore.getState().setError(e instanceof Error ? e.message : '启动失败')
     } finally {
       setSaving(false)
     }
@@ -332,32 +329,19 @@ function EditorContent() {
           </div>
         )}
       </div>
-      <Dialog open={runInput} onOpenChange={setRunInput}>
-        <DialogContent showCloseButton={false}>
-          <DialogTitle>运行工作流</DialogTitle>
-          <DialogDescription>保存当前版本并创建独立运行快照。输入为 JSON。</DialogDescription>
-          <textarea
-            className="h-36 w-full rounded border p-3 font-mono text-sm"
-            aria-label="工作流输入"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRunInput(false)}>
-              取消
-            </Button>
-            <Button
-              disabled={saving}
-              onClick={() => {
-                setRunInput(false)
-                void startRun()
-              }}
-            >
-              开始执行
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {runInput && (
+        <TaskInputDialog
+          title={name}
+          open={runInput}
+          onOpenChange={setRunInput}
+          onRun={startRun}
+          initialJson={
+            !useEditorStore
+              .getState()
+              .nodes.some((n) => ['agent', 'read-webpage'].includes(n.data.meta.type))
+          }
+        />
+      )}
       <Dialog open={navConfirm} onOpenChange={setNavConfirm}>
         <DialogContent showCloseButton={false}>
           <DialogTitle>有未保存的更改</DialogTitle>
