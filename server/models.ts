@@ -37,6 +37,18 @@ export function modelName(model: LanguageModel): string {
   return typeof model === 'string' ? model : model.modelId
 }
 
+/** 推理模型会先消耗思考 token，预算过小会只返回推理而无正文。 */
+export function modelMaxOutputTokens(): number {
+  const tokens = Number(process.env.AI_MAX_OUTPUT_TOKENS)
+  return Number.isInteger(tokens) && tokens > 0 ? tokens : 12_000
+}
+
+/** 仅 OpenAI Compatible 提供方使用该键；未配置时保持提供方默认行为。 */
+export function reasoningOptions() {
+  const reasoningEffort = process.env.AI_REASONING_EFFORT?.trim()
+  return reasoningEffort ? { providerOptions: { miniWorkflow: { reasoningEffort } } } : {}
+}
+
 /** null 表示提供方未报告；不以估算量或零冒充真实用量。 */
 export function measuredUsage(usage?: LanguageModelUsage) {
   return {

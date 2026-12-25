@@ -174,6 +174,13 @@ describe('确定性与结构化验收', () => {
       }),
     ],
     [
+      '代码块内 JSON 不符合 Schema',
+      'invalid_output',
+      new MockLanguageModelV4({
+        doGenerate: answer('说明\n```json\n{"checks":[]}\n```'),
+      }),
+    ],
+    [
       '网络故障',
       'model_error',
       new MockLanguageModelV4({
@@ -191,6 +198,33 @@ describe('确定性与结构化验收', () => {
     expect(run.nodes.end?.status).toBe('skipped')
     expect(JSON.stringify(run)).not.toContain('secret-provider-key')
     if (code === 'acceptance_failed') expect(runUsage(run).totalTokens).toBe(12)
+  })
+  it('Judge 兼容忽略结构化输出的模型并传递推理配置', async () => {
+    const previousEffort = process.env.AI_REASONING_EFFORT
+    const previousTokens = process.env.AI_MAX_OUTPUT_TOKENS
+    process.env.AI_REASONING_EFFORT = 'low'
+    process.env.AI_MAX_OUTPUT_TOKENS = '9000'
+    try {
+      const body = JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '已引用正文', evidence: '正文' }],
+      })
+      const model = new MockLanguageModelV4({
+        doGenerate: answer('验收结论如下\n```json\n' + body + '\n```'),
+      })
+      const engine = new WorkflowEngine(createRegistry(model))
+      const run = await engine.execute(engine.createRun(definition(judgeConfig)))
+      expect(run.status).toBe('succeeded')
+      expect(run.nodes.verify?.output).toMatchObject({ mode: 'judge', passed: true })
+      expect(model.doGenerateCalls[0]).toMatchObject({
+        maxOutputTokens: 9000,
+        providerOptions: { miniWorkflow: { reasoningEffort: 'low' } },
+      })
+    } finally {
+      if (previousEffort === undefined) delete process.env.AI_REASONING_EFFORT
+      else process.env.AI_REASONING_EFFORT = previousEffort
+      if (previousTokens === undefined) delete process.env.AI_MAX_OUTPUT_TOKENS
+      else process.env.AI_MAX_OUTPUT_TOKENS = previousTokens
+    }
   })
   it('Judge 取消传播 AbortSignal，不能接受迟到成功或进入审批', async () => {
     let entered!: () => void
