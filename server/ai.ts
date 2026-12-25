@@ -38,30 +38,39 @@ export const generationSchema = z.strictObject({
   prompt: z.string().trim().min(5).max(8000),
   category: generationCategorySchema.default('auto'),
 })
+// 请求 Schema 保持全字段必填，符合严格 JSON Schema 供应商的要求。
+const planNodeSchema = z.strictObject({
+  id: idSchema,
+  type: z.enum(['start', 'end', 'agent', 'read-webpage', 'approval', 'verify']),
+  title: z.string().min(1).max(100),
+  prompt: z.string().max(8000),
+})
 const planSchema = z.strictObject({
   name: z.string().min(1).max(100),
-  nodes: z
-    .array(
-      z.strictObject({
-        id: idSchema,
-        type: z.enum(['start', 'end', 'agent', 'read-webpage', 'approval', 'verify']),
-        title: z.string().min(1).max(100).optional(),
-        name: z.string().min(1).max(100).optional(),
-        label: z.string().min(1).max(100).optional(),
-        prompt: z.string().max(8000),
-      }),
-    )
-    .min(3)
-    .max(24),
+  nodes: z.array(planNodeSchema).min(3).max(24),
   edges: z
     .array(z.strictObject({ from: idSchema, to: idSchema }))
     .min(2)
     .max(60),
 })
 
+// 仅在服务端解析模型正文时兼容别名及缺失标题，不将可选字段发送给供应商。
+const compatiblePlanSchema = planSchema.extend({
+  nodes: z
+    .array(
+      planNodeSchema.extend({
+        title: planNodeSchema.shape.title.optional(),
+        name: planNodeSchema.shape.title.optional(),
+        label: planNodeSchema.shape.title.optional(),
+      }),
+    )
+    .min(3)
+    .max(24),
+})
+
 /** 模型只能生成声明式草稿；实际节点、位置、id 与合法性由可信代码生成。 */
 export function buildGeneratedDocument(raw: unknown): ParsedDocument {
-  const plan = planSchema.parse(raw)
+  const plan = compatiblePlanSchema.parse(raw)
   const start = plan.nodes.filter((n) => n.type === 'start')
   const end = plan.nodes.filter((n) => n.type === 'end')
   if (start.length !== 1 || end.length !== 1) throw Error('生成结果必须有且只有一个开始和结束节点')
