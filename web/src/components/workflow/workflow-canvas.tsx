@@ -1,7 +1,8 @@
-import { useRef } from 'react'
+import { useRef, useMemo } from 'react'
 import { Controls, MiniMap, ReactFlowProvider, useReactFlow, SelectionMode } from '@xyflow/react'
 import type { Connection } from '@xyflow/react'
 import { Canvas } from '../ai-elements/canvas.tsx'
+import { editorEdgeTypes } from './insert-edge.tsx'
 import { nodeTypes } from '../../nodes/registry.tsx'
 import { useEditorStore } from '../../stores/editor-store.ts'
 import { connectionError } from '../../lib/adapter.ts'
@@ -25,6 +26,10 @@ export function WorkflowCanvas({
     connect = useEditorStore((s) => s.connect),
     reconnect = useEditorStore((s) => s.reconnect),
     setViewport = useEditorStore((s) => s.setViewport)
+  const editingEdges = useMemo(
+    () => edges.map((edge) => ({ ...edge, type: 'insertable' })),
+    [edges],
+  )
   const reconnecting = useRef<string | undefined>(undefined)
   const instance = useReactFlow<StudioNode, StudioEdge>()
   return (
@@ -48,7 +53,8 @@ export function WorkflowCanvas({
     >
       <Canvas<StudioNode, StudioEdge>
         nodes={flow?.nodes ?? nodes}
-        edges={flow?.edges ?? edges}
+        edges={readonly ? (flow?.edges ?? edges) : editingEdges}
+        edgeTypes={editorEdgeTypes}
         nodeTypes={nodeTypes}
         {...(readonly
           ? { defaultViewport: flow?.viewport ?? viewport }

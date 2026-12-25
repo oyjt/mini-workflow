@@ -81,3 +81,7 @@
   --xy-controls-button-border-color: var(--border);
   --xy-minimap-background-color: var(--card);
 }
+/* React Flow 13 选中边会提升 SVG 层级；交互标签必须位于其上，空白仍穿透。 */
+.react-flow__edgelabel-renderer {
+  z-index: 1002;
+}

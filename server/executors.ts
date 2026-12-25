@@ -3,11 +3,14 @@ import { ExecutorRegistry } from '../src/executor.ts'
 import { conditionsMatch } from '../src/router.ts'
 import { RetryableError } from '../src/retry.ts'
 import {
-  agentConfigSchema,
+  demoAgentConfigSchema,
   conditionConfigSchema,
   scriptConfigSchema,
   taskConfigSchema,
 } from '../studio/document.ts'
+import { configuredModel, executeAgent } from './ai.ts'
+import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
+import type { LanguageModel } from 'ai'
 import type { JsonValue } from '../src/types.ts'
 
 /** 只支持显式 JSON 引用，不执行用户输入的代码。 */
@@ -25,8 +28,11 @@ export function renderPrompt(
     },
   )
 }
-/** Studio 默认执行器无 Shell、文件系统或模型调用权限。 */
-export function createRegistry(): ExecutorRegistry {
+/** Studio 真实 Agent 仅使用已配置模型；不开放 Shell、文件系统或外部写入。 */
+export function createRegistry(
+  model: LanguageModel | null | undefined = configuredModel(),
+  reader: ReadArticle = readArticle,
+): ExecutorRegistry {
   return new ExecutorRegistry()
     .register('start', ({ input }) => input)
     .register('end', ({ upstream }) => upstream)
@@ -59,8 +65,22 @@ export function createRegistry(): ExecutorRegistry {
         throw Error('sum 需要数字数组')
       return value.reduce<number>((sum, x) => sum + (typeof x === 'number' ? x : 0), 0)
     })
-    .register('agent', async ({ config, input, upstream, signal }) => {
-      const c = agentConfigSchema.parse(config ?? {})
+    .register('read-webpage', async ({ input, signal }) => reader(inputUrl(input), signal))
+    .register('agent', async (ctx) => {
+      if (!model)
+        throw Error(
+          '尚未配置 AI 模型，请设置 AI_MODEL 与 AI_BASE_URL/AI_API_KEY 或 AI_GATEWAY_API_KEY',
+        )
+      try {
+        return await executeAgent(model, ctx, reader)
+      } catch (error) {
+        if (ctx.signal.aborted) throw error
+        // API 错误可能含有模型凭据或完整请求体，不保存原始异常。
+        throw Error('AI Agent 执行失败，请检查模型配置、服务状态和输入。')
+      }
+    })
+    .register('demo-agent', async ({ config, input, upstream, signal }) => {
+      const c = demoAgentConfigSchema.parse(config ?? {})
       await delay(c.delayMs, undefined, { signal })
       return {
         simulated: true,

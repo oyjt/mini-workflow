@@ -1,5 +1,6 @@
 import {
   agentConfigSchema,
+  demoAgentConfigSchema,
   conditionConfigSchema,
   scriptConfigSchema,
   taskConfigSchema,
@@ -63,6 +64,67 @@ function BusinessConfig({
   const parents = nodes.filter((n) => edges.some((e) => e.source === n.id && e.target === node.id))
   if (type === 'agent') {
     const config = agentConfigSchema.safeParse(value ?? {}).data ?? agentConfigSchema.parse({})
+    return (
+      <div className="space-y-3 rounded-lg border p-3">
+        <h3 className="text-xs font-semibold">AI Agent · 真实模型</h3>
+        <label className="block text-xs">
+          节点指令
+          <textarea
+            aria-label="Agent Prompt"
+            className={control + ' mt-1 min-h-36'}
+            value={config.prompt}
+            onChange={(e) => setConfig({ ...config, prompt: e.target.value })}
+            placeholder="描述 Agent 的职责与输出要求"
+          />
+        </label>
+        <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
+          工作流输入及已激活的直接上游输出自动传入 Agent。
+          {!!parents.length && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {parents.map((parent) => (
+                <span key={parent.id} className="rounded border bg-card px-1.5 py-0.5">
+                  {parent.data.meta.title}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        <label className="block text-xs">
+          最大工具循环步数
+          <input
+            aria-label="最大工具循环步数"
+            className={control + ' mt-1'}
+            type="number"
+            min={1}
+            max={8}
+            value={config.maxSteps}
+            onChange={(e) => setConfig({ ...config, maxSteps: Number(e.target.value) })}
+          />
+        </label>
+        <label className="flex items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={config.allowReadWebpage}
+            onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
+          />{' '}
+          允许读取用户输入的公开网页（只读）
+        </label>
+        <p className="text-[11px] text-muted-foreground">
+          使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。
+        </p>
+      </div>
+    )
+  }
+  if (type === 'read-webpage')
+    return (
+      <div className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
+        从任务输入的 URL（纯文本链接或 JSON 的 url 字段）读取公开网页正文。输出
+        title、url、text、truncated。无需配置账号。
+      </div>
+    )
+  if (type === 'demo-agent') {
+    const config =
+      demoAgentConfigSchema.safeParse(value ?? {}).data ?? demoAgentConfigSchema.parse({})
     return (
       <div className="space-y-3 rounded-lg border p-3">
         <h3 className="text-xs font-semibold">模拟 Agent 配置</h3>
@@ -256,23 +318,27 @@ function NodeProperties({ node }: { node: StudioNode }) {
               }
             />
           </label>
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={definition.idempotent ?? false}
-              onChange={(e) => setDef({ idempotent: e.target.checked })}
-            />
-            执行器可安全重试（幂等）
-          </label>
-          <JsonField
-            key={node.id + 'retry'}
-            label="重试策略 (JSON)"
-            value={definition.retry ?? null}
-            onCommit={(value) => {
-              const parsed = nodeSchema.parse({ ...definition, retry: value ?? undefined })
-              setDef({ retry: parsed.retry })
-            }}
-          />
+          {meta.type !== 'agent' && (
+            <>
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={definition.idempotent ?? false}
+                  onChange={(e) => setDef({ idempotent: e.target.checked })}
+                />
+                执行器可安全重试（幂等）
+              </label>
+              <JsonField
+                key={node.id + 'retry'}
+                label="重试策略 (JSON)"
+                value={definition.retry ?? null}
+                onCommit={(value) => {
+                  const parsed = nodeSchema.parse({ ...definition, retry: value ?? undefined })
+                  setDef({ retry: parsed.retry })
+                }}
+              />
+            </>
+          )}
           <BusinessConfig
             node={node}
             setConfig={(config) => {

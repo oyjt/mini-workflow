@@ -9,6 +9,8 @@ export const nodeTypeSchema = z.enum([
   'task',
   'script',
   'agent',
+  'demo-agent',
+  'read-webpage',
   'condition',
   'approval',
 ])
@@ -39,6 +41,11 @@ export const conditionConfigSchema = z.strictObject({
 })
 export const agentConfigSchema = z.strictObject({
   prompt: z.string().max(20000).default(''),
+  maxSteps: z.int().min(1).max(8).default(4),
+  allowReadWebpage: z.boolean().default(false),
+})
+export const demoAgentConfigSchema = z.strictObject({
+  prompt: z.string().max(20000).default(''),
   delayMs: z.int().min(0).max(60000).default(100),
   simulateFailure: z.boolean().default(false),
 })
@@ -62,21 +69,36 @@ export const palette: Record<
   approval: { label: '人工审批', description: '暂停并等待决定', group: '流程控制' },
   task: { label: '普通任务', description: '执行已注册任务', group: '执行节点' },
   script: { label: '受限脚本', description: '仅内置纯数据操作', group: '执行节点' },
-  agent: { label: 'Agent', description: '模拟 Agent 执行', group: '执行节点' },
+  agent: { label: 'AI Agent', description: '真实模型、任务推理及工具调用', group: 'AI 与工具' },
+  'read-webpage': {
+    label: '网页阅读',
+    description: '提取任务输入的公开网页正文',
+    group: 'AI 与工具',
+  },
+  'demo-agent': { label: '离线演示', description: '不调用模型的教学节点', group: '执行节点' },
 }
 export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
   if (type === 'approval') return { id, kind: 'approval' }
   const config: NodeDefinition['config'] =
     type === 'agent'
-      ? { prompt: '', delayMs: 100, simulateFailure: false }
-      : type === 'task'
-        ? { delayMs: 100, failAttempts: 0 }
-        : type === 'script'
-          ? { operation: 'identity' }
-          : type === 'condition'
-            ? { rule: { op: 'eq', path: ['ok'], value: true } }
-            : {}
-  return { id, kind: 'task', executor: type, idempotent: true, config }
+      ? { prompt: '', maxSteps: 4, allowReadWebpage: false }
+      : type === 'demo-agent'
+        ? { prompt: '', delayMs: 100, simulateFailure: false }
+        : type === 'task'
+          ? { delayMs: 100, failAttempts: 0 }
+          : type === 'script'
+            ? { operation: 'identity' }
+            : type === 'condition'
+              ? { rule: { op: 'eq', path: ['ok'], value: true } }
+              : {}
+  return {
+    id,
+    kind: 'task',
+    executor: type,
+    idempotent: type !== 'agent',
+    config,
+    ...(type === 'agent' ? { timeoutMs: 120_000 } : {}),
+  }
 }
 export function inferType(node: NodeDefinition): StudioNodeType {
   if (node.kind === 'approval') return 'approval'
@@ -123,7 +145,10 @@ export function validateDocument(input: unknown): ParsedDocument {
     const m = doc.meta[n.id]
     if (!m || !doc.layout.nodes[n.id]) throw Error('缺少节点布局或名称：' + n.id)
     if (m.type !== inferType(n)) throw Error('节点类型与执行器不一致：' + n.id)
-    if (n.kind === 'task' && !nodeTypeSchema.safeParse(n.executor).success)
+    if (
+      n.kind === 'task' &&
+      (!nodeTypeSchema.safeParse(n.executor).success || n.executor === 'approval')
+    )
       throw Error('Studio 未注册执行器：' + n.executor)
     if (m.type === 'approval' && (n.retry || n.timeoutMs)) throw Error('审批不支持重试和超时')
     if (m.type === 'condition') {
@@ -134,7 +159,13 @@ export function validateDocument(input: unknown): ParsedDocument {
       )
         throw Error('条件来源必须是直接上游节点：' + n.id)
     }
-    if (m.type === 'agent') agentConfigSchema.parse(n.config ?? {})
+    if (m.type === 'agent') {
+      agentConfigSchema.parse(n.config ?? {})
+      if (n.idempotent || n.retry)
+        throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
+    }
+    if (m.type === 'demo-agent') demoAgentConfigSchema.parse(n.config ?? {})
+    if (m.type === 'read-webpage') z.strictObject({}).parse(n.config ?? {})
     if (m.type === 'script') scriptConfigSchema.parse(n.config ?? {})
     if (m.type === 'task' && n.executor === 'task') taskConfigSchema.parse(n.config ?? {})
   }

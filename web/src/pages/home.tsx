@@ -9,12 +9,24 @@ import {
 import { runs } from '../api/runs.ts'
 import { runLabels } from '../lib/run-view.ts'
 import type { WorkflowRun } from '../../../src/types.ts'
-import { Workflow, Search, Plus, Upload, Download, Copy, Trash2, ArrowUpRight } from 'lucide-react'
+import {
+  Workflow,
+  Search,
+  Plus,
+  Upload,
+  Download,
+  Copy,
+  Trash2,
+  ArrowUpRight,
+  Sparkles,
+} from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button.tsx'
 import { workflows } from '../api/client.ts'
 import { copyDocument, importDocument, exportDocument } from '../lib/import-export.ts'
+import { GenerateDialog } from '../components/workflow/generate-dialog.tsx'
+import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import type { ParsedDocument } from '../../../studio/document.ts'
 
 export function WorkflowList() {
@@ -24,6 +36,8 @@ export function WorkflowList() {
     [error, setError] = useState(''),
     [query, setQuery] = useState('')
   const [examplesOpen, setExamplesOpen] = useState(false)
+  const [generateOpen, setGenerateOpen] = useState(false)
+  const [runningDoc, setRunningDoc] = useState<ParsedDocument | null>(null)
   const [deleting, setDeleting] = useState<ParsedDocument | null>(null)
   const upload = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
@@ -62,10 +76,13 @@ export function WorkflowList() {
           </div>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">工作流</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            设计、执行和追踪可恢复的 DAG 工作流。
+            用 AI 生成、编辑或选择工作流，执行指定任务。
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setGenerateOpen(true)}>
+            <Sparkles size={16} /> AI 生成
+          </Button>
           <Button variant="outline" onClick={() => setExamplesOpen(true)}>
             示例模板
           </Button>
@@ -163,16 +180,7 @@ export function WorkflowList() {
                 />
               </Link>
               <div className="mt-5 flex flex-wrap items-center gap-1 border-t pt-3">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    void action(async () => {
-                      const run = await runs.start(doc.definition.id, doc.version)
-                      navigate('/runs/' + run.id)
-                    })
-                  }
-                >
+                <Button size="sm" variant="outline" onClick={() => setRunningDoc(doc)}>
                   运行
                 </Button>
                 <Button
@@ -201,11 +209,29 @@ export function WorkflowList() {
           ))}
         </div>
       )}
+      <GenerateDialog
+        open={generateOpen}
+        onOpenChange={setGenerateOpen}
+        onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
+      />
+      {runningDoc && (
+        <TaskInputDialog
+          title={runningDoc.name}
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) setRunningDoc(null)
+          }}
+          onRun={async (input) => {
+            const run = await runs.start(runningDoc.definition.id, runningDoc.version, input)
+            navigate('/runs/' + run.id)
+          }}
+        />
+      )}
       <Dialog open={examplesOpen} onOpenChange={setExamplesOpen}>
         <DialogContent>
           <DialogTitle>示例工作流</DialogTitle>
           <DialogDescription>
-            选择示例建立独立模板，从编辑器运行。Agent 与受限脚本无外部副作用。
+            选择模板后可编辑并运行。真实 AI 模板需要配置模型，离线演示无需 API Key。
           </DialogDescription>
           <div className="grid gap-2">
             {studioExamples.map((doc) => (

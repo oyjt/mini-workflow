@@ -10,7 +10,9 @@ export class StudioService {
   readonly store: StudioStore
   readonly engine: WorkflowEngine
   private readonly active = new Map<string, Promise<WorkflowRun>>()
-  constructor(store: StudioStore, engine: WorkflowEngine) {
+  private readonly aiConfigured: boolean
+  constructor(store: StudioStore, engine: WorkflowEngine, aiConfigured = false) {
+    this.aiConfigured = aiConfigured
     this.store = store
     this.engine = engine
   }
@@ -24,6 +26,8 @@ export class StudioService {
   start(workflowId: string, version: number, input: JsonValue): WorkflowRun {
     const doc = this.store.getDocument(workflowId)
     if (doc.version !== version) throw new StudioError('模板版本已变化，请重新加载', 409)
+    if (!this.aiConfigured && doc.definition.nodes.some((n) => n.executor === 'agent'))
+      throw new StudioError('请先配置 AI 模型再运行 Agent 工作流')
     const id = this.engine.createRun(doc.definition, input, z.json().parse(doc))
     return this.launch(id)
   }

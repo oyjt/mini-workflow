@@ -1,0 +1,269 @@
+{
+  "name": "软件开发工作流（真实 AI）",
+  "version": 0,
+  "definition": {
+    "id": "softwareAI",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "task",
+        "executor": "start",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      },
+      {
+        "id": "requirements",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "分析用户目标，产出需求、边界及验收标准。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "design",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "根据需求输出架构、接口、数据模型及技术取舍。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "planning",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "拆分可执行任务与依赖、确定实现顺序。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "frontend",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "提供前端组件、页面、代码片段及交互方案，不声称已写入文件。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "backend",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "提供后端接口、数据模型、代码片段及安全考虑，不声称已写入文件。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "review",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "汇总两路产物，检查缺陷、风险及改进建议。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "test",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "设计验收测试，记录风险与未执行的测试，不声称已实际运行。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "approval",
+        "kind": "approval",
+        "join": "all_success",
+        "idempotent": false
+      },
+      {
+        "id": "delivery",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "依据用户需求和审批结果输出交付说明、实施步骤与限制。"
+        },
+        "idempotent": false,
+        "timeoutMs": 120000
+      },
+      {
+        "id": "end",
+        "kind": "task",
+        "executor": "end",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "requirements"
+      },
+      {
+        "from": "requirements",
+        "to": "design"
+      },
+      {
+        "from": "design",
+        "to": "planning"
+      },
+      {
+        "from": "planning",
+        "to": "frontend"
+      },
+      {
+        "from": "planning",
+        "to": "backend"
+      },
+      {
+        "from": "frontend",
+        "to": "review"
+      },
+      {
+        "from": "backend",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "test"
+      },
+      {
+        "from": "test",
+        "to": "approval"
+      },
+      {
+        "from": "test",
+        "to": "delivery"
+      },
+      {
+        "from": "approval",
+        "to": "delivery"
+      },
+      {
+        "from": "delivery",
+        "to": "end"
+      }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "start": {
+        "x": 300,
+        "y": 20
+      },
+      "requirements": {
+        "x": 300,
+        "y": 160
+      },
+      "design": {
+        "x": 300,
+        "y": 320
+      },
+      "planning": {
+        "x": 300,
+        "y": 480
+      },
+      "frontend": {
+        "x": 80,
+        "y": 640
+      },
+      "backend": {
+        "x": 520,
+        "y": 640
+      },
+      "review": {
+        "x": 300,
+        "y": 800
+      },
+      "test": {
+        "x": 300,
+        "y": 960
+      },
+      "approval": {
+        "x": 300,
+        "y": 1120
+      },
+      "delivery": {
+        "x": 300,
+        "y": 1280
+      },
+      "end": {
+        "x": 300,
+        "y": 1440
+      }
+    },
+    "viewport": {
+      "x": 20,
+      "y": 40,
+      "zoom": 1
+    },
+    "direction": "TB"
+  },
+  "meta": {
+    "start": {
+      "title": "开始",
+      "type": "start"
+    },
+    "requirements": {
+      "title": "需求分析",
+      "type": "agent"
+    },
+    "design": {
+      "title": "技术设计",
+      "type": "agent"
+    },
+    "planning": {
+      "title": "任务规划",
+      "type": "agent"
+    },
+    "frontend": {
+      "title": "前端方案及代码",
+      "type": "agent"
+    },
+    "backend": {
+      "title": "后端方案及代码",
+      "type": "agent"
+    },
+    "review": {
+      "title": "代码审查",
+      "type": "agent"
+    },
+    "test": {
+      "title": "测试验收方案",
+      "type": "agent"
+    },
+    "approval": {
+      "title": "人工确认",
+      "type": "approval"
+    },
+    "delivery": {
+      "title": "交付说明",
+      "type": "agent"
+    },
+    "end": {
+      "title": "结束",
+      "type": "end"
+    }
+  }
+}

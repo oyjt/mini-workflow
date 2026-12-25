@@ -1,0 +1,9 @@
+# 开发文档
+
+- [设计总览](../DESIGN.md)：项目定位、分层及 AI 生成/执行边界。
+- [核心架构](architecture.md)：调度、状态机、条件、汇合、持久化。
+- [实现与验收](implementation.md)：核心原理和可靠性测试。
+- [Studio 架构](visual-editor-architecture.md)：编辑器、节点、REST/SSE。
+- [Node 运行时](node-runtime.md)：Node 与 SQLite 版本兼容基线。
+- [源码调研](research.md)、[可视化调研](visual-editor-research.md)：参考项目的源码路径和提交（历史研究记录）。
+- [Studio 交付记录](visual-editor-delivery.md)：v0.5 历史验收记录，最新功能以 README、DESIGN、源码和测试为准。

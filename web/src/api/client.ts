@@ -32,6 +32,9 @@ export async function request<T>(
 }
 const path = (id: string) => '/workflows/' + encodeURIComponent(id)
 export const workflows = {
+  aiStatus: () => request('/ai/status', z.object({ configured: z.boolean() })),
+  generate: (prompt: string, signal?: AbortSignal) =>
+    request('/workflows/generate', documentSchema, 'POST', { prompt }, signal),
   list: (signal?: AbortSignal) =>
     request('/workflows', z.array(documentSchema), 'GET', undefined, signal),
   get: (id: string, signal?: AbortSignal) =>

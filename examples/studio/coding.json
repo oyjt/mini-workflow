@@ -1,5 +1,5 @@
 {
-  "name": "软件研发 Agent 工作流",
+  "name": "软件研发 DAG（离线演示）",
   "version": 0,
   "definition": {
     "id": "coding",
@@ -15,7 +15,7 @@
       {
         "id": "requirements",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "分析需求：{{input}}",
@@ -27,7 +27,7 @@
       {
         "id": "design",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "根据需求输出技术设计：{{upstream.requirements}}",
@@ -39,7 +39,7 @@
       {
         "id": "plan",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "拆解设计任务：{{upstream.design}}",
@@ -51,7 +51,7 @@
       {
         "id": "frontend",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "模拟前端开发：{{upstream.plan}}",
@@ -63,7 +63,7 @@
       {
         "id": "backend",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "模拟后端开发：{{upstream.plan}}",
@@ -75,7 +75,7 @@
       {
         "id": "review",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "审查前端 {{upstream.frontend}} 与后端 {{upstream.backend}}",
@@ -87,7 +87,7 @@
       {
         "id": "test",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "测试审查产物：{{upstream.review}}",
@@ -120,7 +120,7 @@
       {
         "id": "report",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "记录测试失败结果：{{upstream.condition}}",
@@ -132,7 +132,7 @@
       {
         "id": "delivery",
         "kind": "task",
-        "executor": "agent",
+        "executor": "demo-agent",
         "join": "all_success",
         "config": {
           "prompt": "根据人工批准生成交付记录：{{upstream.approval}}",
@@ -288,31 +288,31 @@
     },
     "requirements": {
       "title": "需求分析",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "design": {
       "title": "技术设计",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "plan": {
       "title": "任务规划",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "frontend": {
       "title": "前端开发",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "backend": {
       "title": "后端开发",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "review": {
       "title": "代码审查",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "test": {
       "title": "自动化测试",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "condition": {
       "title": "测试结果",
@@ -324,11 +324,11 @@
     },
     "report": {
       "title": "失败报告",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "delivery": {
       "title": "项目交付",
-      "type": "agent"
+      "type": "demo-agent"
     },
     "end": {
       "title": "结束",

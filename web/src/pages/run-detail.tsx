@@ -2,7 +2,7 @@ import { useReactFlow } from '@xyflow/react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff } from 'lucide-react'
+import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff, Copy } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '../components/ui/button.tsx'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
@@ -19,6 +19,34 @@ function JsonView({ title, value }: { title: string; value: unknown }) {
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-2 text-xs">
         {value === undefined ? '暂无数据' : JSON.stringify(value, null, 2)}
       </pre>
+    </section>
+  )
+}
+function OutputView({ title, value }: { title: string; value: unknown }) {
+  const text =
+    typeof value === 'string'
+      ? value
+      : typeof value === 'object' &&
+          value !== null &&
+          'text' in value &&
+          typeof value.text === 'string'
+        ? value.text
+        : undefined
+  if (text === undefined) return <JsonView title={title} value={value} />
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-semibold">{title}</h3>
+        <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(text)}>
+          <Copy size={14} /> 复制
+        </Button>
+      </div>
+      <div className="rounded-lg border bg-background p-3 text-sm leading-relaxed whitespace-pre-wrap break-words">
+        {text}
+      </div>
+      {typeof value === 'object' && value !== null && 'usage' in value && (
+        <JsonView title="模型使用量" value={value.usage} />
+      )}
     </section>
   )
 }
@@ -154,7 +182,14 @@ function RunDetailContent() {
           </Group>
         </div>
         <aside className="overflow-auto border-l bg-card p-4">
-          <h2 className="mb-3 text-sm font-semibold">执行详情</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold">执行详情</h2>
+            {selected && (
+              <Button variant="ghost" size="sm" onClick={() => setSelected('')}>
+                任务结果
+              </Button>
+            )}
+          </div>
           {node && def ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -180,7 +215,7 @@ function RunDetailContent() {
                 </p>
               )}
               <JsonView title="实际输入" value={node.input} />
-              <JsonView title="输出 / 产物" value={node.output} />
+              <OutputView title="输出 / 产物" value={node.output} />
               <JsonView title="节点配置" value={def.config} />
               <JsonView title="执行尝试" value={node.attemptHistory} />
               {node.status === 'waiting_approval' && (
@@ -275,8 +310,33 @@ function RunDetailContent() {
             </div>
           ) : (
             <div className="space-y-3">
+              {run.status === 'succeeded' && (
+                <section className="space-y-3">
+                  <h3 className="font-semibold">任务结果</h3>
+                  {run.definition.nodes
+                    .filter((n) => n.executor === 'end' && run.nodes[n.id]?.status === 'succeeded')
+                    .flatMap((n) => {
+                      const output = run.nodes[n.id]?.output
+                      return output && typeof output === 'object' && !Array.isArray(output)
+                        ? Object.entries(output).map(([key, value]) => (
+                            <OutputView
+                              key={n.id + key}
+                              title={doc.meta[key]?.title ?? key}
+                              value={value}
+                            />
+                          ))
+                        : [
+                            <OutputView
+                              key={n.id}
+                              title={doc.meta[n.id]?.title ?? n.id}
+                              value={output}
+                            />,
+                          ]
+                    })}
+                </section>
+              )}
               <p className="text-sm text-muted-foreground">
-                选择画布节点，查看实际输入、输出和审批。
+                选择画布节点查看实际输入、输出和审批。
               </p>
               {Object.values(run.nodes)
                 .filter((n) => n.status === 'waiting_approval' || n.status === 'uncertain')

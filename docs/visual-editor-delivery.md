@@ -85,11 +85,10 @@ Core/API 测试覆盖 DAG 循环和状态机、Join、并行上限、非全局�
 ## 7. 已知限制与集成建议
 
 - 单进程本地调度器；未实现身份验证/多租户、协同编辑、分布式执行、复杂循环。有副作用外部操作不能天然 exactly-once。
-- 默认受限 Script 只执行纯 JSON 操作；模拟 Agent 不访问真实模型、Shell 或工具。真实模型可延续原 `examples/ai-sdk-executor.ts`，按需要添加独立执行器和权限审批，不引入 Core 依赖。
+- 默认受限 Script 只执行纯 JSON 操作；本文为 v0.5 历史交付记录。v0.6 已通过服务端接入真实 AI SDK Agent；离线演示独立标识，详细使用见 README。
 - 运行中快照为静态 DAG，不动态修改；崩溃恢复到暂停或待核实边界，需明确恢复；失败终态不直接改写历史。自动重试依据 Retry Policy，人工授权仅面向不确定节点。
 - 普通条件允许安全 eq/ne/exists；显式 Condition 节点用 true/false result；目前输入输出为 JSON，不提供复杂类型转换/动态插件或图子流程。不声称用户输入的任意脚本可安全隔离。
 - 历史编辑为最多 50 个全量快照，面向本地中小图；没有大型图协作及增量绘制优化。移动端可以访问模板与运行历史，编辑器优先桌面开发者使用。
 
-未来集成 agent-workbench：保留其官方 AI SDK Agent/Workflow 能力；仅当需要声明式 DAG、图编排、静态条件路由/Join 时抽取 Core schema、Graph/Engine API 与 Studio Adapter。真实 Agent 可实现 NodeExecutor，传入 input/upstream/AbortSignal/idempotencyKey，审批和工具权限仍由各自明确边界处理。无需将整套 Studio 和 Agent Harness 强耦合。
 
 开发入口亦实测：`pnpm dev` 的 Vite 5173 页面、Hono 3210、同源代理 `/api/health` 均正常。

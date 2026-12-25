@@ -425,6 +425,7 @@ export class WorkflowEngine {
         ...executionInput(run, id, graph),
         signal,
       })
+      signal.throwIfAborted()
       return { id, attempt, status: 'succeeded', output: z.json().parse(output) }
     } catch (error) {
       const timedOut = signal.reason instanceof TimeoutError

@@ -7,6 +7,8 @@ import {
   ListTodo,
   Code2,
   Bot,
+  Globe,
+  FlaskConical,
   GitFork,
   ShieldCheck,
   Circle,
@@ -25,6 +27,8 @@ export const icons = {
   task: ListTodo,
   script: Code2,
   agent: Bot,
+  'demo-agent': FlaskConical,
+  'read-webpage': Globe,
   condition: GitFork,
   approval: ShieldCheck,
 }

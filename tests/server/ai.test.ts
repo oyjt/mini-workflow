@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest'
+import { MockLanguageModelV4 } from 'ai/test'
+import { createServer } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createApp } from '../../server/app.ts'
+import { createRegistry } from '../../server/executors.ts'
+import {
+  buildGeneratedDocument,
+  executeAgent,
+  configuredModel,
+  generateWorkflow,
+} from '../../server/ai.ts'
+import { readArticle, extractArticle, isPublicAddress, webpageUrl } from '../../server/webpage.ts'
+import { WorkflowEngine } from '../../src/engine.ts'
+import { StudioStore } from '../../server/storage.ts'
+import { documentSchema, validateDocument } from '../../studio/document.ts'
+import { ExecutorRegistry } from '../../src/executor.ts'
+import type { WorkflowRun } from '../../src/types.ts'
+
+const plan = {
+  name: '文章总结',
+  nodes: [
+    { id: 'start', type: 'start', title: '开始', prompt: '' },
+    { id: 'read', type: 'read-webpage', title: '阅读正文', prompt: '' },
+    { id: 'summary', type: 'agent', title: '总结', prompt: '总结正文并给出来源' },
+    { id: 'end', type: 'end', title: '结束', prompt: '' },
+  ],
+  edges: [
+    { from: 'start', to: 'read' },
+    { from: 'read', to: 'summary' },
+    { from: 'summary', to: 'end' },
+  ],
+}
+const usage = {
+  inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 3, text: 3, reasoning: undefined },
+}
+const answer = (text: string) => ({
+  content: [{ type: 'text' as const, text }],
+  finishReason: { unified: 'stop' as const, raw: 'stop' },
+  usage,
+  warnings: [],
+})
+const reader = async (url: string) => ({
+  url,
+  title: '示例文章',
+  text: 'DAG 的依赖驱动调度',
+  truncated: false,
+})
+async function waitFor(engine: WorkflowEngine, id: string): Promise<WorkflowRun> {
+  for (let i = 0; i < 100; i++) {
+    const run = engine.getRun(id)
+    if (run.status !== 'running' && run.status !== 'pending') return run
+    await delay(10)
+  }
+  throw Error('运行未完成')
+}
+
+describe('AI 生成与执行', () => {
+  it('通过真实 SDK 结构化输出生成 DAG，校验、保存、编辑、执行任务与结果持久化', async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [answer(JSON.stringify(plan)), answer('文章总结：依赖满足后节点就绪。')],
+    })
+    const store = new StudioStore(':memory:')
+    const engine = new WorkflowEngine(createRegistry(model, reader), { store })
+    const app = createApp({ store, engine, model })
+    const post = (path: string, body: unknown, method = 'POST') =>
+      app.request('http://localhost' + path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    try {
+      const generated = await post('/api/workflows/generate', {
+        prompt: '设计一篇文章的知识收集工作流',
+      })
+      expect(generated.status).toBe(200)
+      const doc = documentSchema.parse(await generated.json())
+      expect(doc.version).toBe(0)
+      expect(store.listDocuments()).toHaveLength(0)
+      const created = documentSchema.parse(await (await post('/api/workflows', doc)).json())
+      created.name = '知识收集与总结'
+      const updated = documentSchema.parse(
+        await (await post('/api/workflows/' + created.definition.id, created, 'PUT')).json(),
+      )
+      expect(updated.version).toBe(2)
+      const started = await post('/api/workflows/' + created.definition.id + '/runs', {
+        version: 2,
+        input: 'https://example.com/article',
+      })
+      expect(started.status).toBe(201)
+      const run = await waitFor(engine, ((await started.json()) as WorkflowRun).id)
+      expect(run.status).toBe('succeeded')
+      expect(run.nodes.summary?.output).toMatchObject({
+        text: '文章总结：依赖满足后节点就绪。',
+        usage: { totalTokens: 8 },
+      })
+      expect(run.nodes.end?.output).toMatchObject({
+        summary: { text: '文章总结：依赖满足后节点就绪。' },
+      })
+      expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain('DAG 的依赖驱动调度')
+      expect(store.getDocument(doc.definition.id).name).toBe('知识收集与总结')
+    } finally {
+      store.close()
+    }
+  })
+  it('拒绝无效 DAG、未连接节点、伪审批和 Agent 自动重试', () => {
+    expect(() =>
+      buildGeneratedDocument({ ...plan, edges: [...plan.edges, { from: 'end', to: 'start' }] }),
+    ).toThrow()
+    expect(() => buildGeneratedDocument({ ...plan, edges: plan.edges.slice(1) })).toThrow()
+    const doc = buildGeneratedDocument(plan)
+    doc.definition.nodes.find((n) => n.id === 'summary')!.idempotent = true
+    expect(() => validateDocument(doc)).toThrow(/自动重试/)
+    const bad = buildGeneratedDocument(plan)
+    const node = bad.definition.nodes.find((n) => n.id === 'summary')!
+    node.executor = 'approval'
+    bad.meta.summary!.type = 'approval'
+    expect(() => validateDocument(bad)).toThrow(/未注册/)
+  })
+  it('真实 ToolLoopAgent 工具循环仅允许读取用户指定 URL', async () => {
+    let urlRead = ''
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [
+            { type: 'tool-call', toolCallId: 'read', toolName: 'read_webpage', input: '{}' },
+          ],
+          finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+          usage,
+          warnings: [],
+        },
+        answer('总结完成'),
+      ],
+    })
+    const result = await executeAgent(
+      model,
+      {
+        runId: 'run',
+        nodeId: 'agent',
+        attempt: 1,
+        idempotencyKey: 'run:agent',
+        input: 'https://example.com/article',
+        upstream: {},
+        config: { prompt: '总结内容', allowReadWebpage: true },
+        signal: new AbortController().signal,
+      },
+      async (url) => {
+        urlRead = url
+        return reader(url)
+      },
+    )
+    expect(urlRead).toBe('https://example.com/article')
+    expect(result.tools).toEqual([{ name: 'read_webpage', id: 'read' }])
+    expect(result.text).toBe('总结完成')
+    expect(model.doGenerateCalls).toHaveLength(2)
+  })
+  it('未配置模型时拒绝生成与运行真实 Agent，普通 DAG 无需密钥', async () => {
+    const store = new StudioStore(':memory:')
+    const engine = new WorkflowEngine(createRegistry(null), { store })
+    const app = createApp({ store, engine, model: null })
+    try {
+      const doc = store.createDocument(buildGeneratedDocument(plan))
+      for (const [path, body] of [
+        ['/api/workflows/generate', { prompt: '生成知识收集' }],
+        [
+          '/api/workflows/' + doc.definition.id + '/runs',
+          { version: doc.version, input: 'https://example.com' },
+        ],
+      ] as const) {
+        const res = await app.request('http://localhost' + path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        expect(res.status).toBe(400)
+      }
+      expect(store.list()).toHaveLength(0)
+    } finally {
+      store.close()
+    }
+  })
+  it('网页读取拒绝本地、保留地址、凭据和非标准端口；正文不执行脚本', async () => {
+    for (const ip of [
+      '127.0.0.1',
+      '10.0.0.1',
+      '169.254.169.254',
+      '::1',
+      '::ffff:10.0.0.1',
+      '192.168.0.1',
+      '100.64.0.1',
+    ])
+      expect(isPublicAddress(ip)).toBe(false)
+    expect(isPublicAddress('1.1.1.1')).toBe(true)
+    expect(() => webpageUrl('http://a:b@example.com')).toThrow()
+    expect(() => webpageUrl('http://example.com:8080')).toThrow()
+    await expect(readArticle('http://127.0.0.1', new AbortController().signal)).rejects.toThrow(
+      /不允许/,
+    )
+    const result = extractArticle(
+      '<html><title>测试</title><body><nav>导航</nav><article><p>正文</p><script>危险代码</script><p>第二段</p></article></body></html>',
+      'https://example.com',
+    )
+    expect(result.text).toBe('正文\n第二段')
+    expect(result.title).toBe('测试')
+  })
+  it('忽略 AbortSignal 的迟到输出不会成功并激活下游', async () => {
+    const registry = new ExecutorRegistry().register('late', async () => {
+      await delay(30)
+      return 'late'
+    })
+    const engine = new WorkflowEngine(registry)
+    const id = engine.createRun({
+      id: 'late',
+      nodes: [
+        { id: 'a', executor: 'late', timeoutMs: 5 },
+        { id: 'b', executor: 'late' },
+      ],
+      edges: [{ from: 'a', to: 'b' }],
+    })
+    const result = await engine.execute(id)
+    expect(result.status).toBe('uncertain')
+    expect(result.nodes.a?.output).toBeUndefined()
+    expect(result.nodes.b?.attempts).toBe(0)
+  })
+})
+
+it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 生成请求', async () => {
+  const bodies: Record<string, unknown>[] = []
+  const fixture = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk))
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
+    bodies.push(body)
+    const content = body.response_format ? JSON.stringify(plan) : '本地协议测试结果'
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        id: 'chatcmpl-test',
+        object: 'chat.completion',
+        created: 1,
+        model: 'fixture-model',
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+      }),
+    )
+  })
+  await new Promise<void>((resolve) => fixture.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = fixture.address()
+    if (!address || typeof address === 'string') throw Error('测试端口不可用')
+    const model = configuredModel({
+      AI_MODEL: 'fixture-model',
+      AI_BASE_URL: 'http://127.0.0.1:' + address.port + '/v1',
+      AI_API_KEY: 'test-only',
+    })!
+    const doc = await generateWorkflow(model, '生成一篇文章总结的工作流')
+    expect(doc.definition.nodes).toHaveLength(4)
+    const result = await executeAgent(model, {
+      runId: 'run',
+      nodeId: 'a',
+      attempt: 1,
+      idempotencyKey: 'run:a',
+      input: '总结',
+      config: { prompt: '生成文本' },
+      upstream: {},
+      signal: new AbortController().signal,
+    })
+    expect(result.text).toBe('本地协议测试结果')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0]?.response_format).toMatchObject({ type: 'json_schema' })
+    expect(bodies[1]?.model).toBe('fixture-model')
+  } finally {
+    await new Promise<void>((resolve, reject) => fixture.close((e) => (e ? reject(e) : resolve())))
+  }
+})

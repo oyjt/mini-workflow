@@ -54,3 +54,16 @@ describe('编辑器历史', () => {
     expect(useEditorStore.getState().future).toHaveLength(0)
   })
 })
+
+it('在线路中插入节点并原子撤销，保留合法 DAG', () => {
+  const s = useEditorStore.getState()
+  s.load(emptyDocument('insert'))
+  s.insertOnEdge('start:end', 'agent')
+  const doc = s.document()
+  expect(doc.definition.nodes).toHaveLength(3)
+  expect(doc.definition.edges).toHaveLength(2)
+  expect(useEditorStore.getState().past).toHaveLength(1)
+  expect(doc.definition.nodes.some((n) => n.executor === 'agent' && !n.idempotent)).toBe(true)
+  s.undo()
+  expect(s.document().definition.edges).toEqual([{ from: 'start', to: 'end' }])
+})

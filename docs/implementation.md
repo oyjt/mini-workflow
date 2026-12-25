@@ -40,13 +40,3 @@ scheduler_owner 使用本机 PID/token；活动 PID 拒绝第二 owner，进程�
 | 真 ToolLoopAgent + MockLanguageModelV4 工具循环，核心无 AI SDK | ai-sdk-executor.test.ts |
 
 运行 `pnpm check`：oxlint、oxfmt 格式、严格 TypeScript、Vitest、声明与 JS 构建。所有示例默认完全离线，真实崩溃测试产生临时数据库和 marker 后清理。示例中的 mock 产物和审批不是真实研发结果或真实人类授权。
-
-## 接入 agent-workbench 的建议
-
-保持两个项目独立。当前 agent-workbench 使用官方 Vercel AI SDK ToolLoopAgent / WorkflowAgent，已经测试本地 workflow 恢复；不必为了静态 DAG 学习项目替换它。在有明确 DAG 编排需求时，可将这个仓库作为候选：
-1. 保持 Agent runtime 不变，仅实现 mini-workflow NodeExecutor 适配器，将可信 task input、直接前驱产物和 signal 传给 SDK Agent，将结构化结果转成 JSON。先使用本仓库独立 SDK 示例验证工具调用，再用无副作用的现有 Agent 测试。
-2. 对人工审批使用 mini-workflow 独立的 approval 节点；Agent 内工具审批仍沿用其可信审批与防重机制。不要把一个外层许可当成任意内层操作授权。
-3. 明确两层持久化边界。调用外部工具需支持稳定幂等键或人工核实，避免 Agent loop 与外层节点同时盲目重试；记录 run/node/attempt identity 对齐日志。未知外部效果保持不自动重试。
-4. 对比静态 DAG 即时唤醒和 Workflow SDK durable function 的适用性，验证并发、重启、取消、真实任务产物，不统一重写已经可用的官方能力。
-
-本次没有修改任何已有 Agent 仓库；核心引擎不导入 AI SDK，AI SDK 仅 DevDependency 为独立示例/测试服务。
