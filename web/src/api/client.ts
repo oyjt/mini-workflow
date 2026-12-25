@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { documentSchema } from '../../../studio/document.ts'
+import type { GenerationCategory } from '../../../studio/templates.ts'
 import type { WorkflowDocument } from '../../../studio/document.ts'
 export class ApiError extends Error {
   readonly status: number
@@ -32,9 +33,13 @@ export async function request<T>(
 }
 const path = (id: string) => '/workflows/' + encodeURIComponent(id)
 export const workflows = {
-  aiStatus: () => request('/ai/status', z.object({ configured: z.boolean() })),
-  generate: (prompt: string, signal?: AbortSignal) =>
-    request('/workflows/generate', documentSchema, 'POST', { prompt }, signal),
+  aiStatus: () =>
+    request(
+      '/ai/status',
+      z.object({ configured: z.boolean(), models: z.array(z.string()).default([]) }),
+    ),
+  generate: (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') =>
+    request('/workflows/generate', documentSchema, 'POST', { prompt, category }, signal),
   list: (signal?: AbortSignal) =>
     request('/workflows', z.array(documentSchema), 'GET', undefined, signal),
   get: (id: string, signal?: AbortSignal) =>

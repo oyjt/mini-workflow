@@ -59,6 +59,7 @@ export function deriveEvents(before: WorkflowRun | undefined, after: WorkflowRun
             attempt: attempt.attempt,
             status: attempt.status,
             ...(attempt.error ? { error: attempt.error } : {}),
+            ...(attempt.failure ? { failureCode: attempt.failure.code } : {}),
           },
           node.id,
         )

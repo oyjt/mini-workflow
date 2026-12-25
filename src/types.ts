@@ -51,6 +51,12 @@ export interface StoredApproval extends ApprovalDecision {
 
 export type AttemptStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain'
 
+/** 执行器的业务失败诊断，不改变 Core 状态机。 */
+export interface NodeFailure {
+  code: string
+  detail?: JsonValue
+}
+
 export interface NodeAttempt {
   attempt: number
   idempotencyKey: string
@@ -59,6 +65,7 @@ export interface NodeAttempt {
   finishedAt?: number
   input?: ExecutionInput
   error?: string
+  failure?: NodeFailure
 }
 
 export interface WorkflowEvent {
@@ -94,6 +101,7 @@ export interface NodeRun {
   input?: ExecutionInput
   output?: JsonValue
   error?: string
+  failure?: NodeFailure
   approval?: StoredApproval
   attemptHistory?: NodeAttempt[]
   nextAttemptAt?: number

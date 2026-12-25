@@ -14,6 +14,7 @@ export function createApp(deps?: {
   store: StudioStore
   engine: WorkflowEngine
   model?: LanguageModel | null
+  modelIds?: string[]
 }) {
   const app = new Hono()
   app.use('/api/*', async (c, next) => {
@@ -42,12 +43,14 @@ export function createApp(deps?: {
   if (deps) {
     const model = deps.model === undefined ? configuredModel() : deps.model
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
-    app.get('/api/ai/status', (c) => c.json({ configured: Boolean(model) }))
+    app.get('/api/ai/status', (c) =>
+      c.json({ configured: Boolean(model), models: model ? (deps.modelIds ?? []) : [] }),
+    )
     app.post('/api/workflows/generate', async (c) => {
-      const { prompt } = generationSchema.parse(await c.req.json())
+      const { prompt, category } = generationSchema.parse(await c.req.json())
       if (!model) return c.json({ error: '请先在服务端配置 AI 模型' }, 400)
       try {
-        const draft = await generateWorkflow(model, prompt, c.req.raw.signal)
+        const draft = await generateWorkflow(model, prompt, c.req.raw.signal, category)
         return c.json(draft)
       } catch {
         return c.json(

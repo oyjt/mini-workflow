@@ -20,7 +20,7 @@ flowchart LR
   B --> U[SSE 执行结果]
 ```
 
-- AI 生成只返回支持的节点类型和连线，要求唯一 start/end、节点全部可达、DAG 无环。独立 ID、布局及元数据由服务端构建。不可生成任意代码、工具权限或配置凭据；失败不写入草稿。
+- 自由 AI 生成只返回支持的节点类型和连线，要求唯一 start/end、节点全部可达、DAG 无环；已知类别由可信模板固定结构，模型只细化 Agent 指令。独立 ID、布局及元数据由服务端构建。不可生成任意代码、工具权限或配置凭据；失败不写入草稿。
 - 已保存工作流可编辑、版本 CAS、复制、导入导出。UI 编辑状态与运行状态分离，React Flow 控制节点和边。Coze 式拖入、点选、在线插入节点、属性面板与运行状态均使用 React Flow 官方能力。插入节点在一个撤销记录内提交，保留原条件边。
 - Agent 节点直接使用官方 ToolLoopAgent，不自研工具循环。节点 config 包含 prompt、maxSteps、allowReadWebpage。用户任务和实际激活的前驱输出作为模型用户消息；允许网页工具时，仅可读取任务指定 URL。输出真实 text、step count、token usage 和实际工具调用标识，禁止伪造工具日志。模型配置由服务端环境变量提供。
 - 网页节点在服务端用 Node HTTP(S) + pin DNS、安全公网 IP 验证和 Cheerio 提取正文，无执行 JS、登录或内网访问。URL 来自任务输入，非模型任意生成；正文有限大小并视为不可信数据。
@@ -33,3 +33,9 @@ Core 维持 compileGraph → ReadyQueue → beginAttempt → NodeExecutor → fi
 浏览器只使用共享 schema、图算法、领域类型和 Studio Adapter；Core 不导入 UI 或 AI SDK。运行权威在 SQLite，SSE 仅传播已提交的事件与快照。
 
 更完整的核心流程见 [docs/architecture.md](docs/architecture.md)，实际使用见 [README.md](README.md)。
+
+## Agent 编排与验收增量
+
+在现有运行快照和执行器注册机制之上扩展角色、内置技能、系统指令、服务端模型白名单、确定性验收或结构化 AI Judge。不改变 Kahn 编译、状态机、边状态、就绪队列和 SQLite 表结构。ExecutorFailure 携带结构化失败详情，随尝试和节点状态原子持久化；验收未通过、无效输出、模型故障独立区分。
+
+模板按用户任务或显式类别选择可信 DAG；模型只细化 Agent 指令。Reviewer 是独立 Agent 调用，无常驻团队与工具权限。详见 [Agent 编排与验收](docs/agent-orchestration.md)。

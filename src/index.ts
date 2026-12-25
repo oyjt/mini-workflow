@@ -16,7 +16,7 @@ export type {
   WorkflowDefinition,
 } from './types.ts'
 export { WorkflowEngine, type EngineOptions } from './engine.ts'
-export { ExecutorRegistry } from './executor.ts'
+export { ExecutorRegistry, ExecutorFailure } from './executor.ts'
 export { MemoryStore, type RunStore } from './storage/memory.ts'
 export { isTerminal, isRunTerminal, transitionNode, transitionRun } from './state.ts'
 export type {
@@ -31,5 +31,5 @@ export { conditionsMatch, edgeState, type EdgeState } from './router.ts'
 export type { ApprovalDecision, StoredApproval } from './types.ts'
 export { SQLiteStore } from './storage/sqlite.ts'
 export { RetryableError, UncertainExecutionError, TimeoutError, retryDelay } from './retry.ts'
-export type { NodeAttempt, AttemptStatus, WorkflowEvent } from './types.ts'
+export type { NodeAttempt, NodeFailure, AttemptStatus, WorkflowEvent } from './types.ts'
 export type { ReconciliationDecision, StoredReconciliation } from './types.ts'

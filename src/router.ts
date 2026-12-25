@@ -3,7 +3,7 @@ import type { Condition, EdgeDefinition, JsonValue, NodeRun } from './types.ts'
 import { isTerminal } from './state.ts'
 
 /** 安全读取有限 JSON 路径。拒绝原型相关名称，仅检查对象的自有属性。 */
-function readPath(
+export function readPath(
   value: JsonValue,
   path: readonly (string | number)[],
 ): { found: boolean; value?: JsonValue } {

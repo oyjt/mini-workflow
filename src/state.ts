@@ -73,6 +73,7 @@ export function beginAttempt(
     ],
   }
   delete result.error
+  delete result.failure
   delete result.nextAttemptAt
   return result
 }
@@ -84,6 +85,7 @@ export function finishAttempt(
   status: Exclude<import('./types.ts').AttemptStatus, 'running'>,
   error?: string,
   now = Date.now(),
+  failure?: import('./types.ts').NodeFailure,
 ): NodeRun {
   if (node.status !== 'running' || node.attempts !== attempt) throw Error('节点尝试不匹配')
   const history = node.attemptHistory ?? []
@@ -92,7 +94,15 @@ export function finishAttempt(
   return {
     ...node,
     attemptHistory: history.map((a) =>
-      a.attempt === attempt ? { ...a, status, finishedAt: now, ...(error ? { error } : {}) } : a,
+      a.attempt === attempt
+        ? {
+            ...a,
+            status,
+            finishedAt: now,
+            ...(error ? { error } : {}),
+            ...(failure ? { failure } : {}),
+          }
+        : a,
     ),
   }
 }
