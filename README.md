@@ -4,7 +4,7 @@
 
 [源码调研](docs/research.md) · [架构设计](docs/architecture.md)
 
-Node.js 24 + TypeScript + pnpm + Zod + node:sqlite，单包模块化，不依赖第三方工作流框架。当前 v0.5.0 实现全部五个阶段的核心能力，包含真实进程恢复及 Agent 研发流程示例。能力以实际测试与源码为准。
+Node.js >=22.18.0 + TypeScript + pnpm + Zod + node:sqlite，单包模块化，不依赖第三方工作流框架。本地开发版本由 `.nvmrc` 固定为 22.23.2（兼容测试，非生产安全推荐版本），生产和长期使用请升级至当前 Node.js 安全修复版（22.x >=22.24.0）。详见 [Node.js 与 SQLite 兼容性](docs/node-runtime.md)。当前 v0.5.0 实现全部五个阶段的核心能力，包含真实进程恢复及 Agent 研发流程示例。能力以实际测试与源码为准。
 
 ## 快速开始
 
