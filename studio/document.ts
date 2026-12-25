@@ -1,0 +1,150 @@
+import { z } from 'zod'
+import { workflowSchema, idSchema, conditionSchema } from '../src/schema.ts'
+import { compileGraph } from '../src/graph.ts'
+import type { NodeDefinition, EdgeDefinition } from '../src/types.ts'
+
+export const nodeTypeSchema = z.enum([
+  'start',
+  'end',
+  'task',
+  'script',
+  'agent',
+  'condition',
+  'approval',
+])
+export type StudioNodeType = z.infer<typeof nodeTypeSchema>
+export const nodeMetaSchema = z.strictObject({
+  title: z.string().min(1).max(100),
+  type: nodeTypeSchema,
+})
+const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() })
+export const layoutSchema = z.strictObject({
+  nodes: z.record(idSchema, point),
+  viewport: point.extend({ zoom: z.number().min(0.05).max(8) }),
+  direction: z.enum(['LR', 'TB']).default('LR'),
+})
+export const documentSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  version: z.int().nonnegative(),
+  definition: workflowSchema,
+  layout: layoutSchema,
+  meta: z.record(idSchema, nodeMetaSchema),
+})
+export type WorkflowDocument = z.input<typeof documentSchema>
+export type ParsedDocument = z.output<typeof documentSchema>
+export type NodeMeta = z.infer<typeof nodeMetaSchema>
+export const conditionConfigSchema = z.strictObject({
+  rule: conditionSchema.default({ op: 'eq', path: ['ok'], value: true }),
+  source: z.string().optional(),
+})
+export const agentConfigSchema = z.strictObject({
+  prompt: z.string().max(20000).default(''),
+  delayMs: z.int().min(0).max(60000).default(100),
+  simulateFailure: z.boolean().default(false),
+})
+export const scriptConfigSchema = z.strictObject({
+  operation: z.enum(['identity', 'count', 'sum']),
+  value: z.json().optional(),
+})
+export const taskConfigSchema = z.strictObject({
+  value: z.json().optional(),
+  delayMs: z.int().min(0).max(60000).default(100),
+  failAttempts: z.int().min(0).max(100).default(0),
+})
+
+export const palette: Record<
+  StudioNodeType,
+  { label: string; description: string; group: string }
+> = {
+  start: { label: '开始', description: '传入工作流输入', group: '流程控制' },
+  end: { label: '结束', description: '汇总上游输出', group: '流程控制' },
+  condition: { label: '条件分支', description: '安全 JSON 条件判断', group: '流程控制' },
+  approval: { label: '人工审批', description: '暂停并等待决定', group: '流程控制' },
+  task: { label: '普通任务', description: '执行已注册任务', group: '执行节点' },
+  script: { label: '受限脚本', description: '仅内置纯数据操作', group: '执行节点' },
+  agent: { label: 'Agent', description: '模拟 Agent 执行', group: '执行节点' },
+}
+export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
+  if (type === 'approval') return { id, kind: 'approval' }
+  const config: NodeDefinition['config'] =
+    type === 'agent'
+      ? { prompt: '', delayMs: 100, simulateFailure: false }
+      : type === 'task'
+        ? { delayMs: 100, failAttempts: 0 }
+        : type === 'script'
+          ? { operation: 'identity' }
+          : type === 'condition'
+            ? { rule: { op: 'eq', path: ['ok'], value: true } }
+            : {}
+  return { id, kind: 'task', executor: type, idempotent: true, config }
+}
+export function inferType(node: NodeDefinition): StudioNodeType {
+  if (node.kind === 'approval') return 'approval'
+  return nodeTypeSchema.safeParse(node.executor).data ?? 'task'
+}
+export function emptyDocument(id: string, name = '未命名工作流'): WorkflowDocument {
+  const start = defaultNode('start', 'start'),
+    end = defaultNode('end', 'end')
+  return {
+    name,
+    version: 0,
+    definition: { id, nodes: [start, end], edges: [{ from: 'start', to: 'end' }] },
+    layout: {
+      nodes: { start: { x: 80, y: 150 }, end: { x: 440, y: 150 } },
+      viewport: { x: 0, y: 0, zoom: 1 },
+      direction: 'LR',
+    },
+    meta: { start: { type: 'start', title: '开始' }, end: { type: 'end', title: '结束' } },
+  }
+}
+/** Condition 的两个 Handle 直接编码为 Core when 规则；其他条件原样保留。 */
+export function branchRule(handle: string | null | undefined) {
+  return handle === 'true' || handle === 'false'
+    ? { op: 'eq' as const, path: ['result'], value: handle === 'true' }
+    : undefined
+}
+export function edgeHandle(edge: EdgeDefinition, type: StudioNodeType): string {
+  return type === 'condition' &&
+    edge.when?.op === 'eq' &&
+    edge.when.path.length === 1 &&
+    edge.when.path[0] === 'result' &&
+    typeof edge.when.value === 'boolean'
+    ? String(edge.when.value)
+    : 'out'
+}
+/** 后端保存与前端运行前共用校验；不允许布局引用其他节点。 */
+export function validateDocument(input: unknown): ParsedDocument {
+  const doc = documentSchema.parse(input)
+  compileGraph(doc.definition)
+  const ids = new Set(doc.definition.nodes.map((n) => n.id))
+  for (const key of [...Object.keys(doc.layout.nodes), ...Object.keys(doc.meta)])
+    if (!ids.has(key)) throw Error('布局引用未知节点：' + key)
+  for (const n of doc.definition.nodes) {
+    const m = doc.meta[n.id]
+    if (!m || !doc.layout.nodes[n.id]) throw Error('缺少节点布局或名称：' + n.id)
+    if (m.type !== inferType(n)) throw Error('节点类型与执行器不一致：' + n.id)
+    if (n.kind === 'task' && !nodeTypeSchema.safeParse(n.executor).success)
+      throw Error('Studio 未注册执行器：' + n.executor)
+    if (m.type === 'approval' && (n.retry || n.timeoutMs)) throw Error('审批不支持重试和超时')
+    if (m.type === 'condition') {
+      const config = conditionConfigSchema.parse(n.config ?? {})
+      if (
+        config.source &&
+        !doc.definition.edges.some((e) => e.from === config.source && e.to === n.id)
+      )
+        throw Error('条件来源必须是直接上游节点：' + n.id)
+    }
+    if (m.type === 'agent') agentConfigSchema.parse(n.config ?? {})
+    if (m.type === 'script') scriptConfigSchema.parse(n.config ?? {})
+    if (m.type === 'task' && n.executor === 'task') taskConfigSchema.parse(n.config ?? {})
+  }
+  for (const e of doc.definition.edges) {
+    const source = doc.meta[e.from]!,
+      target = doc.meta[e.to]!
+    if (source.type === 'end' || target.type === 'start')
+      throw Error('开始节点不能有入边，结束节点不能有出边')
+    if (source.type === 'condition' && edgeHandle(e, source.type) === 'out')
+      throw Error('条件节点必须使用 true 或 false 分支')
+  }
+  return doc
+}

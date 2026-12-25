@@ -1,0 +1,125 @@
+import { Hono } from 'hono'
+import { streamSSE } from 'hono/streaming'
+import { z } from 'zod'
+import { idSchema } from '../../src/schema.ts'
+import { StudioService } from '../service.ts'
+const runId = z.uuid()
+const approval = z.strictObject({ approved: z.boolean(), output: z.json().optional() })
+const reconcile = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('succeeded'),
+    reason: z.string().trim().min(1).max(4000),
+    output: z.json(),
+  }),
+  z.strictObject({
+    action: z.literal('failed'),
+    reason: z.string().trim().min(1).max(4000),
+    error: z.string().trim().min(1).max(4000),
+  }),
+  z.strictObject({ action: z.literal('retry'), reason: z.string().trim().min(1).max(4000) }),
+])
+export function runRoutes(service: StudioService) {
+  const app = new Hono()
+  app.get('/', (c) => c.json(service.store.list()))
+  app.get('/:id', (c) => c.json(service.read(runId.parse(c.req.param('id')))))
+  app.post('/:id/pause', async (c) => {
+    z.strictObject({}).parse(await c.req.json())
+    const id = runId.parse(c.req.param('id'))
+    service.read(id)
+    return c.json(service.engine.pause(id))
+  })
+  app.post('/:id/cancel', async (c) => {
+    z.strictObject({}).parse(await c.req.json())
+    const id = runId.parse(c.req.param('id'))
+    service.read(id)
+    return c.json(service.engine.cancel(id))
+  })
+  app.post('/:id/resume', async (c) => {
+    z.strictObject({}).parse(await c.req.json())
+    const id = runId.parse(c.req.param('id'))
+    return c.json(service.launch(id, true))
+  })
+  app.post('/:id/nodes/:nodeId/approve', async (c) => {
+    const id = runId.parse(c.req.param('id')),
+      nodeId = idSchema.parse(c.req.param('nodeId'))
+    service.read(id)
+    const run = service.engine.approve(id, nodeId, approval.parse(await c.req.json()))
+    if (run.status === 'waiting_approval' && !run.pauseRequested) service.launch(id, true)
+    return c.json(service.read(id))
+  })
+  app.post('/:id/nodes/:nodeId/reconcile', async (c) => {
+    const id = runId.parse(c.req.param('id')),
+      node = idSchema.parse(c.req.param('nodeId'))
+    service.read(id)
+    return c.json(service.engine.reconcile(id, node, reconcile.parse(await c.req.json())))
+  })
+  app.get('/:id/events', (c) => {
+    const id = runId.parse(c.req.param('id'))
+    service.read(id)
+    let cursor = z.coerce
+      .number()
+      .int()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER)
+      .parse(c.req.header('last-event-id') ?? c.req.query('after') ?? 0)
+    const store = service.store
+    // Subscribe before replay. Use sequence generation as a wake signal, not in-memory payload.
+    return streamSSE(c, async (stream) => {
+      let generation = 0,
+        wake: (() => void) | undefined
+      const unsubscribe = store.subscribe(id, () => {
+        generation++
+        wake?.()
+      })
+      stream.onAbort(() => {
+        unsubscribe()
+        wake?.()
+      })
+      try {
+        while (!stream.aborted) {
+          const seen = generation
+          const events = store.eventsAfter(id, cursor, 200)
+          for (const event of events) {
+            if (stream.aborted) break
+            await stream.writeSSE({
+              event: 'workflow',
+              id: String(event.id),
+              data: JSON.stringify(event),
+            })
+            cursor = event.id
+          }
+          if (events.length === 200) continue
+          await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(service.read(id)) })
+          if (generation !== seen) continue
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              wake = undefined
+              resolve()
+            }, 15000)
+            wake = () => {
+              clearTimeout(timer)
+              wake = undefined
+              resolve()
+            }
+            if (stream.aborted || generation !== seen) wake()
+          })
+        }
+      } finally {
+        unsubscribe()
+        wake?.()
+      }
+    })
+  })
+  return app
+}
+export function startRunRoute(service: StudioService) {
+  const app = new Hono()
+  app.post('/:id/runs', async (c) => {
+    const { version, input } = z
+      .strictObject({ version: z.int().positive(), input: z.json().default(null) })
+      .parse(await c.req.json())
+    const id = idSchema.parse(c.req.param('id'))
+    return c.json(service.start(id, version, input), 201)
+  })
+  return app
+}

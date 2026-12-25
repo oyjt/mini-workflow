@@ -22,6 +22,19 @@ jobs:
           node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
       - run: pnpm check
       - run: pnpm example:sequential
+      - name: Install Playwright Chromium
+        run: |
+          if ! timeout --kill-after=15s 120s pnpm exec playwright install --with-deps chromium; then
+            chrome="$(command -v google-chrome || command -v chromium)"
+            "$chrome" --version
+            echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+          fi
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results-${{ matrix.node }}
+          path: test-results/
 
   candidate-22-13:
     runs-on: ubuntu-latest

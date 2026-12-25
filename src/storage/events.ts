@@ -1,3 +1,4 @@
+import { edgeState } from '../router.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { JsonValue, WorkflowEvent, WorkflowRun } from '../types.ts'
 
@@ -51,7 +52,7 @@ export function deriveEvents(before: WorkflowRun | undefined, after: WorkflowRun
           { attempt: attempt.attempt, idempotencyKey: attempt.idempotencyKey },
           node.id,
         )
-      if (attempt.status !== 'running' && previous?.status !== attempt.status)
+      if (attempt.status !== 'running' && previous?.status !== attempt.status) {
         add(
           'attempt_finished',
           {
@@ -61,7 +62,24 @@ export function deriveEvents(before: WorkflowRun | undefined, after: WorkflowRun
           },
           node.id,
         )
+        add(
+          'node_log',
+          {
+            message:
+              attempt.status === 'succeeded' ? '执行器成功返回' : (attempt.error ?? attempt.status),
+            attempt: attempt.attempt,
+          },
+          node.id,
+        )
+      }
     }
+  }
+  // 路由决定与节点终态同事务保存，不根据浏览器颜色推断。
+  for (const edge of after.definition.edges) {
+    const state = edgeState(edge, after.nodes[edge.from]!)
+    const previous = before ? edgeState(edge, before.nodes[edge.from]!) : 'pending'
+    if (state !== 'pending' && previous !== state)
+      add('route_selected', { from: edge.from, to: edge.to, state }, edge.from)
   }
   return result
 }

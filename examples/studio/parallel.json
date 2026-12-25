@@ -1,0 +1,109 @@
+{
+  "name": "并行执行",
+  "version": 0,
+  "definition": {
+    "id": "parallel",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "task",
+        "executor": "start",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      },
+      {
+        "id": "left",
+        "kind": "task",
+        "executor": "task",
+        "join": "all_success",
+        "config": {
+          "delayMs": 600,
+          "value": "A"
+        },
+        "idempotent": true
+      },
+      {
+        "id": "right",
+        "kind": "task",
+        "executor": "task",
+        "join": "all_success",
+        "config": {
+          "delayMs": 400,
+          "value": "B"
+        },
+        "idempotent": true
+      },
+      {
+        "id": "end",
+        "kind": "task",
+        "executor": "end",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "left"
+      },
+      {
+        "from": "start",
+        "to": "right"
+      },
+      {
+        "from": "left",
+        "to": "end"
+      },
+      {
+        "from": "right",
+        "to": "end"
+      }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "start": {
+        "x": 300,
+        "y": 20
+      },
+      "left": {
+        "x": 140,
+        "y": 180
+      },
+      "right": {
+        "x": 460,
+        "y": 180
+      },
+      "end": {
+        "x": 300,
+        "y": 340
+      }
+    },
+    "viewport": {
+      "x": 20,
+      "y": 40,
+      "zoom": 1
+    },
+    "direction": "TB"
+  },
+  "meta": {
+    "start": {
+      "title": "开始",
+      "type": "start"
+    },
+    "left": {
+      "title": "并行任务 A",
+      "type": "task"
+    },
+    "right": {
+      "title": "并行任务 B",
+      "type": "task"
+    },
+    "end": {
+      "title": "结束",
+      "type": "end"
+    }
+  }
+}

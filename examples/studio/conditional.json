@@ -1,0 +1,144 @@
+{
+  "name": "条件分支",
+  "version": 0,
+  "definition": {
+    "id": "conditional",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "task",
+        "executor": "start",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      },
+      {
+        "id": "condition",
+        "kind": "task",
+        "executor": "condition",
+        "join": "all_success",
+        "config": {
+          "rule": {
+            "op": "eq",
+            "path": ["ok"],
+            "value": true
+          },
+          "source": "start"
+        },
+        "idempotent": true
+      },
+      {
+        "id": "yes",
+        "kind": "task",
+        "executor": "task",
+        "join": "all_success",
+        "config": {
+          "value": "通过"
+        },
+        "idempotent": true
+      },
+      {
+        "id": "no",
+        "kind": "task",
+        "executor": "task",
+        "join": "all_success",
+        "config": {
+          "value": "未通过"
+        },
+        "idempotent": true
+      },
+      {
+        "id": "end",
+        "kind": "task",
+        "executor": "end",
+        "join": "none_failed_min_one_success",
+        "config": {},
+        "idempotent": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "condition"
+      },
+      {
+        "from": "condition",
+        "to": "yes",
+        "when": {
+          "op": "eq",
+          "path": ["result"],
+          "value": true
+        }
+      },
+      {
+        "from": "condition",
+        "to": "no",
+        "when": {
+          "op": "eq",
+          "path": ["result"],
+          "value": false
+        }
+      },
+      {
+        "from": "yes",
+        "to": "end"
+      },
+      {
+        "from": "no",
+        "to": "end"
+      }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "start": {
+        "x": 300,
+        "y": 20
+      },
+      "condition": {
+        "x": 300,
+        "y": 180
+      },
+      "yes": {
+        "x": 140,
+        "y": 340
+      },
+      "no": {
+        "x": 460,
+        "y": 340
+      },
+      "end": {
+        "x": 300,
+        "y": 500
+      }
+    },
+    "viewport": {
+      "x": 20,
+      "y": 40,
+      "zoom": 1
+    },
+    "direction": "TB"
+  },
+  "meta": {
+    "start": {
+      "title": "开始",
+      "type": "start"
+    },
+    "condition": {
+      "title": "判断输入是否通过",
+      "type": "condition"
+    },
+    "yes": {
+      "title": "通过",
+      "type": "task"
+    },
+    "no": {
+      "title": "未通过",
+      "type": "task"
+    },
+    "end": {
+      "title": "结束",
+      "type": "end"
+    }
+  }
+}

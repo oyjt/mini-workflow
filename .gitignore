@@ -3,3 +3,8 @@ dist/
 coverage/
 *.sqlite*
 .env
+
+web/dist/
+playwright-report/
+test-results/
+.studio/

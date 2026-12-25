@@ -27,6 +27,8 @@ SQLite 引擎由 Node.js 自身提供，并非 npm 依赖。旧引擎缺少后�
 
 参考：[Node 原生 TypeScript](https://nodejs.org/api/typescript.html) · [Node 22.13.0](https://nodejs.org/en/blog/release/v22.13.0) · [Node 22.18.0](https://nodejs.org/en/blog/release/v22.18.0) · [SQLite CVE](https://sqlite.org/cves.html) · [Node 2026 年 12 月安全更新](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)。
 
-## 本地验收（2026-12-25）
+## 本地完整验收（2026-12-25）
 
-Node 22.18.0、22.23.2、22.24.0、24.24.0、26.15.1 五个精确版本分别通过 `pnpm install --frozen-lockfile`、`pnpm check`（11 个文件、60 项测试）、`pnpm example:sequential` 与 `pnpm example:recovery`。跨进程中断恢复、事务及审批测试均保留。锁定版本仅调整 `@types/node` 24.19.5 → 22.20.8（声明 ^22.0.0），间接类型依赖 `undici-types` 7.24.6 → 6.21.0，Vite/Vitest peer 解析随之更新；运行时依赖无变更。
+实际 Node.js 22.18.0、22.23.2、22.24.0、24.24.0、26.15.1 五个精确版本均通过冻结锁安装、`pnpm check`（19 个文件、85 项测试）、顺序示例与 Chromium 158 的 3 项真实浏览器测试。22.23.2 本地资源竞争时旧测试的 900ms 慢任务在浏览器导航结束前完成，导致暂停按钮消失；仅将 E2E 测试数据延迟改为 5000ms，并显式断言运行状态，原有暂停/恢复/取消等断言全部保留，重跑 3/3 通过。产品代码不变。每个版本的 CI 继续独立执行完整 E2E。
+
+依赖检查使用 YAML 解析锁文件 `packages` 并按 SemVer 检查每条 `engines.node`：共 284 个包记录，其中 158 个声明 Node 范围，其余 126 个未声明；对 22.13.0、22.18.0、22.23.2、22.24.0、24.24.0、26.15.1 的所有显式版本范围均兼容（包括可选平台依赖）。

@@ -1,0 +1,338 @@
+{
+  "name": "软件研发 Agent 工作流",
+  "version": 0,
+  "definition": {
+    "id": "coding",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "task",
+        "executor": "start",
+        "join": "all_success",
+        "config": {},
+        "idempotent": true
+      },
+      {
+        "id": "requirements",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "分析需求：{{input}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "design",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "根据需求输出技术设计：{{upstream.requirements}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "plan",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "拆解设计任务：{{upstream.design}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "frontend",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "模拟前端开发：{{upstream.plan}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "backend",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "模拟后端开发：{{upstream.plan}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "review",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "审查前端 {{upstream.frontend}} 与后端 {{upstream.backend}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "test",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "测试审查产物：{{upstream.review}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "condition",
+        "kind": "task",
+        "executor": "condition",
+        "join": "all_success",
+        "config": {
+          "source": "test",
+          "rule": {
+            "op": "eq",
+            "path": ["ok"],
+            "value": true
+          }
+        },
+        "idempotent": true
+      },
+      {
+        "id": "approval",
+        "kind": "approval",
+        "join": "all_success",
+        "idempotent": false
+      },
+      {
+        "id": "report",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "记录测试失败结果：{{upstream.condition}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "delivery",
+        "kind": "task",
+        "executor": "agent",
+        "join": "all_success",
+        "config": {
+          "prompt": "根据人工批准生成交付记录：{{upstream.approval}}",
+          "delayMs": 350,
+          "simulateFailure": false
+        },
+        "idempotent": true
+      },
+      {
+        "id": "end",
+        "kind": "task",
+        "executor": "end",
+        "join": "none_failed_min_one_success",
+        "config": {},
+        "idempotent": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "requirements"
+      },
+      {
+        "from": "requirements",
+        "to": "design"
+      },
+      {
+        "from": "design",
+        "to": "plan"
+      },
+      {
+        "from": "plan",
+        "to": "frontend"
+      },
+      {
+        "from": "plan",
+        "to": "backend"
+      },
+      {
+        "from": "frontend",
+        "to": "review"
+      },
+      {
+        "from": "backend",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "test"
+      },
+      {
+        "from": "test",
+        "to": "condition"
+      },
+      {
+        "from": "condition",
+        "to": "approval",
+        "when": {
+          "op": "eq",
+          "path": ["result"],
+          "value": true
+        }
+      },
+      {
+        "from": "condition",
+        "to": "report",
+        "when": {
+          "op": "eq",
+          "path": ["result"],
+          "value": false
+        }
+      },
+      {
+        "from": "approval",
+        "to": "delivery"
+      },
+      {
+        "from": "delivery",
+        "to": "end"
+      },
+      {
+        "from": "report",
+        "to": "end"
+      }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "start": {
+        "x": 300,
+        "y": 20
+      },
+      "requirements": {
+        "x": 300,
+        "y": 160
+      },
+      "design": {
+        "x": 300,
+        "y": 300
+      },
+      "plan": {
+        "x": 300,
+        "y": 440
+      },
+      "frontend": {
+        "x": 140,
+        "y": 580
+      },
+      "backend": {
+        "x": 460,
+        "y": 580
+      },
+      "review": {
+        "x": 300,
+        "y": 720
+      },
+      "test": {
+        "x": 300,
+        "y": 860
+      },
+      "condition": {
+        "x": 300,
+        "y": 1000
+      },
+      "approval": {
+        "x": 140,
+        "y": 1140
+      },
+      "report": {
+        "x": 460,
+        "y": 1140
+      },
+      "delivery": {
+        "x": 140,
+        "y": 1280
+      },
+      "end": {
+        "x": 300,
+        "y": 1420
+      }
+    },
+    "viewport": {
+      "x": 20,
+      "y": 40,
+      "zoom": 1
+    },
+    "direction": "TB"
+  },
+  "meta": {
+    "start": {
+      "title": "开始",
+      "type": "start"
+    },
+    "requirements": {
+      "title": "需求分析",
+      "type": "agent"
+    },
+    "design": {
+      "title": "技术设计",
+      "type": "agent"
+    },
+    "plan": {
+      "title": "任务规划",
+      "type": "agent"
+    },
+    "frontend": {
+      "title": "前端开发",
+      "type": "agent"
+    },
+    "backend": {
+      "title": "后端开发",
+      "type": "agent"
+    },
+    "review": {
+      "title": "代码审查",
+      "type": "agent"
+    },
+    "test": {
+      "title": "自动化测试",
+      "type": "agent"
+    },
+    "condition": {
+      "title": "测试结果",
+      "type": "condition"
+    },
+    "approval": {
+      "title": "交付审批",
+      "type": "approval"
+    },
+    "report": {
+      "title": "失败报告",
+      "type": "agent"
+    },
+    "delivery": {
+      "title": "项目交付",
+      "type": "agent"
+    },
+    "end": {
+      "title": "结束",
+      "type": "end"
+    }
+  }
+}

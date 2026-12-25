@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { NodeRun, NodeStatus, RunStatus, WorkflowRun } from './types.ts'
+import type { NodeRun, NodeStatus, RunStatus, WorkflowRun, ExecutionInput } from './types.ts'
 
 const nodeTransitions: Record<NodeStatus, readonly NodeStatus[]> = {
   pending: ['ready', 'skipped', 'cancelled'],
@@ -50,11 +50,17 @@ export function transitionRun(run: WorkflowRun, status: RunStatus): WorkflowRun 
 }
 
 /** 状态 running 与 attempt 记录必须在同一次领取事务中提交。 */
-export function beginAttempt(node: NodeRun, runId: string, now = Date.now()): NodeRun {
+export function beginAttempt(
+  node: NodeRun,
+  runId: string,
+  now = Date.now(),
+  input?: ExecutionInput,
+): NodeRun {
   const attempt = node.attempts + 1
   const result = {
     ...transitionNode(node, 'running'),
     attempts: attempt,
+    ...(input ? { input } : {}),
     attemptHistory: [
       ...(node.attemptHistory ?? []),
       {
@@ -62,6 +68,7 @@ export function beginAttempt(node: NodeRun, runId: string, now = Date.now()): No
         idempotencyKey: runId + ':' + node.id,
         status: 'running' as const,
         startedAt: now,
+        ...(input ? { input } : {}),
       },
     ],
   }
@@ -98,6 +105,7 @@ export function assertRunMutation(before: WorkflowRun, after: WorkflowRun): void
     before.maxConcurrency !== after.maxConcurrency ||
     !isDeepStrictEqual(before.definition, after.definition) ||
     !isDeepStrictEqual(before.input, after.input) ||
+    !isDeepStrictEqual(before.metadata, after.metadata) ||
     Object.keys(before.nodes).length !== Object.keys(after.nodes).length
   )
     throw Error('不允许修改运行定义快照')
@@ -141,6 +149,7 @@ export function assertRunMutation(before: WorkflowRun, after: WorkflowRun): void
         a.attempt !== b.attempt ||
         a.idempotencyKey !== b.idempotencyKey ||
         a.startedAt !== b.startedAt ||
+        !isDeepStrictEqual(a.input, b.input) ||
         b.finishedAt === undefined
       )
         throw Error('已提交尝试记录不可修改')

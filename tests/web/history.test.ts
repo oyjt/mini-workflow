@@ -1,0 +1,56 @@
+import { describe, it, expect } from 'vitest'
+import { emptyDocument } from '../../studio/document.ts'
+import { useEditorStore } from '../../web/src/stores/editor-store.ts'
+describe('编辑器历史', () => {
+  it('拖拽仅记录一次，选择/测量/视口不进入历史', () => {
+    const s = useEditorStore.getState()
+    s.load(emptyDocument('history'))
+    s.changeNodes([{ type: 'select', id: 'start', selected: true }])
+    s.setViewport({ x: 10, y: 15, zoom: 1 })
+    s.changeNodes([{ type: 'position', id: 'start', position: { x: 200, y: 200 }, dragging: true }])
+    s.changeNodes([{ type: 'position', id: 'start', position: { x: 250, y: 250 }, dragging: true }])
+    s.changeNodes([
+      { type: 'position', id: 'start', position: { x: 260, y: 260 }, dragging: false },
+    ])
+    expect(useEditorStore.getState().past).toHaveLength(1)
+    s.undo()
+    expect(useEditorStore.getState().nodes[0]?.position).toEqual({ x: 80, y: 150 })
+    expect(useEditorStore.getState().viewport.x).toBe(10)
+    s.redo()
+    expect(useEditorStore.getState().nodes[0]?.position).toEqual({ x: 260, y: 260 })
+  })
+  it('多选复制粘贴、批量删除和布局均可撤销', () => {
+    const s = useEditorStore.getState()
+    s.load(emptyDocument('history'))
+    s.changeNodes([
+      { type: 'select', id: 'start', selected: true },
+      { type: 'select', id: 'end', selected: true },
+    ])
+    s.copy()
+    s.paste()
+    expect(useEditorStore.getState().nodes).toHaveLength(4)
+    expect(useEditorStore.getState().edges).toHaveLength(2)
+    s.deleteSelection()
+    expect(useEditorStore.getState().nodes).toHaveLength(2)
+    s.undo()
+    expect(useEditorStore.getState().nodes).toHaveLength(4)
+    s.layout('TB')
+    expect(useEditorStore.getState().direction).toBe('TB')
+    const nodes = useEditorStore.getState().nodes
+    expect(nodes.find((n) => n.id === 'end')!.position.y).toBeGreaterThan(
+      nodes.find((n) => n.id === 'start')!.position.y,
+    )
+    s.undo()
+    expect(useEditorStore.getState().direction).toBe('LR')
+  })
+  it('历史数量有界, 重做在新编辑后清空', () => {
+    const s = useEditorStore.getState()
+    s.load(emptyDocument('limit'))
+    for (let i = 0; i < 65; i++) s.rename('name' + i)
+    expect(useEditorStore.getState().past).toHaveLength(50)
+    s.undo()
+    expect(useEditorStore.getState().future).toHaveLength(1)
+    s.rename('new')
+    expect(useEditorStore.getState().future).toHaveLength(0)
+  })
+})
