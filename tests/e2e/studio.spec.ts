@@ -166,7 +166,8 @@ test('真实暂停、恢复、取消及深色主题', async ({ page, request }) 
   const doc = emptyDocument('controlsTest', '控制测试')
   doc.definition.nodes.splice(1, 0, {
     ...defaultNode('task', 'slow'),
-    config: { delayMs: 900, value: 'done' },
+    // 留出真实浏览器导航与按钮稳定时间，避免矩阵中慢机器上的暂停竞态。
+    config: { delayMs: 5000, value: 'done' },
   })
   doc.meta.slow = { type: 'task', title: '慢任务' }
   doc.layout.nodes.slow = { x: 260, y: 100 }
@@ -178,12 +179,14 @@ test('真实暂停、恢复、取消及深色主题', async ({ page, request }) 
   expect(created.status()).toBe(201)
   await page.goto('/workflows/controlsTest')
   await execute(page)
+  await expect(page.getByTestId('run-status')).toHaveText('运行中')
   await page.getByRole('button', { name: '暂停', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已暂停', { timeout: 10000 })
   await page.getByRole('button', { name: '恢复', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 10000 })
   await page.goto('/workflows/controlsTest')
   await execute(page)
+  await expect(page.getByTestId('run-status')).toHaveText('运行中')
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已取消', { timeout: 10000 })
   await page.getByTitle('切换主题').click()
