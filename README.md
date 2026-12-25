@@ -30,7 +30,7 @@ AI_API_KEY=你的密钥
 AI_STRUCTURED_OUTPUTS=true
 ```
 
-也可仅配置 AI_MODEL=provider/model 与 AI_GATEWAY_API_KEY，使用 Vercel AI Gateway。生成工作流要求模型支持结构化输出；不支持 JSON Schema 而支持 JSON 模式时可尝试 AI_STRUCTURED_OUTPUTS=false。真实 Agent 调用需要模型支持所选择的工具能力。修改配置后重启服务。API Key 只存服务端，不写入工作流定义。
+也可仅配置 AI_MODEL=provider/model 与 AI_GATEWAY_API_KEY，使用 Vercel AI Gateway。生成工作流要求模型支持结构化输出；不支持 JSON Schema 而支持 JSON 模式时可尝试 AI_STRUCTURED_OUTPUTS=false。真实 Agent 调用需要模型支持所选择的工具能力；若推理模型的长输入节点只返回思考无正文，OpenAI Compatible 接口的 Agent 调用可设置 `AI_REASONING_EFFORT=low`（可选值由服务商决定）；`AI_MAX_OUTPUT_TOKENS` 可调整 Agent 每次模型调用的输出 Token 上限（默认 12000，不是整个工作流的总预算）。严格结构化请求保持节点 title 必填；忽略结构化格式的模型在返回正文后才进行兼容 JSON 解析，结果仍须通过 Schema 和 DAG 校验。修改配置后重启服务。API Key 只存服务端，不写入工作流定义。
 
 ### 1. AI 生成、保存与编辑
 

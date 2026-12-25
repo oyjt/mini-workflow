@@ -6,6 +6,7 @@ import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import {
   buildGeneratedDocument,
+  extractJson,
   executeAgent,
   configuredModel,
   generateWorkflow,
@@ -122,6 +123,51 @@ describe('AI 生成与执行', () => {
     bad.meta.summary!.type = 'approval'
     expect(() => validateDocument(bad)).toThrow(/未注册/)
   })
+  it('忽略结构化输出的模型从 Markdown 正文提取 JSON，仍经 Zod 与 DAG 校验', async () => {
+    const nodes = plan.nodes.map(({ title, ...node }) => ({
+      ...node,
+      ...(node.id === 'summary'
+        ? { label: '兼容标签' }
+        : node.id === 'read'
+          ? { name: '兼容名称' }
+          : node.id === 'end'
+            ? {}
+            : { title }),
+    }))
+    const text =
+      '## 工作流结构\n\n```json\n' +
+      JSON.stringify({ workflow: { ...plan, nodes } }) +
+      '\n```\n\n## 说明\n这是严格 DAG。'
+    expect(() => extractJson('没有 JSON')).toThrow()
+    expect(() => extractJson('{"name":"a"')).toThrow(/不完整/)
+    const model = new MockLanguageModelV4({ doGenerate: [answer(text)] })
+    const doc = await generateWorkflow(model, '生成一篇文章总结的工作流', undefined, 'custom')
+    expect(doc.name).toBe('文章总结')
+    expect(doc.meta.summary?.title).toBe('兼容标签')
+    expect(doc.meta.read?.title).toBe('兼容名称')
+    expect(doc.meta.end?.title).toBe('结束')
+    const invalid = new MockLanguageModelV4({
+      doGenerate: [
+        answer(
+          '说明文字\n```json\n' +
+            JSON.stringify({
+              ...plan,
+              nodes,
+              edges: [...plan.edges, { from: 'end', to: 'start' }],
+            }) +
+            '\n```',
+        ),
+      ],
+    })
+    await expect(
+      generateWorkflow(invalid, '生成一篇文章总结的工作流', undefined, 'custom'),
+    ).rejects.toThrow()
+    const templateModel = new MockLanguageModelV4({
+      doGenerate: [answer('说明文字\n```json\n' + JSON.stringify(refinement) + '\n```')],
+    })
+    const templated = await generateWorkflow(templateModel, '设计一篇文章的知识收集工作流')
+    expect(templated.name).toBe('文章总结')
+  })
   it('真实 ToolLoopAgent 工具循环仅允许读取用户指定 URL', async () => {
     let urlRead = ''
     const model = new MockLanguageModelV4({
@@ -158,6 +204,35 @@ describe('AI 生成与执行', () => {
     expect(result.tools).toEqual([{ name: 'read_webpage', id: 'read' }])
     expect(result.text).toBe('总结完成')
     expect(model.doGenerateCalls).toHaveLength(2)
+    expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(12000)
+  })
+  it('Agent 按环境变量传递推理强度与输出预算', async () => {
+    const previousEffort = process.env.AI_REASONING_EFFORT
+    const previousTokens = process.env.AI_MAX_OUTPUT_TOKENS
+    process.env.AI_REASONING_EFFORT = 'low'
+    process.env.AI_MAX_OUTPUT_TOKENS = '9000'
+    try {
+      const model = new MockLanguageModelV4({ doGenerate: [answer('完成')] })
+      await executeAgent(model, {
+        runId: 'run',
+        nodeId: 'agent',
+        attempt: 1,
+        idempotencyKey: 'run:agent',
+        input: '任务',
+        upstream: {},
+        config: { prompt: '总结内容' },
+        signal: new AbortController().signal,
+      })
+      expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(9000)
+      expect(model.doGenerateCalls[0]?.providerOptions).toMatchObject({
+        miniWorkflow: { reasoningEffort: 'low' },
+      })
+    } finally {
+      if (previousEffort === undefined) delete process.env.AI_REASONING_EFFORT
+      else process.env.AI_REASONING_EFFORT = previousEffort
+      if (previousTokens === undefined) delete process.env.AI_MAX_OUTPUT_TOKENS
+      else process.env.AI_MAX_OUTPUT_TOKENS = previousTokens
+    }
   })
   it('未配置模型时拒绝生成与运行真实 Agent，普通 DAG 无需密钥', async () => {
     const store = new StudioStore(':memory:')
@@ -229,14 +304,58 @@ describe('AI 生成与执行', () => {
   })
 })
 
-it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 生成请求', async () => {
+type StrictSchema = {
+  properties?: Record<string, StrictSchema>
+  required?: string[]
+  items?: StrictSchema
+}
+function allPropertiesRequired(schema: StrictSchema): boolean {
+  const props = schema.properties ?? {}
+  const names = Object.keys(props)
+  const required = new Set(schema.required ?? [])
+  return (
+    names.every((name) => required.has(name)) &&
+    names.length === required.size &&
+    Object.values(props).every(allPropertiesRequired) &&
+    (!schema.items || allPropertiesRequired(schema.items))
+  )
+}
+
+it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化请求与 Agent 请求', async () => {
   const bodies: Record<string, unknown>[] = []
   const fixture = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
     bodies.push(body)
-    const content = body.response_format ? JSON.stringify(refinement) : '本地协议测试结果'
+    // 模拟严格供应商服务端的实际校验：请求 Schema 不合法时 API 直接拒绝，
+    // 不会产生可供容错解析的模型正文。
+    const format = body.response_format as
+      | { type: string; json_schema?: { strict: boolean; schema: StrictSchema } }
+      | undefined
+    const schema = format?.json_schema?.schema
+    if (
+      format &&
+      (format.type !== 'json_schema' ||
+        !format.json_schema?.strict ||
+        !schema ||
+        !allPropertiesRequired(schema))
+    ) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          error: {
+            message: '所有属性必须列在 required 中',
+            type: 'invalid_request_error',
+            code: 'invalid_json_schema',
+          },
+        }),
+      )
+      return
+    }
+    const content = schema
+      ? JSON.stringify(schema.properties?.nodes ? plan : refinement)
+      : '本地协议测试结果'
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(
       JSON.stringify({
@@ -250,6 +369,8 @@ it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 
     )
   })
   await new Promise<void>((resolve) => fixture.listen(0, '127.0.0.1', resolve))
+  const previousEffort = process.env.AI_REASONING_EFFORT
+  const previousTokens = process.env.AI_MAX_OUTPUT_TOKENS
   try {
     const address = fixture.address()
     if (!address || typeof address === 'string') throw Error('测试端口不可用')
@@ -258,8 +379,13 @@ it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 
       AI_BASE_URL: 'http://127.0.0.1:' + address.port + '/v1',
       AI_API_KEY: 'test-only',
     })!
+    const custom = await generateWorkflow(model, '生成一篇文章总结的工作流', undefined, 'custom')
+    expect(custom.definition.nodes).toHaveLength(4)
+    expect(custom.meta.summary?.title).toBe('总结')
     const doc = await generateWorkflow(model, '生成一篇文章总结的工作流')
     expect(doc.definition.nodes).toHaveLength(5)
+    process.env.AI_REASONING_EFFORT = 'low'
+    process.env.AI_MAX_OUTPUT_TOKENS = '9000'
     const result = await executeAgent(model, {
       runId: 'run',
       nodeId: 'a',
@@ -271,10 +397,34 @@ it('真实 OpenAI Compatible SDK transport 发送结构化生成请求与 Agent 
       signal: new AbortController().signal,
     })
     expect(result.text).toBe('本地协议测试结果')
-    expect(bodies).toHaveLength(2)
-    expect(bodies[0]?.response_format).toMatchObject({ type: 'json_schema' })
-    expect(bodies[1]?.model).toBe('fixture-model')
+    expect(bodies).toHaveLength(3)
+    expect(bodies[0]?.response_format).toMatchObject({
+      type: 'json_schema',
+      json_schema: {
+        strict: true,
+        schema: {
+          properties: { nodes: { items: { required: ['id', 'type', 'title', 'prompt'] } } },
+        },
+      },
+    })
+    const request = bodies[0]?.response_format as { json_schema: { schema: StrictSchema } }
+    expect(
+      Object.keys(request.json_schema.schema.properties?.nodes?.items?.properties ?? {}),
+    ).toEqual(['id', 'type', 'title', 'prompt'])
+    expect(bodies[1]?.response_format).toMatchObject({
+      type: 'json_schema',
+      json_schema: { strict: true },
+    })
+    expect(bodies[2]).toMatchObject({
+      model: 'fixture-model',
+      reasoning_effort: 'low',
+      max_tokens: 9000,
+    })
   } finally {
+    if (previousEffort === undefined) delete process.env.AI_REASONING_EFFORT
+    else process.env.AI_REASONING_EFFORT = previousEffort
+    if (previousTokens === undefined) delete process.env.AI_MAX_OUTPUT_TOKENS
+    else process.env.AI_MAX_OUTPUT_TOKENS = previousTokens
     await new Promise<void>((resolve, reject) => fixture.close((e) => (e ? reject(e) : resolve())))
   }
 })
