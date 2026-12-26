@@ -91,7 +91,10 @@ const edge = (from: string, to: string): EdgeDefinition => ({ from, to })
 const edges = (...pairs: [string, string][]) => pairs.map(([from, to]) => edge(from, to))
 
 /** 可信 DAG 骨架：模型只细化 Agent 的职责文字，不修改验收/审批/工具权限。 */
-export function workflowTemplate(category: Exclude<TaskCategory, 'custom'>): WorkflowTemplate {
+export function workflowTemplate(
+  category: Exclude<TaskCategory, 'custom'>,
+  searchEnabled = false,
+): WorkflowTemplate {
   const start = plain('start', 'start', '开始'),
     end = plain('end', 'end', '结束')
   switch (category) {
@@ -104,9 +107,16 @@ export function workflowTemplate(category: Exclude<TaskCategory, 'custom'>): Wor
         'researcher',
         ['source-check'],
         research
-          ? '逐项分析用户提供的材料、原文依据和缺口。不得编造搜索结果，当前没有通用搜索工具。'
+          ? searchEnabled
+            ? '围绕主题搜索公开来源并读取经验证的结果；逐项分析材料、原文依据、缺口，引用实际搜索或读取结果。'
+            : '逐项分析用户提供的材料、原文依据和缺口。不得编造搜索结果，当前没有通用搜索工具。'
           : '核对输入的需求、约束、架构选项及可行性。',
       )
+      if (research && searchEnabled)
+        first.definition.config = {
+          ...agentConfigSchema.parse(first.definition.config),
+          allowWebSearch: true,
+        }
       const second = agent(
         'risk',
         research ? '独立反证与限制' : '风险与成本分析',

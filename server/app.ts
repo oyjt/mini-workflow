@@ -15,6 +15,7 @@ import {
   workflowTemplate,
 } from '../studio/templates.ts'
 import { listLocalSkills } from './local-skills.ts'
+import { configuredWebTools, type WebToolsStatus } from './web-tools.ts'
 
 /** 仅允许本地浏览器；生产与 Vite 开发代理均使用同源 API。 */
 export function createApp(deps?: {
@@ -22,6 +23,7 @@ export function createApp(deps?: {
   engine: WorkflowEngine
   model?: LanguageModel | null
   modelIds?: string[]
+  webTools?: WebToolsStatus
 }) {
   const app = new Hono()
   app.use('/api/*', async (c, next) => {
@@ -49,23 +51,28 @@ export function createApp(deps?: {
   })
   if (deps) {
     const model = deps.model === undefined ? configuredModel() : deps.model
+    const webTools = deps.webTools ?? configuredWebTools().status
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
     app.get('/api/ai/status', (c) =>
       c.json({
         configured: Boolean(model),
         models: model ? (deps.modelIds ?? []) : [],
         skills: listLocalSkills(),
+        webTools,
       }),
     )
     app.get('/api/templates', (c) =>
       c.json(
         Object.entries(categoryExamples).map(([id, description]) => {
           const category = categorySchema.exclude(['custom']).parse(id)
-          const template = workflowTemplate(category)
+          const template = workflowTemplate(category, webTools.search)
           return {
             id: category,
             title: categoryLabels[category],
-            description,
+            description:
+              category === 'research' && webTools.search
+                ? '联网搜索公开证据，多视角研究并综合报告。'
+                : description,
             nodeCount: template.nodes.length,
           }
         }),
@@ -73,14 +80,23 @@ export function createApp(deps?: {
     )
     app.get('/api/templates/:category', (c) =>
       c.json(
-        buildBuiltinDocument(categorySchema.exclude(['custom']).parse(c.req.param('category'))),
+        buildBuiltinDocument(
+          categorySchema.exclude(['custom']).parse(c.req.param('category')),
+          webTools.search,
+        ),
       ),
     )
     app.post('/api/workflows/generate', async (c) => {
       const { prompt, category } = generationSchema.parse(await c.req.json())
       if (!model) return c.json({ error: '请先在服务端配置 AI 模型' }, 400)
       try {
-        const draft = await generateWorkflow(model, prompt, c.req.raw.signal, category)
+        const draft = await generateWorkflow(
+          model,
+          prompt,
+          c.req.raw.signal,
+          category,
+          webTools.search,
+        )
         return c.json(draft)
       } catch (error) {
         // 只记录异常类型，避免模型凭据或请求体进入日志。

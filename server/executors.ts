@@ -11,15 +11,18 @@ import {
 import { executeAgent } from './ai.ts'
 import { configuredModel, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
-import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
+import { inputUrl, type ReadArticle } from './webpage.ts'
+import { configuredWebTools, type WebTools } from './web-tools.ts'
 import type { LanguageModel } from 'ai'
 
 /** Studio 真实 Agent 仅使用已配置模型；不开放 Shell、文件系统或外部写入。 */
 export function createRegistry(
   model: LanguageModel | null | undefined = configuredModel(),
-  reader: ReadArticle = readArticle,
+  reader: ReadArticle | undefined = undefined,
   resolveModel?: ModelResolver,
+  webTools: WebTools = configuredWebTools(),
 ): ExecutorRegistry {
+  const articleReader = reader ?? webTools.reader
   return new ExecutorRegistry()
     .register('start', ({ input }) => input)
     .register('end', ({ upstream }) => upstream)
@@ -53,7 +56,7 @@ export function createRegistry(
         throw Error('sum 需要数字数组')
       return value.reduce<number>((sum, x) => sum + (typeof x === 'number' ? x : 0), 0)
     })
-    .register('read-webpage', async ({ input, signal }) => reader(inputUrl(input), signal))
+    .register('read-webpage', async ({ input, signal }) => articleReader(inputUrl(input), signal))
     .register('agent', async (ctx) => {
       const config = agentConfigSchema.parse(ctx.config)
       const selected = config.model ? resolveModel?.(config.model) : model
@@ -62,7 +65,7 @@ export function createRegistry(
           code: 'model_configuration',
         })
       try {
-        return await executeAgent(selected, ctx, reader)
+        return await executeAgent(selected, ctx, articleReader, webTools)
       } catch (error) {
         ctx.signal.throwIfAborted()
         if (error instanceof ExecutorFailure) throw error

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { compileGraph } from '../src/graph.ts'
-import { agentConfigSchema, verifyConfigSchema } from '../studio/agent.ts'
+import { agentConfigSchema, hasNetworkTools, verifyConfigSchema } from '../studio/agent.ts'
 import type { NodeRun, WorkflowRun } from '../src/types.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 
@@ -35,7 +35,7 @@ export function createRework(
     !selected ||
     !manualTargets.includes(selected.executor ?? '') ||
     (automatic && selected.executor !== 'agent') ||
-    (selected.executor === 'agent' && agentConfigSchema.parse(selected.config).allowReadWebpage)
+    (selected.executor === 'agent' && hasNetworkTools(selected.config))
   )
     throw new StudioError(
       '仅支持手工重执行无网页工具 Agent、Verify 或确定性数据节点；自动返工仅支持 Agent',
@@ -64,7 +64,7 @@ export function createRework(
     if (node.kind === 'approval') continue
     if (
       !safeExecutors.includes(node.executor ?? '') ||
-      (node.executor === 'agent' && agentConfigSchema.parse(node.config).allowReadWebpage) ||
+      (node.executor === 'agent' && hasNetworkTools(node.config)) ||
       (node.executor === 'task' &&
         typeof node.config === 'object' &&
         node.config !== null &&
