@@ -5,6 +5,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { StudioStore } from '../../server/storage.ts'
+import { validatePublicAddresses } from '../../server/webpage.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 
 const refinement = {
@@ -39,12 +40,10 @@ const store = new StudioStore(process.env.STUDIO_DB ?? ':memory:')
 const engine = new WorkflowEngine(
   createRegistry(
     model,
-    async (url) => ({
-      url,
-      title: '文章',
-      text: 'DAG 依赖驱动调度',
-      truncated: false,
-    }),
+    async (url) => {
+      if (url.startsWith('https://www.ithome.com/')) validatePublicAddresses(['198.18.1.83'])
+      return { url, title: '文章', text: 'DAG 依赖驱动调度', truncated: false }
+    },
     (id) => (id === 'fixture-reviewer' ? model : undefined),
   ),
   { store },

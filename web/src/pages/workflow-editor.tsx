@@ -382,6 +382,9 @@ function EditorContent() {
       {runInput && (
         <TaskInputDialog
           title={name}
+          webpage={useEditorStore
+            .getState()
+            .nodes.some((node) => node.data.meta.type === 'read-webpage')}
           open={runInput}
           onOpenChange={setRunInput}
           onRun={startRun}

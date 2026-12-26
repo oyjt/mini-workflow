@@ -23,6 +23,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { z } from 'zod'
+import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { Button } from '../components/ui/button.tsx'
 import {
   Dialog,
@@ -91,7 +92,13 @@ function briefValue(value: unknown, limit = 115): string {
     typeof value.text === 'string'
   ) {
     const title = 'title' in value && typeof value.title === 'string' ? value.title : value.url
-    return shorten(title) + ' · 正文 ' + Array.from(value.text).length.toLocaleString() + ' 字'
+    return (
+      shorten(title) +
+      ' · 正文 ' +
+      Array.from(value.text).length.toLocaleString() +
+      ' 字' +
+      ('provider' in value && value.provider === 'manual' ? ' · 用户提供，未独立联网验证' : '')
+    )
   }
   if ('text' in value && typeof value.text === 'string') return shorten(value.text)
   if ('url' in value && typeof value.url === 'string') return shorten(value.url)
@@ -198,6 +205,22 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
       {usage && <UsageView usage={usage} />}
       {value !== null &&
         typeof value === 'object' &&
+        'provider' in value &&
+        value.provider === 'manual' && (
+          <p className="rounded-md bg-muted p-2 text-xs">
+            用户提供原文，未独立联网验证。来源网址仅为用户标记。
+          </p>
+        )}
+      {value !== null &&
+        typeof value === 'object' &&
+        'truncated' in value &&
+        value.truncated === true && (
+          <p className="rounded-md bg-muted p-2 text-xs">
+            网页正文达到长度限制，已截断；总结不代表完整网页内容。
+          </p>
+        )}
+      {value !== null &&
+        typeof value === 'object' &&
         'nativeSearch' in value &&
         value.nativeSearch !== null &&
         typeof value.nativeSearch === 'object' &&
@@ -229,10 +252,12 @@ function RunDetailContent() {
   }>({ parent: '', children: [] })
   const children = childResult.parent === id ? childResult.children : []
   const [feedback, setFeedback] = useState('')
+  const [fallback, setFallback] = useState(false)
   const [confirm, setConfirm] = useState<'rerun' | 'delete' | null>(null)
   const [collapsed, setCollapsed] = useState<string[]>([])
   useEffect(() => {
     setFeedback('')
+    setFallback(false)
   }, [id])
   useWorkflowEvents(id)
   const run = useRunStore((s) => s.run),
@@ -279,6 +304,12 @@ function RunDetailContent() {
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
   const verification = verificationSummary(run)
+  const webpageFailed =
+    run.status === 'failed' &&
+    run.definition.nodes.some(
+      (definition) =>
+        definition.executor === 'read-webpage' && run.nodes[definition.id]?.status === 'failed',
+    )
   const confirmAction = async () => {
     if (confirm === 'delete') {
       await runs.remove([id])
@@ -296,6 +327,12 @@ function RunDetailContent() {
           <ArrowLeft size={16} />
         </Link>
         <h1 className="text-base font-semibold">运行详情</h1>
+        {webpageFailed && (
+          <Button variant="outline" size="sm" onClick={() => setFallback(true)}>
+            粘贴原文重试
+          </Button>
+        )}
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {terminal && (
             <>
@@ -981,6 +1018,21 @@ function RunDetailContent() {
           )}
         </aside>
       </div>
+      {fallback && (
+        <TaskInputDialog
+          title={doc.name}
+          open={fallback}
+          onOpenChange={setFallback}
+          webpage
+          manualFirst
+          initialUrl={urlText ?? ''}
+          initialTask={typeof run.input === 'string' && rawInput !== urlText ? run.input : ''}
+          onRun={async (input) => {
+            const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), input)
+            navigate('/runs/' + next.id)
+          }}
+        />
+      )}
       <Dialog
         open={confirm !== null}
         onOpenChange={(open) => {

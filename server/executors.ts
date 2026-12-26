@@ -11,7 +11,7 @@ import {
 import { executeAgent } from './ai.ts'
 import { configuredModel, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
-import { inputUrl, readArticle, WebpageError, type ReadArticle } from './webpage.ts'
+import { readWorkflowArticle, readArticle, WebpageError, type ReadArticle } from './webpage.ts'
 import type { LanguageModel } from 'ai'
 
 /** Studio 真实 Agent 仅使用已配置模型；不开放 Shell、文件系统或外部写入。 */
@@ -55,21 +55,22 @@ export function createRegistry(
       return value.reduce<number>((sum, x) => sum + (typeof x === 'number' ? x : 0), 0)
     })
     .register('read-webpage', async ({ input, signal }) => {
-      let url: string
       try {
-        url = inputUrl(input)
-      } catch {
-        throw new ExecutorFailure('请输入允许访问的公开网页，或使用手动正文', {
-          code: 'input_error',
-        })
-      }
-      try {
-        return await articleReader(url, signal)
+        return await readWorkflowArticle(input, articleReader, signal)
       } catch (error) {
         signal.throwIfAborted()
         throw new ExecutorFailure(
-          error instanceof WebpageError ? error.message : '网页读取失败，请检查网络',
-          { code: 'tool_error' },
+          error instanceof WebpageError ? error.message : '网页读取失败，请检查网络或粘贴正文',
+          {
+            code:
+              error instanceof WebpageError && error.kind === 'invalid_input'
+                ? 'input_error'
+                : 'tool_error',
+            detail: {
+              tool: 'read-webpage',
+              reason: error instanceof WebpageError ? error.kind : 'request_error',
+            },
+          },
         )
       }
     })

@@ -16,3 +16,9 @@
 - 仅根据权威 skipped 状态及拓扑已成功/已确认不激活的前驱排除分支，因上游失败或取消阻断的 skipped 不视为通过。无需另建状态、事件或改变 Core。
 - 5 个纯函数回归（无 Verify、单/多 Verify、进行中、失败/异常、跳过/取消和刷新快照）；浏览器两 Verify 首项通过、待审批 1/2 后 Judge 协议失败，刷新仍异常。
 - Node 22.23.2 pnpm check 27 Vitest files/140 tests、lint/typecheck/build 通过；2 个 P0 Chromium E2E 通过。截图：p0-b-waiting-approval、p0-b-judge-invalid。
+
+## P0-C 网页读取与手动原文
+
+- 区分目标地址、DNS、Fake-IP、连接/超时、格式和空正文；保留每跳 SSRF 校验、DNS 固定、原长度限制，禁止代理 Fake-IP 例外和任意 TLS 绕过。仅提供正确配置代理真实 DNS/粘贴正文的指引，不修改宿主网络。
+- 同一正式 DAG 可读 URL 或严格手动输入；手动原文不触发 DNS、HTTP 或 Agent 联网参数，保留用户来源说明及可选 URL 元数据，不伪称已联网。失败详情发起独立新运行，原快照和事件不变。
+- Vitest 以隔离 DNS/HTTPS fixture 验证公网成功、Fake-IP、私网重定向、DNS 和内容失败、正文上限；分别经 Core DAG 验证 URL 及手动路径和真实断言。实际 Chromium 验证 Fake-IP 失败、手动对话框、手动成功、URL 成功。测试不代表真实新闻站点、真实代理或实际模型已连通。

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
+import { manualArticleSchema, MAX_ARTICLE_TEXT } from '../../../../studio/web-input.ts'
 import {
   Dialog,
   DialogContent,
@@ -17,22 +18,47 @@ export function TaskInputDialog({
   onOpenChange,
   onRun,
   initialJson = false,
+  webpage = false,
+  manualFirst = false,
+  initialUrl = '',
+  initialTask = '',
 }: {
   title: string
   open: boolean
   onOpenChange: (value: boolean) => void
   onRun: (input: JsonValue) => Promise<void>
   initialJson?: boolean
+  webpage?: boolean
+  manualFirst?: boolean
+  initialUrl?: string
+  initialTask?: string
 }) {
-  const [mode, setMode] = useState<'text' | 'json'>(initialJson ? 'json' : 'text')
+  const [mode, setMode] = useState<'text' | 'json' | 'manual'>(
+    manualFirst ? 'manual' : initialJson ? 'json' : 'text',
+  )
   const [text, setText] = useState(initialJson ? 'null' : '')
+  const [article, setArticle] = useState('')
+  const [sourceUrl, setSourceUrl] = useState(initialUrl)
+  const [sourceTitle, setSourceTitle] = useState('')
+  const [task, setTask] = useState(initialTask)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     setError('')
     setBusy(true)
     try {
-      const input = mode === 'json' ? z.json().parse(JSON.parse(text)) : text.trim() || null
+      let input: JsonValue
+      if (mode === 'manual') {
+        const parsed = manualArticleSchema.safeParse({
+          source: 'manual',
+          text: article,
+          ...(sourceUrl.trim() ? { url: sourceUrl.trim() } : {}),
+          ...(sourceTitle.trim() ? { title: sourceTitle.trim() } : {}),
+          ...(task.trim() ? { task: task.trim() } : {}),
+        })
+        if (!parsed.success) throw Error('粘贴正文不能为空或超过 32,000 字符，请检查来源和任务信息')
+        input = z.json().parse(parsed.data)
+      } else input = mode === 'json' ? z.json().parse(JSON.parse(text)) : text.trim() || null
       await onRun(input)
       onOpenChange(false)
     } catch (e) {
@@ -51,37 +77,122 @@ export function TaskInputDialog({
       <DialogContent showCloseButton={false}>
         <DialogTitle>运行 · {title}</DialogTitle>
         <DialogDescription>
-          输入任务描述、文章链接或 JSON，工作流将按保存版本执行并记录结果。
+          {webpage
+            ? '读取公开文章网址，或直接粘贴原文；两种方式执行同一冻结工作流。'
+            : '输入任务描述、文章链接或 JSON，工作流将按保存版本执行并记录结果。'}
         </DialogDescription>
         <div className="flex gap-1 rounded-lg bg-muted p-1">
-          {(['text', 'json'] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => {
-                setMode(item)
-                setText(item === 'json' ? 'null' : '')
-                setError('')
-              }}
+          {(webpage ? (['text', 'manual', 'json'] as const) : (['text', 'json'] as const)).map(
+            (item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setMode(item)
+                  setText(item === 'json' ? 'null' : '')
+                  setError('')
+                }}
+                className={
+                  'flex-1 rounded-md px-3 py-1.5 text-sm ' +
+                  (mode === item ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground')
+                }
+              >
+                {item === 'text'
+                  ? webpage
+                    ? '文章网址'
+                    : '任务 / 链接'
+                  : item === 'manual'
+                    ? '粘贴正文'
+                    : 'JSON 输入'}
+              </button>
+            ),
+          )}
+        </div>
+        {mode === 'manual' ? (
+          <div className="space-y-3">
+            <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">
+              用户提供原文，未独立联网验证。不会请求来源 URL 或自动启用搜索。
+            </p>
+            <label className="block text-sm">
+              文章正文
+              <textarea
+                aria-label="粘贴文章正文"
+                className="mt-1 h-36 w-full rounded-md border p-3 text-sm"
+                value={article}
+                onChange={(e) => {
+                  setArticle(e.target.value)
+                  setError('')
+                }}
+                placeholder="粘贴用户有权使用的文章正文…"
+              />
+            </label>
+            <p
               className={
-                'flex-1 rounded-md px-3 py-1.5 text-sm ' +
-                (mode === item ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground')
+                'text-xs ' +
+                (article.trim().length > MAX_ARTICLE_TEXT
+                  ? 'text-destructive'
+                  : 'text-muted-foreground')
               }
             >
-              {item === 'text' ? '任务 / 链接' : 'JSON 输入'}
-            </button>
-          ))}
-        </div>
-        <textarea
-          className={
-            'h-36 w-full rounded-md border bg-background p-3 text-sm ' +
-            (mode === 'json' ? 'font-mono' : '')
-          }
-          aria-label="工作流输入"
-          placeholder="例如：总结 https://example.com/article 或设计一个网站"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
+              {article.trim().length.toLocaleString()} / {MAX_ARTICLE_TEXT.toLocaleString()} 字符
+            </p>
+            <div className="grid gap-2">
+              <label className="block text-xs text-muted-foreground">
+                来源标题（可选）
+                <input
+                  aria-label="来源标题（可选）"
+                  placeholder="来源标题（可选）"
+                  className="mt-1 w-full rounded border p-2 text-sm text-foreground"
+                  value={sourceTitle}
+                  onChange={(e) => {
+                    setSourceTitle(e.target.value)
+                    setError('')
+                  }}
+                />
+              </label>
+              <label className="block text-xs text-muted-foreground">
+                来源网址（可选，只作标记）
+                <input
+                  aria-label="来源网址（可选，只作标记）"
+                  placeholder="来源网址（可选，只作标记）"
+                  className="mt-1 w-full rounded border p-2 text-sm text-foreground"
+                  value={sourceUrl}
+                  onChange={(e) => {
+                    setSourceUrl(e.target.value)
+                    setError('')
+                  }}
+                />
+              </label>
+              <label className="block text-xs text-muted-foreground">
+                任务要求（可选）
+                <input
+                  aria-label="任务要求（可选）"
+                  placeholder="任务要求（可选）"
+                  className="mt-1 w-full rounded border p-2 text-sm text-foreground"
+                  value={task}
+                  onChange={(e) => {
+                    setTask(e.target.value)
+                    setError('')
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        ) : (
+          <textarea
+            className={
+              'h-36 w-full rounded-md border bg-background p-3 text-sm ' +
+              (mode === 'json' ? 'font-mono' : '')
+            }
+            aria-label="工作流输入"
+            placeholder="例如：总结 https://example.com/article 或设计一个网站"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              setError('')
+            }}
+          />
+        )}
         {error && (
           <div role="alert" className="text-sm text-destructive">
             {error}
