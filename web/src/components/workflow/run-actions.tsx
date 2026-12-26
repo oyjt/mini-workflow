@@ -2,12 +2,11 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Copy, Eye, MoreHorizontal, Play, Trash2 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import type { WorkflowRun } from '../../../../src/types.ts'
+import type { RunSummary } from '../../../../studio/run-summary.ts'
 import { documentSchema } from '../../../../studio/document.ts'
 import { runs } from '../../api/runs.ts'
 import { workflows } from '../../api/client.ts'
 import { copyDocument } from '../../lib/import-export.ts'
-import { canDeleteRun } from '../../lib/run-present.ts'
 import { runDocument } from '../../lib/run-view.ts'
 import { Button } from '../ui/button.tsx'
 import {
@@ -23,7 +22,7 @@ export function RunActions({
   onDelete,
   onError,
 }: {
-  run: WorkflowRun
+  run: RunSummary
   onDelete?: () => void
   onError: (message: string) => void
 }) {
@@ -35,11 +34,15 @@ export function RunActions({
   const execute = async (action: 'copy' | 'repeat') => {
     setBusy(true)
     try {
+      const snapshot = await runs.get(run.id)
       if (action === 'copy') {
-        const doc = await workflows.save(copyDocument(runDocument(run)))
+        const doc = await workflows.save(copyDocument(runDocument(snapshot)))
         navigate('/workflows/' + doc.definition.id)
       } else {
-        const next = await runs.startDraft(documentSchema.parse(runDocument(run)), run.input)
+        const next = await runs.startDraft(
+          documentSchema.parse(runDocument(snapshot)),
+          snapshot.input,
+        )
         navigate('/runs/' + next.id)
       }
     } catch (error) {
@@ -75,7 +78,7 @@ export function RunActions({
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className={commandClass}
-              disabled={!canDeleteRun(run)}
+              disabled={!run.canDelete}
               onSelect={() => setRepeat(true)}
             >
               <Play size={15} /> 重新运行
@@ -86,7 +89,7 @@ export function RunActions({
             {onDelete && (
               <DropdownMenu.Item
                 className={commandClass + ' text-destructive'}
-                disabled={!canDeleteRun(run)}
+                disabled={!run.canDelete}
                 onSelect={onDelete}
               >
                 <Trash2 size={15} /> 删除

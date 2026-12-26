@@ -11,6 +11,7 @@ import { Button } from '../ui/button.tsx'
 import { useNavigate } from 'react-router-dom'
 import { runs } from '../../api/runs.ts'
 import { workflows } from '../../api/client.ts'
+import { hasArticleInput } from '../../../../studio/web-input.ts'
 import type { ParsedDocument } from '../../../../studio/document.ts'
 
 import {
@@ -28,16 +29,18 @@ export function GenerateDialog({
   onCreated,
   initialPrompt = '',
   initialDraft,
+  initialCategory = 'auto',
 }: {
   initialPrompt?: string
   initialDraft?: ParsedDocument
+  initialCategory?: GenerationCategory
   open: boolean
   onOpenChange: (value: boolean) => void
   onCreated: (document: ParsedDocument) => void
 }) {
   const [prompt, setPrompt] = useState(initialPrompt)
   const navigate = useNavigate()
-  const [category, setCategory] = useState<GenerationCategory>('auto')
+  const [category, setCategory] = useState<GenerationCategory>(initialCategory)
   const [draft, setDraft] = useState<ParsedDocument | null>(initialDraft ?? null)
   const [busy, setBusy] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
@@ -49,7 +52,11 @@ export function GenerateDialog({
         .then((s) => setConfigured(s.configured))
         .catch(() => setConfigured(false))
   }, [open])
+  const requiresArticle =
+    draft?.definition.nodes.some((node) => node.executor === 'read-webpage') ?? false
+  const invalidArticle = requiresArticle && !hasArticleInput(prompt)
   const submit = async () => {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -88,7 +95,7 @@ export function GenerateDialog({
           <Sparkles size={20} className="text-primary" /> AI 生成工作流
         </DialogTitle>
         <DialogDescription>
-          描述想要的流程，生成合法 DAG 后先预览，确认保存再编辑；不会运行任何节点。
+          描述想要的流程，生成合法 DAG 后先预览，确认运行或保存编辑；生成预览不执行节点。
         </DialogDescription>
         <label className="block text-sm">
           任务类别
@@ -112,30 +119,32 @@ export function GenerateDialog({
             ))}
           </select>
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          {Object.entries(categoryExamples).map(([key, suggestion]) => (
-            <button
-              type="button"
-              key={key}
-              disabled={busy}
-              onClick={() => {
-                setDraft(null)
-                setPrompt(suggestion)
-                setCategory(generationCategorySchema.parse(key))
-              }}
-              className="rounded-lg border p-2.5 text-left text-xs hover:border-primary"
-            >
-              <span className="font-semibold">
-                {
-                  categoryLabels[
-                    generationCategorySchema.parse(key) as Exclude<GenerationCategory, 'auto'>
-                  ]
-                }
-              </span>
-              <span className="mt-1 block text-muted-foreground">{suggestion}</span>
-            </button>
-          ))}
-        </div>
+        {!draft && (
+          <div className="grid grid-cols-2 gap-2">
+            {Object.entries(categoryExamples).map(([key, suggestion]) => (
+              <button
+                type="button"
+                key={key}
+                disabled={busy}
+                onClick={() => {
+                  setDraft(null)
+                  setPrompt(suggestion)
+                  setCategory(generationCategorySchema.parse(key))
+                }}
+                className="rounded-lg border p-2.5 text-left text-xs hover:border-primary"
+              >
+                <span className="font-semibold">
+                  {
+                    categoryLabels[
+                      generationCategorySchema.parse(key) as Exclude<GenerationCategory, 'auto'>
+                    ]
+                  }
+                </span>
+                <span className="mt-1 block text-muted-foreground">{suggestion}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           已知类别由固定 DAG 模板约束验收和审批，AI 仅细化节点职责；自由编排仍需合法性校验。
         </p>
@@ -147,7 +156,10 @@ export function GenerateDialog({
             setPrompt(e.target.value)
           }}
           disabled={busy}
-          className="min-h-32 w-full rounded-lg border bg-background p-3 text-sm"
+          className={
+            (draft ? 'min-h-16' : 'min-h-32') +
+            ' w-full rounded-lg border bg-background p-3 text-sm'
+          }
           placeholder="描述步骤、并行关系、人工审批或预期产物…"
           maxLength={8000}
         />
@@ -169,6 +181,11 @@ export function GenerateDialog({
             </Suspense>
           </div>
         )}
+        {invalidArticle && initialPrompt && (
+          <p role="status" className="text-xs text-muted-foreground">
+            网页分析需提供一个公开 HTTP(S) 文章网址；可先保存编辑，或修改描述重新生成后执行。
+          </p>
+        )}
         <DialogFooter>
           <Button
             variant="outline"
@@ -181,7 +198,7 @@ export function GenerateDialog({
             取消
           </Button>
           <Button
-            disabled={busy || configured !== true || prompt.trim().length < 5}
+            disabled={busy || configured !== true || prompt.trim().length < 5 || Boolean(draft)}
             onClick={() => void submit()}
           >
             {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -194,7 +211,7 @@ export function GenerateDialog({
               </Button>
               {initialPrompt && (
                 <Button
-                  disabled={busy}
+                  disabled={busy || invalidArticle || configured !== true}
                   onClick={async () => {
                     setBusy(true)
                     try {

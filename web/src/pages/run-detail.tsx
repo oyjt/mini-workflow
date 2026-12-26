@@ -1,5 +1,5 @@
 import { useReactFlow } from '@xyflow/react'
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -39,8 +39,9 @@ import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workfl
 import { RunLogPanel } from '../components/workflow/run-log-panel.tsx'
 import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
 import { useRunStore } from '../stores/run-store.ts'
-import { runs } from '../api/runs.ts'
-import { runDocument, runFlow, runLabels } from '../lib/run-view.ts'
+import { runs, type LineageRecord, type ReworkPreview } from '../api/runs.ts'
+import { RunDeleteDialog } from '../components/workflow/run-delete-dialog.tsx'
+import { runDocument, runFlow, runLabels, finalArtifacts } from '../lib/run-view.ts'
 import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/run-present.ts'
 import {
   failureLabel,
@@ -165,7 +166,15 @@ function ToolResultView({ value }: { value: unknown }) {
     return null
   return <JsonView title="实际工具调用与结果" value={value.toolResults} />
 }
-function OutputView({ title, value }: { title: string; value: unknown }) {
+function OutputView({
+  title,
+  value,
+  verification = false,
+}: {
+  title: string
+  value: unknown
+  verification?: boolean
+}) {
   const text =
     typeof value === 'string'
       ? value
@@ -176,10 +185,11 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
         ? value.text
         : undefined
   const usage = reportUsage(value)
-  if (verificationSchema.safeParse(value).success)
+  if (verification && verificationSchema.safeParse(value).success)
     return (
       <div className="space-y-2">
         <VerificationView value={value} />
+        <ContentActions name={title} value={value} format="json" icons />
         {typeof value === 'object' &&
           value !== null &&
           'model' in value &&
@@ -196,12 +206,17 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
         value={text ?? value}
         raw={value}
         previewTabs
-        actions={<ContentActions name={title} value={value} icons />}
+        actions={(format) => <ContentActions name={title} value={value} icons format={format} />}
       />
       {value !== null &&
         typeof value === 'object' &&
         'structured' in value &&
-        value.structured !== undefined && <JsonView title="结构化字段" value={value.structured} />}
+        value.structured !== undefined && (
+          <details className="rounded border p-2 text-xs">
+            <summary className="cursor-pointer">结构化字段</summary>
+            <JsonView title="结构化字段" value={value.structured} />
+          </details>
+        )}
       {usage && <UsageView usage={usage} />}
       {value !== null &&
         typeof value === 'object' &&
@@ -248,13 +263,18 @@ function RunDetailContent() {
   const navigate = useNavigate()
   const [childResult, setChildren] = useState<{
     parent: string
-    children: { id: string; status: string }[]
+    children: LineageRecord[]
   }>({ parent: '', children: [] })
   const children = childResult.parent === id ? childResult.children : []
   const [feedback, setFeedback] = useState('')
+  const [targetPreview, setTargetPreview] = useState<{ key: string; value: ReworkPreview } | null>(
+    null,
+  )
   const [fallback, setFallback] = useState(false)
   const [confirm, setConfirm] = useState<'rerun' | 'delete' | null>(null)
   const [collapsed, setCollapsed] = useState<string[]>([])
+  const [showSecondary, setShowSecondary] = useState(false)
+  const aside = useRef<HTMLElement>(null)
   useEffect(() => {
     setFeedback('')
     setFallback(false)
@@ -268,7 +288,43 @@ function RunDetailContent() {
     [busy, setBusy] = useState(false),
     [reason, setReason] = useState(''),
     [result, setResult] = useState('null')
-  const flow = useMemo(() => (run ? runFlow(run, events) : undefined), [run, events])
+  const currentStatus = run?.id === id ? run.status : undefined
+  useEffect(() => {
+    if (!currentStatus || !['succeeded', 'failed', 'cancelled'].includes(currentStatus)) return
+    let current = true
+    void runs
+      .lineage(id)
+      .then((value) => {
+        if (current) setChildren({ parent: id, children: value })
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [id, currentStatus])
+  useEffect(() => {
+    if (!selected || !currentStatus || !['succeeded', 'failed'].includes(currentStatus)) return
+    let current = true
+    void runs
+      .reworkPreview(id, selected)
+      .then((value) => {
+        if (current) setTargetPreview({ key: id + ':' + selected, value })
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [id, selected, currentStatus, children.length])
+  const reworkPlan = targetPreview?.key === id + ':' + selected ? targetPreview.value : null
+  const selectNode = (id: string) => {
+    setSelected(id)
+    if (window.matchMedia('(max-width: 1023px)').matches)
+      requestAnimationFrame(() => aside.current?.scrollIntoView({ block: 'start' }))
+  }
+  const flow = useMemo(
+    () => (run ? runFlow(run, events, selected) : undefined),
+    [run, events, selected],
+  )
   if (!run || run.id !== id || !flow)
     return (
       <div className="p-8 text-sm">
@@ -300,6 +356,10 @@ function RunDetailContent() {
   )
   const timeline = business.length ? business : allTimeline
   const usage = runUsage(run)
+  const artifacts = finalArtifacts(run)
+  const attention = Object.values(run.nodes).filter(
+    (n) => n.status === 'waiting_approval' || n.status === 'uncertain',
+  )
   const rawInput = artifactText(run.input)
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
@@ -311,17 +371,14 @@ function RunDetailContent() {
         definition.executor === 'read-webpage' && run.nodes[definition.id]?.status === 'failed',
     )
   const confirmAction = async () => {
-    if (confirm === 'delete') {
-      await runs.remove([id])
-      navigate('/runs')
-    } else if (confirm === 'rerun') {
+    if (confirm === 'rerun') {
       const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), run.input)
       navigate('/runs/' + next.id)
     }
     setConfirm(null)
   }
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full min-w-0 flex-col lg:h-full">
       <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-5 py-2">
         <Link aria-label="返回执行记录" to="/runs" className="rounded-md border p-1.5">
           <ArrowLeft size={16} />
@@ -526,7 +583,7 @@ function RunDetailContent() {
       </div>
       <div
         className={
-          'grid min-h-0 flex-1 overflow-auto lg:overflow-hidden ' +
+          'grid min-h-0 min-w-0 flex-1 lg:overflow-hidden ' +
           (view === 'result'
             ? 'grid-cols-1'
             : view === 'dag'
@@ -536,7 +593,7 @@ function RunDetailContent() {
       >
         {view === 'dag' && (
           <div className="relative min-h-80 border-b lg:border-r lg:border-b-0">
-            <WorkflowCanvas readonly flow={flow} onSelect={setSelected} />
+            <WorkflowCanvas readonly flow={flow} onSelect={selectNode} />
           </div>
         )}
         {view === 'timeline' && (
@@ -561,7 +618,17 @@ function RunDetailContent() {
                       (doc.meta[key]?.title ?? key) + '：' + briefValue(output, 65),
                   )
                 return (
-                  <article key={node.id} className="relative rounded-lg border bg-background p-2.5">
+                  <article
+                    key={node.id}
+                    className={
+                      'relative rounded-lg border bg-background p-2.5 ' +
+                      (selected === node.id
+                        ? 'border-primary ring-1 ring-primary/20'
+                        : node.status === 'running'
+                          ? 'border-primary/60 bg-primary/5'
+                          : '')
+                    }
+                  >
                     <Icon
                       size={18}
                       className={
@@ -578,7 +645,8 @@ function RunDetailContent() {
                           ' ' +
                           statusInfo[node.status].label
                         }
-                        onClick={() => setSelected(node.id)}
+                        aria-pressed={selected === node.id}
+                        onClick={() => selectNode(node.id)}
                         className={
                           'min-w-0 flex-1 truncate text-left text-xs font-semibold hover:underline ' +
                           (selected === node.id ? 'text-primary' : 'text-foreground')
@@ -658,7 +726,7 @@ function RunDetailContent() {
             </details>
           </section>
         )}
-        <aside className="min-w-0 overflow-auto bg-card p-4 sm:p-5">
+        <aside ref={aside} className="min-w-0 bg-card p-4 sm:p-5 lg:overflow-auto">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-base font-semibold">{selected ? '节点详情' : '最终结果'}</h2>
             {selected && (
@@ -667,6 +735,25 @@ function RunDetailContent() {
               </Button>
             )}
           </div>
+          {attention.length > 0 && (
+            <div className="mb-3 rounded border border-amber-500/40 bg-amber-500/5 p-2 space-y-2">
+              <p className="text-xs font-semibold">需要处理</p>
+              {attention.map((node) => (
+                <Button
+                  key={node.id}
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    setView('timeline')
+                    selectNode(node.id)
+                  }}
+                >
+                  {doc.meta[node.id]?.title ?? node.id} · {statusInfo[node.status].label}
+                </Button>
+              ))}
+            </div>
+          )}
           {run.rework && (
             <div className="mb-3 rounded border p-2 text-xs space-y-1">
               <p>
@@ -687,21 +774,27 @@ function RunDetailContent() {
                 size="sm"
                 onClick={() =>
                   void action(async () =>
-                    setChildren({ parent: id, children: await runs.children(id) }),
+                    setChildren({ parent: id, children: await runs.lineage(id) }),
                   )
                 }
               >
                 查看返工记录
               </Button>
-              {children.map((child) => (
-                <Link
-                  key={child.id}
-                  className="block text-xs text-primary"
-                  to={'/runs/' + child.id}
-                >
-                  后续返工 · {runLabels[child.status as keyof typeof runLabels] ?? child.status}
-                </Link>
-              ))}
+              {children.length > 1 && (
+                <p className="text-xs text-muted-foreground">完整谱系 {children.length} 个版本</p>
+              )}
+              {children
+                .filter((child) => child.id !== id)
+                .map((child) => (
+                  <Link
+                    key={child.id}
+                    className="block text-xs text-primary"
+                    to={'/runs/' + child.id}
+                  >
+                    {child.round === 0 ? '原始运行' : '返工第 ' + child.round + ' 轮'} ·{' '}
+                    {runLabels[child.status as keyof typeof runLabels] ?? child.status}
+                  </Link>
+                ))}
             </div>
           )}
           {terminal &&
@@ -709,6 +802,25 @@ function RunDetailContent() {
             def?.executor &&
             ['agent', 'verify', 'task', 'script', 'condition'].includes(def.executor) && (
               <div className="mb-3 rounded border p-2 space-y-2">
+                {reworkPlan?.allowed ? (
+                  <>
+                    <p className="text-xs font-semibold">
+                      返工第 {reworkPlan.round} 轮 ·{' '}
+                      {def.executor === 'agent' ? '带反馈返工' : '按原配置重执行'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      复用：
+                      {reworkPlan.reused.map((key) => doc.meta[key]?.title ?? key).join('、') ||
+                        '无'}{' '}
+                      · 重新执行：
+                      {reworkPlan.rerun.map((key) => doc.meta[key]?.title ?? key).join('、')}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {reworkPlan?.reason ?? '正在检查可安全重执行的范围…'}
+                  </p>
+                )}
                 <label className="block text-xs">
                   人工反馈 / 重执行依据
                   <textarea
@@ -720,7 +832,7 @@ function RunDetailContent() {
                   />
                 </label>
                 <Button
-                  disabled={busy || !feedback.trim()}
+                  disabled={busy || !feedback.trim() || !reworkPlan?.allowed}
                   size="sm"
                   onClick={() =>
                     void action(async () => {
@@ -787,25 +899,6 @@ function RunDetailContent() {
                   复用上一版本冻结产物，未实际执行；不计入本轮 Token 消耗。
                 </p>
               )}
-              <JsonView title="实际输入" value={node.input} />
-              <OutputView title="输出 / 产物" value={node.output} />
-              {node.output !== undefined && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => downloadArtifact(meta?.title ?? selected, node.output)}
-                >
-                  下载实际产物
-                </Button>
-              )}
-              <ToolResultView value={node.output ?? node.failure?.detail} />
-              {node.failure?.detail &&
-                typeof node.failure.detail === 'object' &&
-                'model' in node.failure.detail && (
-                  <p className="text-xs">模型：{String(node.failure.detail.model)}</p>
-                )}
-              <JsonView title="节点配置" value={def.config} />
-              <JsonView title="执行尝试" value={node.attemptHistory} />
               {node.status === 'waiting_approval' && (
                 <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
                   <div className="flex gap-2 text-sm font-semibold text-amber-600">
@@ -892,6 +985,21 @@ function RunDetailContent() {
                   </div>
                 </div>
               )}
+              <JsonView title="实际输入" value={node.input} />
+              <OutputView
+                key={selected}
+                title="输出 / 产物"
+                value={node.output}
+                verification={def.executor === 'verify'}
+              />
+              <ToolResultView value={node.output ?? node.failure?.detail} />
+              {node.failure?.detail &&
+                typeof node.failure.detail === 'object' &&
+                'model' in node.failure.detail && (
+                  <p className="text-xs">模型：{String(node.failure.detail.model)}</p>
+                )}
+              <JsonView title="节点配置" value={def.config} />
+              <JsonView title="执行尝试" value={node.attemptHistory} />
               <div className="max-h-60 overflow-auto border rounded-md">
                 <RunLogPanel events={events} nodeId={selected} />
               </div>
@@ -901,32 +1009,46 @@ function RunDetailContent() {
               {run.status === 'succeeded' && (
                 <section className="space-y-3">
                   <h3 className="font-semibold">任务结果</h3>
-                  {run.definition.nodes
-                    .filter((n) => n.executor === 'end' && run.nodes[n.id]?.status === 'succeeded')
-                    .flatMap((n) => {
-                      const output = run.nodes[n.id]?.output
-                      return output && typeof output === 'object' && !Array.isArray(output)
-                        ? Object.entries(output)
-                            .sort(
-                              ([, a], [, b]) =>
-                                Number(verificationSchema.safeParse(a).success) -
-                                Number(verificationSchema.safeParse(b).success),
-                            )
-                            .map(([key, value]) => (
-                              <OutputView
-                                key={n.id + key}
-                                title={doc.meta[key]?.title ?? key}
-                                value={value}
-                              />
-                            ))
-                        : [
+                  {artifacts.primary.map((item) => (
+                    <OutputView
+                      key={item.key}
+                      title={doc.meta[item.nodeId]?.title ?? item.nodeId}
+                      value={item.value}
+                      verification={item.verification}
+                    />
+                  ))}
+                  {artifacts.secondary
+                    .filter((item) => item.verification)
+                    .map((item) => (
+                      <OutputView
+                        key={item.key}
+                        title={doc.meta[item.nodeId]?.title ?? item.nodeId}
+                        value={item.value}
+                        verification
+                      />
+                    ))}
+                  {artifacts.secondary.some((item) => !item.verification) && (
+                    <section className="rounded border p-2 space-y-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-expanded={showSecondary}
+                        onClick={() => setShowSecondary((value) => !value)}
+                      >
+                        {showSecondary ? '折叠' : '展开'}中间产物及审批记录
+                      </Button>
+                      {showSecondary &&
+                        artifacts.secondary
+                          .filter((item) => !item.verification)
+                          .map((item) => (
                             <OutputView
-                              key={n.id}
-                              title={doc.meta[n.id]?.title ?? n.id}
-                              value={output}
-                            />,
-                          ]
-                    })}
+                              key={item.key}
+                              title={doc.meta[item.nodeId]?.title ?? item.nodeId}
+                              value={item.value}
+                            />
+                          ))}
+                    </section>
+                  )}
                 </section>
               )}
               {usage.attempts > 0 && (
@@ -954,7 +1076,7 @@ function RunDetailContent() {
                       <button
                         className="text-xs text-primary text-left"
                         onClick={() => {
-                          setSelected(def.id)
+                          selectNode(def.id)
                           if (view === 'result') setView('timeline')
                         }}
                       >
@@ -983,7 +1105,7 @@ function RunDetailContent() {
                     type="button"
                     className="w-full rounded-lg border border-destructive/40 p-3 text-left text-xs"
                     onClick={() => {
-                      setSelected(n.id)
+                      selectNode(n.id)
                       if (view === 'result') setView('timeline')
                     }}
                   >
@@ -996,24 +1118,6 @@ function RunDetailContent() {
               <p className="text-sm text-muted-foreground">
                 选择时间线或画布节点查看实际输入、输出和审批。
               </p>
-              {Object.values(run.nodes)
-                .filter((n) => n.status === 'waiting_approval' || n.status === 'uncertain')
-                .map((n) => (
-                  <Button
-                    key={n.id}
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => {
-                      setSelected(n.id)
-                      if (view === 'result') setView('timeline')
-                      const pos = doc.layout.nodes[n.id]
-                      if (view === 'dag' && pos)
-                        void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
-                    }}
-                  >
-                    {doc.meta[n.id]?.title ?? n.id} · {statusInfo[n.status].label}
-                  </Button>
-                ))}
             </div>
           )}
         </aside>
@@ -1033,29 +1137,31 @@ function RunDetailContent() {
           }}
         />
       )}
+      {confirm === 'delete' && (
+        <RunDeleteDialog
+          ids={[id]}
+          onClose={() => setConfirm(null)}
+          onError={useRunStore.getState().setError}
+          onDeleted={() => navigate('/runs')}
+        />
+      )}
       <Dialog
-        open={confirm !== null}
+        open={confirm === 'rerun'}
         onOpenChange={(open) => {
           if (!busy && !open) setConfirm(null)
         }}
       >
         <DialogContent showCloseButton={false}>
-          <DialogTitle>{confirm === 'delete' ? '删除运行记录？' : '重新运行工作流？'}</DialogTitle>
+          <DialogTitle>重新运行工作流？</DialogTitle>
           <DialogDescription>
-            {confirm === 'delete'
-              ? '仅删除当前终态运行记录，不影响工作流本身；返工谱系仍须完整选择。'
-              : '将用原始任务输入和冻结工作流创建一次新运行，模型调用可能产生费用。'}
+            将用原始任务输入和冻结工作流创建一次新运行，模型调用可能产生费用。
           </DialogDescription>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>
               取消
             </Button>
-            <Button
-              variant={confirm === 'delete' ? 'destructive' : 'default'}
-              disabled={busy}
-              onClick={() => void action(confirmAction)}
-            >
-              {confirm === 'delete' ? '确认删除' : '确认运行'}
+            <Button variant="default" disabled={busy} onClick={() => void action(confirmAction)}>
+              确认运行
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1065,9 +1171,10 @@ function RunDetailContent() {
 }
 
 export function RunDetail() {
+  const { id } = useParams()
   return (
-    <ReactFlowProvider>
-      <RunDetailContent />
+    <ReactFlowProvider key={id}>
+      <RunDetailContent key={id} />
     </ReactFlowProvider>
   )
 }

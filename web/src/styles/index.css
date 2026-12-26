@@ -150,3 +150,16 @@
 .run-markdown th {
   background: var(--muted);
 }
+
+/* 宽表格、代码和无断点文本均留在内容面板内部滚动。 */
+.run-markdown {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.run-markdown pre {
+  max-width: 100%;
+  white-space: pre;
+}
+.run-markdown table {
+  max-width: none;
+}

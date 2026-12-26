@@ -1,4 +1,4 @@
-import type { WorkflowRun, WorkflowEvent } from '../../../src/types.ts'
+import type { WorkflowRun, WorkflowEvent, JsonValue } from '../../../src/types.ts'
 import { documentSchema, inferType } from '../../../studio/document.ts'
 import { toFlow } from './adapter.ts'
 import type { WorkflowDocument } from '../../../studio/document.ts'
@@ -25,7 +25,7 @@ export function runDocument(run: WorkflowRun): WorkflowDocument {
   }
 }
 /** 连线以持久化路由决定着色；只读画布不写 editor store。 */
-export function runFlow(run: WorkflowRun, events: WorkflowEvent[]) {
+export function runFlow(run: WorkflowRun, events: WorkflowEvent[], selected = '') {
   const flow = toFlow(runDocument(run))
   const routes = new Map<string, string>()
   for (const e of events) {
@@ -40,7 +40,11 @@ export function runFlow(run: WorkflowRun, events: WorkflowEvent[]) {
   }
   return {
     ...flow,
-    nodes: flow.nodes.map((n) => ({ ...n, data: { ...n.data, status: run.nodes[n.id]?.status } })),
+    nodes: flow.nodes.map((n) => ({
+      ...n,
+      selected: n.id === selected,
+      data: { ...n.data, status: run.nodes[n.id]?.status },
+    })),
     edges: flow.edges.map((e) => {
       const route = routes.get(e.id)
       return {
@@ -74,7 +78,7 @@ export const runLabels: Record<WorkflowRun['status'], string> = {
   uncertain: '需核实',
   cancelled: '已取消',
 }
-export function elapsed(run: WorkflowRun) {
+export function elapsed(run: Pick<WorkflowRun, 'createdAt' | 'updatedAt'>) {
   return Math.max(0, run.updatedAt - run.createdAt)
 }
 
@@ -118,4 +122,57 @@ export function timelineNodes(run: WorkflowRun, events: WorkflowEvent[]) {
           ),
       ),
     }))
+}
+
+/** End 冻结的直接交付物与有实际消费证据的中间成果分开，不猜测或重放。 */
+export function finalArtifacts(run: WorkflowRun) {
+  const entries: {
+    key: string
+    nodeId: string
+    value: JsonValue | undefined
+    verification: boolean
+    secondary: boolean
+  }[] = []
+  const business = (id: string) => {
+    const def = run.definition.nodes.find((n) => n.id === id)
+    return def?.executor !== 'verify' && def?.kind !== 'approval'
+  }
+  const consumes = (child: string, parent: string, seen = new Set<string>()): boolean => {
+    if (seen.has(child)) return false
+    seen.add(child)
+    return Object.keys(run.nodes[child]?.input?.upstream ?? {}).some(
+      (id) => id === parent || consumes(id, parent, seen),
+    )
+  }
+  for (const end of run.definition.nodes.filter(
+    (n) => n.executor === 'end' && run.nodes[n.id]?.status === 'succeeded',
+  )) {
+    const output = run.nodes[end.id]?.output
+    if (output && typeof output === 'object' && !Array.isArray(output)) {
+      const keys = Object.keys(output)
+      for (const key of keys)
+        entries.push({
+          key: end.id + ':' + key,
+          nodeId: key,
+          value: output[key],
+          verification: run.definition.nodes.some((n) => n.id === key && n.executor === 'verify'),
+          secondary:
+            !business(key) ||
+            keys.some((other) => other !== key && business(other) && consumes(other, key)),
+        })
+    } else
+      entries.push({
+        key: end.id,
+        nodeId: end.id,
+        value: output,
+        verification: false,
+        secondary: false,
+      })
+  }
+  return {
+    primary: entries.filter((e) => !e.secondary),
+    secondary: entries
+      .filter((e) => e.secondary)
+      .sort((a, b) => Number(b.verification) - Number(a.verification)),
+  }
 }

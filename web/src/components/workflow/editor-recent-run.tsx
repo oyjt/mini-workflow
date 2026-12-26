@@ -4,8 +4,8 @@ import { runs } from '../../api/runs.ts'
 import { useWorkflowEvents } from '../../hooks/use-workflow-events.ts'
 import { useRunStore } from '../../stores/run-store.ts'
 import { runLabels, elapsed } from '../../lib/run-view.ts'
-import { runUsage } from '../../lib/run-metrics.ts'
-import type { WorkflowRun } from '../../../../src/types.ts'
+import type { RunSummary } from '../../../../studio/run-summary.ts'
+import { Button } from '../ui/button.tsx'
 import { RunLogPanel } from './run-log-panel.tsx'
 
 function Recent({ id }: { id: string }) {
@@ -29,16 +29,25 @@ function Recent({ id }: { id: string }) {
 /** 编辑器只订阅最近已有的实际运行，绝不模拟进度或改写历史。 */
 export function EditorRecentRun({ workflowId }: { workflowId: string }) {
   const [id, setId] = useState(''),
-    [history, setHistory] = useState<WorkflowRun[]>([]),
+    [history, setHistory] = useState<RunSummary[]>([]),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true)
+  const [page, setPage] = useState(1),
+    [total, setTotal] = useState(0)
+  useEffect(() => {
+    setPage(1)
+    setId('')
+    setHistory([])
+  }, [workflowId])
   useEffect(() => {
     let closed = false
+    setLoading(true)
     void runs
-      .list()
-      .then((list) => {
+      .summary({ workflowId, page, pageSize: 20 })
+      .then((result) => {
         if (!closed) {
-          const matching = list.filter((run) => run.definition.id === workflowId)
+          const matching = result.items
+          setTotal(result.total)
           setHistory(matching)
           setId(matching[0]?.id ?? '')
           setLoading(false)
@@ -53,7 +62,7 @@ export function EditorRecentRun({ workflowId }: { workflowId: string }) {
     return () => {
       closed = true
     }
-  }, [workflowId])
+  }, [workflowId, page])
   if (id)
     return (
       <div className="grid min-h-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(220px,36%)_minmax(0,1fr)]">
@@ -74,10 +83,31 @@ export function EditorRecentRun({ workflowId }: { workflowId: string }) {
                 {new Date(run.createdAt).toLocaleString()}
               </span>
               <p className="mt-1 text-muted-foreground">
-                {(elapsed(run) / 1000).toFixed(2)}s · {runUsage(run).totalTokens ?? '未知'} tokens
+                {(elapsed(run) / 1000).toFixed(2)}s · {run.usage.totalTokens ?? '未知'} tokens
               </p>
             </button>
           ))}
+          <div className="flex gap-2 items-center p-2 text-xs">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              上一页
+            </Button>
+            <span>
+              {page} / {Math.max(1, Math.ceil(total / 20))}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page * 20 >= total}
+              onClick={() => setPage(page + 1)}
+            >
+              下一页
+            </Button>
+          </div>
         </section>
         <section className="min-h-72 rounded-lg border bg-card">
           <Recent key={id} id={id} />

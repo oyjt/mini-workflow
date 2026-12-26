@@ -198,6 +198,7 @@ test('真实暂停、恢复、取消及深色主题', async ({ page, request }) 
   await page.goto('/workflows/controlsTest')
   await execute(page)
   await expect(page.getByTestId('run-status')).toHaveText('运行中')
+  await screenshot(page, 'p1-e-active')
   await page.getByRole('button', { name: '暂停', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已暂停', { timeout: 10000 })
   await page.getByRole('button', { name: '恢复', exact: true }).click()
@@ -207,6 +208,7 @@ test('真实暂停、恢复、取消及深色主题', async ({ page, request }) 
   await expect(page.getByTestId('run-status')).toHaveText('运行中')
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已取消', { timeout: 10000 })
+  await screenshot(page, 'p1-e-cancelled')
   await page.getByTitle('切换主题').click()
   await page.getByTitle('切换主题').click()
   await expect(page.locator('html')).toHaveClass(/dark/)
@@ -261,6 +263,7 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   const url = page.url()
   await node(page, 'verify').click()
+  await page.getByText('高级 JSON 配置', { exact: true }).click()
   const list = page.getByLabel('断言列表 (JSON)')
   await list.fill(JSON.stringify([{ label: '必须有缺失字段', path: ['missing'], op: 'exists' }]))
   await list.blur()
@@ -353,6 +356,15 @@ test('人工反馈返工、保留旧失败验收并重新审批', async ({ page,
   expect(original.nodes.verify.failure.code).toBe('acceptance_failed')
   await page.getByRole('link', { name: '查看上一版及验收结果' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败')
+  await page.reload()
+  await expect(page.getByText('完整谱系 2 个版本')).toBeVisible()
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByRole('dialog').getByText('删除 2 条运行记录？')).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeDisabled()
+  await page.getByLabel(/一并选择完整返工谱系/).check()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeEnabled()
+  await screenshot(page, 'p1-b-lineage-delete')
+  await page.getByRole('button', { name: '取消', exact: true }).click()
 })
 
 test('任务首页六类模板直接执行、三视图及批量删除', async ({ page, request, context }) => {
@@ -424,4 +436,102 @@ test('真实运行 Markdown 高亮、表格与不可信链接安全展示', asyn
   )
   await expect(page.getByRole('link', { name: '危险' })).toHaveCount(0)
   await expect(page.locator('.run-markdown img')).toHaveCount(0)
+})
+
+test('长产物完整 JSON 导出、DAG 与时间线选中同步、移动端阅读和返工切换重置', async ({
+  page,
+  request,
+}) => {
+  const output = {
+    text:
+      '# 最终交付\n\n' +
+      '长正文段落与真实证据。\n\n'.repeat(500) +
+      '\n| 表头 | 内容 |\n| --- | --- |\n| 一 | ' +
+      '长字段'.repeat(60) +
+      ' |\n\n```js\nconst value = "' +
+      'x'.repeat(200) +
+      '"\n```\n\n末尾证据',
+    structured: { summary: '完整结构化字段', evidence: 'JSON 末尾证据' },
+  }
+  const doc = emptyDocument('p1_long_artifact', '长产物阅读')
+  doc.definition.nodes.splice(1, 0, {
+    ...defaultNode('task', 'artifact'),
+    config: { value: output, delayMs: 0 },
+  })
+  doc.meta.artifact = { title: '最终交付', type: 'task' }
+  doc.layout.nodes.artifact = { x: 200, y: 100 }
+  doc.definition.edges = [
+    { from: 'start', to: 'artifact' },
+    { from: 'artifact', to: 'end' },
+  ]
+  const res = await request.post('/api/runs/draft', {
+    data: { document: doc, input: '阅读长产物' },
+  })
+  expect(res.status()).toBe(201)
+  const parent = ((await res.json()) as WorkflowRun).id
+  await page.goto('/runs/' + parent)
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await page.getByRole('button', { name: '原始输出 (JSON)', exact: true }).click()
+  const downloadEvent = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 JSON', exact: true }).click()
+  const download = await downloadEvent
+  expect(download.suggestedFilename()).toMatch(/\.json$/)
+  const { readFileSync } = await import('node:fs')
+  expect(JSON.parse(readFileSync(await download.path(), 'utf8'))).toEqual(output)
+  await screenshot(page, 'p1-e-full-json')
+  await page.getByRole('button', { name: '预览 (Markdown)', exact: true }).click()
+  await page.locator('[data-node-id=artifact]').click()
+  await expect(page.locator('[data-node-id=artifact]')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(node(page, 'artifact')).toHaveClass(/selected/)
+  await page.getByRole('button', { name: '时间线' }).click()
+  await expect(page.locator('[data-node-id=artifact]')).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '运行结果' }).click()
+  await expect(page.locator('.run-markdown table')).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  await page.locator('.run-markdown pre').scrollIntoViewIfNeeded()
+  await expect.poll(() => page.locator('main').evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await screenshot(page, 'p1-e-mobile-long')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const childRes = await request.post('/api/runs/' + parent + '/rework', {
+    data: { target: 'artifact', feedback: '按原配置重新执行' },
+  })
+  expect(childRes.status()).toBe(201)
+  const child = ((await childRes.json()) as WorkflowRun).id
+  await page.goto('/runs/' + child)
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await page.locator('[data-node-id=artifact]').click()
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await page.getByRole('link', { name: '查看上一版及验收结果' }).click()
+  await expect(page.getByRole('heading', { name: '最终结果' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '时间线' })).toHaveAttribute('aria-pressed', 'true')
+  await screenshot(page, 'p1-e-rework-reset')
+})
+
+test('内容生产实际修订后的最终交付优先，原初稿与独立审稿保持冻结记录', async ({
+  page,
+  request,
+}) => {
+  const res = await request.post('/api/runs/template/content', {
+    data: { input: 'P1_CONTENT_DELIVERY 撰写 DAG 技术文章' },
+  })
+  expect(res.status()).toBe(201)
+  const id = ((await res.json()) as WorkflowRun).id
+  await page.goto('/runs/' + id)
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await expect(
+    page.locator('main aside').getByRole('heading', { name: '最终修订版' }),
+  ).toBeVisible()
+  await expect(page.locator('main aside .run-markdown')).not.toContainText('初稿：DAG 文章')
+  const run = (await (await request.get('/api/runs/' + id)).json()) as WorkflowRun
+  expect(run.nodes.draft?.output).toMatchObject({ text: '初稿：DAG 文章' })
+  expect(run.nodes.reviewer?.output).toMatchObject({ text: '独立审稿意见：补充 DAG 依赖证据' })
+  expect(run.nodes.end?.output).toMatchObject({
+    revision: { text: expect.stringContaining('最终修订版') },
+    verify: { passed: true },
+  })
+  await screenshot(page, 'p1-a-final-revised-content')
 })

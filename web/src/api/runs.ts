@@ -6,6 +6,11 @@ import type {
   ReconciliationDecision,
 } from '../../../src/types.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
+import {
+  runSummaryPageSchema,
+  runSummarySchema,
+  type RunSummaryQuery,
+} from '../../../studio/run-summary.ts'
 import { request } from './client.ts'
 export const runSchema = z.custom<WorkflowRun>(
   (value) =>
@@ -29,7 +34,30 @@ export const eventSchema = z.custom<WorkflowEvent>(
     'detail' in value,
 )
 const path = (id: string) => '/runs/' + encodeURIComponent(id)
+const lineageSchema = z.object({
+  id: z.string(),
+  status: z.string(),
+  round: z.number(),
+  target: z.string().nullable(),
+  allowed: z.boolean(),
+})
+const deletePreviewSchema = z.object({ records: z.array(lineageSchema), allowed: z.boolean() })
+const reworkPreviewSchema = z.object({
+  allowed: z.boolean(),
+  reason: z.string().nullable(),
+  round: z.number(),
+  reused: z.array(z.string()),
+  rerun: z.array(z.string()),
+})
+export type LineageRecord = z.infer<typeof lineageSchema>
+export type DeletePreview = z.infer<typeof deletePreviewSchema>
+export type ReworkPreview = z.infer<typeof reworkPreviewSchema>
 export const runs = {
+  lineage: (id: string) => request(path(id) + '/lineage', z.array(lineageSchema)),
+  deletePreview: (ids: string[]) =>
+    request('/runs/delete/preview', deletePreviewSchema, 'POST', { ids }),
+  reworkPreview: (id: string, target: string) =>
+    request(path(id) + '/rework/preview/' + encodeURIComponent(target), reworkPreviewSchema),
   remove: (ids: string[]) =>
     request('/runs/delete', z.object({ deleted: z.number() }), 'POST', { ids }),
   startTemplate: (category: string, input: JsonValue) =>
@@ -37,6 +65,19 @@ export const runs = {
   startDraft: (document: ParsedDocument, input: JsonValue) =>
     request('/runs/draft', runSchema, 'POST', { document, input }),
   list: () => request('/runs', z.array(runSchema)),
+  summary: (query: Partial<RunSummaryQuery> = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined && value !== '') params.set(key, String(value))
+    return request(
+      '/runs/summary?' + params.toString(),
+      runSummaryPageSchema,
+      'GET',
+      undefined,
+      signal,
+    )
+  },
+  latest: () => request('/runs/latest', z.array(runSummarySchema)),
   get: (id: string, signal?: AbortSignal) => request(path(id), runSchema, 'GET', undefined, signal),
   start: (id: string, version: number, input: JsonValue = null) =>
     request('/workflows/' + encodeURIComponent(id) + '/runs', runSchema, 'POST', {

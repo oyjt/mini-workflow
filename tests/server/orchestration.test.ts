@@ -1,3 +1,4 @@
+import { StudioStore } from '../../server/storage.ts'
 import { describe, it, expect } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -341,7 +342,7 @@ describe('角色、技能、模型与模板', () => {
   it('六类模板分类、精确节点 ID、合法 DAG、验收与审批结构不可由模型篡改', () => {
     const prompts = {
       software: '软件研发前后端',
-      knowledge: '知识收集',
+      knowledge: '知识收集 https://example.com/article',
       review: '代码审查',
       content: '内容生产',
       research: '深度研究',
@@ -351,6 +352,9 @@ describe('角色、技能、模型与模板', () => {
       expect(classifyTask(prompt)).toBe(category)
     expect(classifyTask('未知任务', 'review')).toBe('review')
     expect(classifyTask('你好，请安排我的行程')).toBe('custom')
+    expect(classifyTask('知识检索与泛研究')).not.toBe('knowledge')
+    expect(classifyTask('research recent trends')).toBe('research')
+    expect(classifyTask('撰写一篇 article')).toBe('content')
     for (const category of [
       'software',
       'knowledge',
@@ -415,4 +419,13 @@ it('Agent 后续模型请求失败仍保留已完成 step 的真实用量，并�
     detail: { usagePartial: true, usage: { totalTokens: 12 } },
   })
   expect(runUsage(run)).toMatchObject({ totalTokens: 12, partial: true })
+  const summaryStore = new StudioStore(':memory:')
+  try {
+    summaryStore.create(run)
+    expect(summaryStore.runSummaryPage({ page: 1, pageSize: 5 }).items[0]?.usage).toEqual(
+      runUsage(run),
+    )
+  } finally {
+    summaryStore.close()
+  }
 })

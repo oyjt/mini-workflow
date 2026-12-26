@@ -12,6 +12,31 @@ const refinement = {
   name: '知识收集 AI 生成测试',
   agents: [{ id: 'summary', title: '知识总结', prompt: '总结正文' }],
 }
+function contentDeliveryFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0]) {
+  const prompt = JSON.stringify(options.prompt)
+  const part = options.prompt.at(-1)
+  const user = part?.role === 'user' && part.content.find((item) => item.type === 'text')
+  const schema =
+    options.responseFormat?.type === 'json'
+      ? (options.responseFormat.schema as { properties?: Record<string, unknown> })
+      : undefined
+  if (schema?.properties?.checks)
+    return JSON.stringify({
+      checks: JSON.parse(user && user.type === 'text' ? user.text : '{}').criteria.map(
+        (_: unknown, criterionId: number) => ({
+          criterionId,
+          passed: true,
+          reason: '修订证据存在',
+          evidence: '最终修订版',
+        }),
+      ),
+    })
+  if (prompt.includes('修订与润色'))
+    return '# 最终修订版\n\n依据独立审稿补充 DAG 依赖证据，明确未验证事项。'
+  if (prompt.includes('审查文本结构')) return '独立审稿意见：补充 DAG 依赖证据'
+  if (prompt.includes('按提纲')) return '初稿：DAG 文章'
+  return '文章提纲'
+}
 const model = new MockLanguageModelV4({
   doGenerate: async (options) => ({
     content: [
@@ -19,11 +44,13 @@ const model = new MockLanguageModelV4({
         type: 'text',
         text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
           ? 'P0_TEST_SECRET_AUTHORIZATION'
-          : options.responseFormat?.type === 'json'
-            ? JSON.stringify(refinement)
-            : JSON.stringify(options.prompt).includes('明确修改为完成')
-              ? '完成'
-              : '示例文章总结：DAG 节点在依赖满足时运行。',
+          : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
+            ? contentDeliveryFixture(options)
+            : options.responseFormat?.type === 'json'
+              ? JSON.stringify(refinement)
+              : JSON.stringify(options.prompt).includes('明确修改为完成')
+                ? '完成'
+                : '示例文章总结：DAG 节点在依赖满足时运行。',
       },
     ],
     finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')

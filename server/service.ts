@@ -63,6 +63,69 @@ export class StudioService {
       if (this.active.has(id)) throw new StudioError('运行尚未结束收尾，请稍后重试', 409)
     })
   }
+  /** 只读关联记录预览；真正删除仍由原事务重新检查全部条件。 */
+  lineage(id: string) {
+    const run = this.read(id)
+    const root = run.rework?.rootId ?? run.id
+    return this.store.lineageRows(root).map((item) => ({
+      id: item.id,
+      status: item.status,
+      round: item.round,
+      target: item.target,
+      allowed: isRunTerminal(item.status) && !this.active.has(item.id) && !item.uncertain,
+    }))
+  }
+  runSummaryPage(query: Parameters<StudioStore['runSummaryPage']>[0]) {
+    const result = this.store.runSummaryPage(query)
+    return {
+      ...result,
+      items: result.items.map((item) => ({
+        ...item,
+        canDelete: item.canDelete && !this.active.has(item.id),
+      })),
+    }
+  }
+  latestRunSummaries() {
+    return this.store
+      .latestRunSummaries()
+      .map((item) => ({ ...item, canDelete: item.canDelete && !this.active.has(item.id) }))
+  }
+  deletePreview(ids: string[]) {
+    const records = [
+      ...new Map(ids.flatMap((id) => this.lineage(id)).map((item) => [item.id, item])).values(),
+    ]
+    return { records, allowed: records.every((item) => item.allowed) && records.length <= 1000 }
+  }
+  reworkPreview(id: string, target: string) {
+    try {
+      const run = createRework(
+        this.store,
+        this.read(id),
+        target,
+        '预览',
+        false,
+        3,
+        this.aiConfigured,
+        true,
+      )
+      const reused = run.rework?.reused ?? []
+      return {
+        allowed: true,
+        reason: null,
+        round: run.rework?.round ?? 0,
+        reused,
+        rerun: Object.keys(run.nodes).filter((key) => !reused.includes(key)),
+      }
+    } catch (error) {
+      return {
+        allowed: false,
+        reason: error instanceof StudioError ? error.message : '当前节点不能安全返工',
+        round: 0,
+        reused: [],
+        rerun: [],
+      }
+    }
+  }
   launch(id: string, resume = false): WorkflowRun {
     const run = this.read(id)
     if (this.active.has(id) || isRunTerminal(run.status) || run.status === 'uncertain') return run
@@ -104,7 +167,7 @@ export class StudioService {
       if (
         !policy ||
         (run.rework?.round ?? 0) >= policy.maxRounds ||
-        this.store.list().some((child) => child.rework?.parentId === run.id)
+        this.store.findReworkChildId(run.id)
       )
         continue
       const detail = run.nodes[node.id]?.failure?.detail
