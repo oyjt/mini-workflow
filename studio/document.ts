@@ -122,9 +122,9 @@ export function emptyDocument(id: string, name = '未命名工作流'): Workflow
     version: 0,
     definition: { id, nodes: [start, end], edges: [{ from: 'start', to: 'end' }] },
     layout: {
-      nodes: { start: { x: 80, y: 150 }, end: { x: 440, y: 150 } },
+      nodes: { start: { x: 100, y: 60 }, end: { x: 100, y: 240 } },
       viewport: { x: 0, y: 0, zoom: 1 },
-      direction: 'LR',
+      direction: 'TB',
     },
     meta: { start: { type: 'start', title: '开始' }, end: { type: 'end', title: '结束' } },
   }

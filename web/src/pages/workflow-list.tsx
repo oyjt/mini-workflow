@@ -68,13 +68,10 @@ export function WorkflowList() {
     (d.name + ' ' + d.definition.id).toLowerCase().includes(query.toLowerCase()),
   )
   return (
-    <section className="mx-auto max-w-6xl px-7 py-10">
+    <section className="mx-auto max-w-6xl px-4 py-5 sm:px-7 sm:py-7">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-primary">
-            WORKSPACE
-          </div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">我的工作流</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">我的工作流</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             管理已保存的工作流，创建、编辑、复制或执行任务。
           </p>
@@ -113,8 +110,8 @@ export function WorkflowList() {
           </Button>
         </div>
       </div>
-      <div className="mt-7 flex items-center justify-between">
-        <div className="flex w-72 items-center gap-2 rounded-lg border bg-card px-3">
+      <div className="mt-5 flex items-center justify-between">
+        <div className="flex w-72 max-w-[70%] items-center gap-2 rounded-md border bg-card px-3">
           <Search size={16} className="text-muted-foreground" />
           <input
             aria-label="搜索工作流"
@@ -151,14 +148,14 @@ export function WorkflowList() {
           {filtered.map((doc) => (
             <article
               key={doc.definition.id}
-              className="rounded-xl border bg-card p-4 shadow-sm transition hover:border-primary/50"
+              className="rounded-xl border bg-card p-3 shadow-xs transition hover:border-ring"
             >
               <Link
                 to={'/workflows/' + doc.definition.id}
                 className="group flex items-start justify-between gap-3"
               >
                 <div className="flex items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-300">
                     <Workflow size={21} />
                   </span>
                   <div className="min-w-0">
@@ -179,7 +176,7 @@ export function WorkflowList() {
                   className="text-muted-foreground group-hover:text-primary"
                 />
               </Link>
-              <div className="mt-5 flex flex-wrap items-center gap-1 border-t pt-3">
+              <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-2">
                 <Button size="sm" variant="outline" onClick={() => setRunningDoc(doc)}>
                   运行
                 </Button>

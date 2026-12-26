@@ -127,8 +127,8 @@ function assembleDocument(
   }
   const layout = new dagre.graphlib.Graph()
     .setDefaultEdgeLabel(() => ({}))
-    .setGraph({ rankdir: 'LR', nodesep: 70, ranksep: 100 })
-  for (const n of nodes) layout.setNode(n.id, { width: 216, height: 100 })
+    .setGraph({ rankdir: 'TB', nodesep: 56, ranksep: 42 })
+  for (const n of nodes) layout.setNode(n.id, { width: 216, height: 66 })
   for (const edge of edges) layout.setEdge(edge.from, edge.to)
   dagre.layout(layout)
   return validateDocument({
@@ -136,12 +136,12 @@ function assembleDocument(
     version: 0,
     definition,
     layout: {
-      direction: 'LR',
-      viewport: { x: 10, y: 30, zoom: 0.8 },
+      direction: 'TB',
+      viewport: { x: 30, y: 20, zoom: 0.8 },
       nodes: Object.fromEntries(
         nodes.map((n) => {
           const p = layout.node(n.id)
-          return [n.id, { x: p.x - 108, y: p.y - 50 }]
+          return [n.id, { x: p.x - 108, y: p.y - 33 }]
         }),
       ),
     },

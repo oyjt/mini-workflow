@@ -20,17 +20,17 @@
   --color-sidebar: var(--sidebar);
 }
 :root {
-  --background: #fafafb;
-  --foreground: #20232b;
+  --background: #f8f9fb;
+  --foreground: #151619;
   --card: #fff;
-  --sidebar: #f4f5f8;
-  --muted: #edf0f4;
-  --muted-foreground: #637080;
-  --primary: #365f94;
+  --sidebar: #f1f3f7;
+  --muted: #e7eaf0;
+  --muted-foreground: #626a78;
+  --primary: #17181b;
   --primary-foreground: #fff;
   --destructive: #c23b47;
   --border: #dde1e8;
-  --ring: #7895bc;
+  --ring: #8b80e8;
 }
 .dark {
   --background: #15171c;
@@ -39,11 +39,11 @@
   --sidebar: #1b1e25;
   --muted: #2b303a;
   --muted-foreground: #a4adbd;
-  --primary: #91b0dd;
-  --primary-foreground: #11172c;
+  --primary: #f0f1f4;
+  --primary-foreground: #17181b;
   --destructive: #f87183;
   --border: #363b46;
-  --ring: #91b0dd;
+  --ring: #9f96ef;
 }
 @layer base {
   * {
@@ -66,6 +66,9 @@
   select,
   textarea {
     background: var(--card);
+  }
+  input[type='checkbox'] {
+    accent-color: var(--primary);
   }
   :focus-visible {
     outline: 2px solid var(--ring);
@@ -112,9 +115,12 @@
   padding-inline-start: 1.4rem;
 }
 .run-markdown a {
-  color: var(--primary);
+  color: #2563eb;
   text-decoration: underline;
   overflow-wrap: anywhere;
+}
+.dark .run-markdown a {
+  color: #93c5fd;
 }
 .run-markdown blockquote {
   border-inline-start: 3px solid var(--border);

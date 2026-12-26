@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import { runs } from '../../api/runs.ts'
 import { useWorkflowEvents } from '../../hooks/use-workflow-events.ts'
 import { useRunStore } from '../../stores/run-store.ts'
-import { runLabels } from '../../lib/run-view.ts'
+import { runLabels, elapsed } from '../../lib/run-view.ts'
+import { runUsage } from '../../lib/run-metrics.ts'
+import type { WorkflowRun } from '../../../../src/types.ts'
 import { RunLogPanel } from './run-log-panel.tsx'
 
 function Recent({ id }: { id: string }) {
@@ -27,6 +29,7 @@ function Recent({ id }: { id: string }) {
 /** 编辑器只订阅最近已有的实际运行，绝不模拟进度或改写历史。 */
 export function EditorRecentRun({ workflowId }: { workflowId: string }) {
   const [id, setId] = useState(''),
+    [history, setHistory] = useState<WorkflowRun[]>([]),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -35,7 +38,9 @@ export function EditorRecentRun({ workflowId }: { workflowId: string }) {
       .list()
       .then((list) => {
         if (!closed) {
-          setId(list.find((r) => r.definition.id === workflowId)?.id ?? '')
+          const matching = list.filter((run) => run.definition.id === workflowId)
+          setHistory(matching)
+          setId(matching[0]?.id ?? '')
           setLoading(false)
         }
       })
@@ -49,7 +54,36 @@ export function EditorRecentRun({ workflowId }: { workflowId: string }) {
       closed = true
     }
   }, [workflowId])
-  if (id) return <Recent id={id} />
+  if (id)
+    return (
+      <div className="grid min-h-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(220px,36%)_minmax(0,1fr)]">
+        <section className="rounded-lg border bg-card">
+          <h2 className="border-b px-3 py-2 text-sm font-semibold">工作流运行记录</h2>
+          {history.map((run) => (
+            <button
+              key={run.id}
+              type="button"
+              onClick={() => setId(run.id)}
+              className={
+                'w-full border-b p-3 text-left text-xs hover:bg-muted/50 ' +
+                (id === run.id ? 'bg-muted' : '')
+              }
+            >
+              <strong>{runLabels[run.status]}</strong>
+              <span className="ml-2 text-muted-foreground">
+                {new Date(run.createdAt).toLocaleString()}
+              </span>
+              <p className="mt-1 text-muted-foreground">
+                {(elapsed(run) / 1000).toFixed(2)}s · {runUsage(run).totalTokens ?? '未知'} tokens
+              </p>
+            </button>
+          ))}
+        </section>
+        <section className="min-h-72 rounded-lg border bg-card">
+          <Recent key={id} id={id} />
+        </section>
+      </div>
+    )
   return (
     <div className="p-4 text-xs text-muted-foreground">
       {loading ? '加载执行记录…' : error || '当前工作流暂无执行记录。运行后将在此显示真实事件。'}

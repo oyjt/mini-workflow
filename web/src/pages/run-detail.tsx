@@ -15,15 +15,32 @@ import {
   CheckCircle2,
   Clock,
   CircleAlert,
+  RefreshCw,
+  Copy,
+  Trash2,
+  Layers3,
+  FolderOpen,
+  ChevronDown,
 } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '../components/ui/button.tsx'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../components/ui/dialog.tsx'
+import { workflows } from '../api/client.ts'
+import { copyDocument } from '../lib/import-export.ts'
+import { validateDocument } from '../../../studio/document.ts'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
 import { RunLogPanel } from '../components/workflow/run-log-panel.tsx'
 import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
 import { useRunStore } from '../stores/run-store.ts'
 import { runs } from '../api/runs.ts'
-import { runDocument, runFlow, runLabels, elapsed } from '../lib/run-view.ts'
+import { runDocument, runFlow, runLabels } from '../lib/run-view.ts'
+import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/run-present.ts'
 import {
   failureLabels,
   nodeDuration,
@@ -36,9 +53,49 @@ import {
   ContentView as JsonView,
   ContentActions,
   downloadArtifact,
+  artifactText,
 } from '../components/workflow/run-content.tsx'
 import { timelineNodes } from '../lib/run-view.ts'
 import { statusInfo } from '../nodes/registry.tsx'
+/** 摘要只引用真实执行值，不把长 JSON 或工具凭据复制进时间线。 */
+function briefValue(value: unknown, limit = 115): string {
+  if (value === undefined) return '未记录'
+  if (value === null) return '无'
+  const shorten = (text: string) => {
+    const clean = text.replace(/\s+/g, ' ').trim()
+    return clean.length > limit ? clean.slice(0, limit) + '…' : clean
+  }
+  if (typeof value === 'string') return shorten(value) || '空文本'
+  if (typeof value !== 'object') return String(value)
+  if (Array.isArray(value)) return value.length + ' 项数据'
+  const report = verificationSchema.safeParse(value).data
+  if (report) {
+    const passed = report.checks.filter((check) => check.passed).length
+    const reason = report.checks.find((check) => !check.passed)?.reason ?? report.checks[0]?.reason
+    return shorten(
+      (report.passed ? '通过' : '未通过') +
+        '（' +
+        passed +
+        '/' +
+        report.checks.length +
+        ' 项）' +
+        (reason ? ' · ' + reason : ''),
+    )
+  }
+  if (
+    'url' in value &&
+    typeof value.url === 'string' &&
+    'text' in value &&
+    typeof value.text === 'string'
+  ) {
+    const title = 'title' in value && typeof value.title === 'string' ? value.title : value.url
+    return shorten(title) + ' · 正文 ' + Array.from(value.text).length.toLocaleString() + ' 字'
+  }
+  if ('text' in value && typeof value.text === 'string') return shorten(value.text)
+  if ('url' in value && typeof value.url === 'string') return shorten(value.url)
+  const fields = Object.keys(value)
+  return fields.length ? shorten('结构化字段：' + fields.join('、')) : '空对象'
+}
 function UsageView({ usage }: { usage: Usage }) {
   return (
     <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/30 p-2 text-xs">
@@ -125,8 +182,13 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
     )
   return (
     <section className="space-y-2">
-      <JsonView title={title} value={text ?? value} raw={value} />
-      <ContentActions name={title} value={value} />
+      <JsonView
+        title={title}
+        value={text ?? value}
+        raw={value}
+        previewTabs
+        actions={<ContentActions name={title} value={value} icons />}
+      />
       {value !== null &&
         typeof value === 'object' &&
         'structured' in value &&
@@ -165,6 +227,8 @@ function RunDetailContent() {
   }>({ parent: '', children: [] })
   const children = childResult.parent === id ? childResult.children : []
   const [feedback, setFeedback] = useState('')
+  const [confirm, setConfirm] = useState<'rerun' | 'delete' | null>(null)
+  const [collapsed, setCollapsed] = useState<string[]>([])
   useEffect(() => {
     setFeedback('')
   }, [id])
@@ -203,34 +267,76 @@ function RunDetailContent() {
     }
   }
   const terminal = ['succeeded', 'failed', 'cancelled'].includes(run.status)
-  const timeline = timelineNodes(run, events)
+  const allTimeline = timelineNodes(run, events)
+  const business = allTimeline.filter(
+    ({ node }) => !['start', 'end'].includes(doc.meta[node.id]?.type ?? ''),
+  )
+  const timeline = business.length ? business : allTimeline
   const usage = runUsage(run)
+  const rawInput = artifactText(run.input)
+  const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
+  const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
+  const reports = timeline.flatMap(({ node }) => {
+    const report = verificationSchema.safeParse(node.output ?? node.failure?.detail).data
+    return report ? [report] : []
+  })
+  const verification = reports.length
+    ? reports.every((report) => report.passed)
+      ? '通过'
+      : '未通过'
+    : '未验收'
+  const confirmAction = async () => {
+    if (confirm === 'delete') {
+      await runs.remove([id])
+      navigate('/runs')
+    } else if (confirm === 'rerun') {
+      const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), run.input)
+      navigate('/runs/' + next.id)
+    }
+    setConfirm(null)
+  }
   return (
     <div className="flex h-full flex-col">
-      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-4 py-2">
-        <Link aria-label="返回执行记录" to="/runs">
-          <ArrowLeft size={19} />
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-5 py-2">
+        <Link aria-label="返回执行记录" to="/runs" className="rounded-md border p-1.5">
+          <ArrowLeft size={16} />
         </Link>
-        <span className="font-semibold">{doc.name}</span>
-        <span data-testid="run-status" className="rounded-md bg-muted px-2 py-1 text-xs">
-          {runLabels[run.status]}
-        </span>
-        <span className="hidden text-xs text-muted-foreground sm:block">
-          {doc.version > 0 ? 'v' + doc.version : '冻结快照'} · {(elapsed(run) / 1000).toFixed(2)} s
-        </span>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:ml-auto">
-          {connection === 'connected' ? (
-            <Wifi size={15} className="text-emerald-500" />
-          ) : (
-            <WifiOff size={15} />
+        <h1 className="text-base font-semibold">运行详情</h1>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {terminal && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !canDeleteRun(run)}
+                onClick={() => setConfirm('rerun')}
+              >
+                <RefreshCw size={14} /> 重新运行
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const saved = await workflows.save(copyDocument(doc))
+                    navigate('/workflows/' + saved.definition.id)
+                  })
+                }
+              >
+                <Copy size={14} /> 复制工作流
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-destructive/20 bg-destructive/5 text-destructive hover:text-destructive"
+                disabled={busy || !canDeleteRun(run)}
+                onClick={() => setConfirm('delete')}
+              >
+                <Trash2 size={14} /> 删除
+              </Button>
+            </>
           )}
-          <span>
-            {connection === 'connected'
-              ? '实时连接'
-              : connection === 'connecting'
-                ? '连接中'
-                : '正在重连'}
-          </span>
           {!terminal && (
             <>
               <Button
@@ -239,8 +345,7 @@ function RunDetailContent() {
                 disabled={busy || !['running', 'waiting_approval', 'pending'].includes(run.status)}
                 onClick={() => void action(() => runs.control(id, 'pause'))}
               >
-                <Pause size={15} />
-                暂停
+                <Pause size={15} /> 暂停
               </Button>
               <Button
                 size="sm"
@@ -248,8 +353,7 @@ function RunDetailContent() {
                 disabled={busy || !['paused', 'waiting_approval', 'pending'].includes(run.status)}
                 onClick={() => void action(() => runs.control(id, 'resume'))}
               >
-                <Play size={15} />
-                恢复
+                <Play size={15} /> 恢复
               </Button>
               <Button
                 size="sm"
@@ -257,19 +361,85 @@ function RunDetailContent() {
                 disabled={busy || run.cancelRequested}
                 onClick={() => void action(() => runs.control(id, 'cancel'))}
               >
-                <Square size={15} />
-                取消
+                <Square size={15} /> 取消
               </Button>
             </>
           )}
         </div>
       </div>
+      <section className="m-4 grid shrink-0 gap-3 rounded-xl border bg-muted/30 p-4 xl:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-violet-500/10 text-violet-600">
+            <FolderOpen size={24} />
+          </div>
+          <div className="min-w-0 space-y-2">
+            <h2 className="truncate text-base font-semibold" title={rawInput}>
+              {title}
+            </h2>
+            {urlText && <p className="truncate text-xs text-blue-600">{urlText}</p>}
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded-md bg-muted px-2 py-1 text-xs">{doc.name}</span>
+              <span
+                data-testid="run-status"
+                className={
+                  'rounded-md px-2 py-1 text-xs font-medium ' +
+                  (run.status === 'succeeded'
+                    ? 'bg-emerald-500/10 text-emerald-700'
+                    : 'bg-card text-foreground')
+                }
+              >
+                {runLabels[run.status]}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              开始时间：{startedAtLabel(run.createdAt)} ·{' '}
+              {doc.version > 0 ? 'v' + doc.version : '冻结快照'}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(
+            [
+              ['总耗时', durationLabel(run), Clock],
+              [
+                '总 Token',
+                usage.totalTokens === null
+                  ? '未知'
+                  : usage.totalTokens.toLocaleString() + (usage.partial ? '＊' : ''),
+                Layers3,
+              ],
+              ['业务节点', String(business.length || timeline.length), GitBranch],
+              ['质量验收', verification, ShieldCheck],
+            ] as const
+          ).map(([label, value, Icon]) => (
+            <div
+              key={label}
+              className="flex min-w-20 flex-col items-center justify-center gap-1 rounded-lg border bg-card px-3 py-2.5"
+            >
+              <Icon size={17} className="text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">{label}</span>
+              <strong
+                className={
+                  'text-base ' +
+                  (label === '质量验收' && reports.length
+                    ? verification === '通过'
+                      ? 'text-emerald-600'
+                      : 'text-destructive'
+                    : '')
+                }
+              >
+                {value}
+              </strong>
+            </div>
+          ))}
+        </div>
+      </section>
       {error && (
         <div role="alert" className="border-b bg-card p-2 text-xs text-destructive">
           {error}
         </div>
       )}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card px-4">
         {(
           [
             ['timeline', '时间线', List],
@@ -279,7 +449,13 @@ function RunDetailContent() {
         ).map(([key, label, Icon]) => (
           <Button
             key={key}
-            variant={view === key ? 'secondary' : 'ghost'}
+            variant="ghost"
+            className={
+              'rounded-none border-b-2 px-3 ' +
+              (view === key
+                ? 'border-foreground text-foreground'
+                : 'border-transparent text-muted-foreground')
+            }
             size="sm"
             aria-pressed={view === key}
             onClick={() => {
@@ -291,9 +467,17 @@ function RunDetailContent() {
             {label}
           </Button>
         ))}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {Object.values(run.nodes).filter((node) => node.status === 'succeeded').length} /{' '}
-          {run.definition.nodes.length} 节点成功
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+          {connection === 'connected' ? (
+            <Wifi size={14} className="text-emerald-600" />
+          ) : (
+            <WifiOff size={14} />
+          )}
+          {connection === 'connected'
+            ? '实时连接'
+            : connection === 'connecting'
+              ? '连接中'
+              : '正在重连'}
         </span>
       </div>
       <div
@@ -303,7 +487,7 @@ function RunDetailContent() {
             ? 'grid-cols-1'
             : view === 'dag'
               ? 'grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,35%)]'
-              : 'grid-cols-1 lg:grid-cols-[minmax(280px,34%)_minmax(0,1fr)]')
+              : 'grid-cols-1 lg:grid-cols-[minmax(280px,44%)_minmax(0,1fr)]')
         }
       >
         {view === 'dag' && (
@@ -312,12 +496,9 @@ function RunDetailContent() {
           </div>
         )}
         {view === 'timeline' && (
-          <section className="overflow-auto border-b bg-card p-5 lg:border-b-0 lg:border-r">
-            <h2 className="font-semibold">执行时间线</h2>
-            <p className="mt-1 mb-5 text-xs text-muted-foreground">
-              按真实执行时间排列，重叠时间标记为并行；待执行节点列于末尾。
-            </p>
-            <div className="space-y-1 border-l-2 pl-3">
+          <section className="overflow-auto border-b bg-card p-4 lg:border-b-0 lg:border-r">
+            <h2 className="mb-4 text-sm font-semibold">执行时间线</h2>
+            <div className="space-y-3 border-l-2 border-border pl-4">
               {timeline.map(({ node, startedAt, parallel }) => {
                 const Icon =
                   node.status === 'succeeded'
@@ -325,41 +506,105 @@ function RunDetailContent() {
                     : ['failed', 'uncertain', 'waiting_approval'].includes(node.status)
                       ? CircleAlert
                       : Clock
+                const isCollapsed = collapsed.includes(node.id)
+                const duration = nodeDuration(node)
+                const tokens = reportUsage(node.output ?? node.failure?.detail)?.totalTokens
+                const upstream = Object.entries(node.input?.upstream ?? {})
+                  .filter(([, output]) => output !== node.input?.input)
+                  .slice(0, 2)
+                  .map(
+                    ([key, output]) =>
+                      (doc.meta[key]?.title ?? key) + '：' + briefValue(output, 65),
+                  )
                 return (
-                  <button
-                    key={node.id}
-                    data-node-id={node.id}
-                    aria-label={
-                      (doc.meta[node.id]?.title ?? node.id) + ' ' + statusInfo[node.status].label
-                    }
-                    onClick={() => setSelected(node.id)}
-                    className={
-                      'relative flex w-full items-start gap-3 rounded-lg p-3 text-left transition hover:bg-muted ' +
-                      (selected === node.id ? 'bg-muted ring-1 ring-ring' : '')
-                    }
-                  >
+                  <article key={node.id} className="relative rounded-lg border bg-background p-2.5">
                     <Icon
                       size={18}
-                      className={'mt-0.5 shrink-0 ' + statusInfo[node.status].className}
+                      className={
+                        'absolute -left-7 top-3 rounded-full bg-card ' +
+                        statusInfo[node.status].className
+                      }
                     />
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-medium">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-node-id={node.id}
+                        aria-label={
+                          (doc.meta[node.id]?.title ?? node.id) +
+                          ' ' +
+                          statusInfo[node.status].label
+                        }
+                        onClick={() => setSelected(node.id)}
+                        className={
+                          'min-w-0 flex-1 truncate text-left text-xs font-semibold hover:underline ' +
+                          (selected === node.id ? 'text-primary' : 'text-foreground')
+                        }
+                      >
                         {doc.meta[node.id]?.title ?? node.id}
-                      </p>
-                      <p className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                        <span className={statusInfo[node.status].className}>
-                          {statusInfo[node.status].label}
+                      </button>
+                      {duration !== null && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
+                          {(duration / 1000).toFixed(2)}s
                         </span>
-                        {startedAt !== undefined && (
-                          <span>{new Date(startedAt).toLocaleTimeString()}</span>
-                        )}
-                        {parallel && <span className="rounded bg-muted px-1">并行</span>}
-                        {nodeDuration(node) !== null && (
-                          <span>{((nodeDuration(node) ?? 0) / 1000).toFixed(2)} s</span>
-                        )}
-                      </p>
+                      )}
+                      {tokens !== undefined && tokens !== null && (
+                        <span className="text-[11px] text-muted-foreground">
+                          {tokens.toLocaleString()} tokens
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={isCollapsed ? '展开节点摘要' : '折叠节点摘要'}
+                        aria-expanded={!isCollapsed}
+                        className="rounded p-1 hover:bg-muted"
+                        onClick={() =>
+                          setCollapsed((previous) =>
+                            isCollapsed
+                              ? previous.filter((key) => key !== node.id)
+                              : [...previous, node.id],
+                          )
+                        }
+                      >
+                        <ChevronDown size={14} className={isCollapsed ? '' : 'rotate-180'} />
+                      </button>
                     </div>
-                  </button>
+                    <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                      <span className={statusInfo[node.status].className}>
+                        {statusInfo[node.status].label}
+                      </span>
+                      {startedAt !== undefined && (
+                        <span>{new Date(startedAt).toLocaleTimeString()}</span>
+                      )}
+                      {parallel && <span className="rounded bg-muted px-1">并行</span>}
+                    </div>
+                    {!isCollapsed && (
+                      <div className="mt-2 space-y-2 rounded-md bg-muted/50 p-2 text-xs">
+                        <p className="break-words">
+                          <span className="font-medium">输入：</span>
+                          {node.input === undefined ? '未记录' : briefValue(node.input.input)}
+                        </p>
+                        {upstream.length > 0 && (
+                          <p className="break-words text-muted-foreground">
+                            上游：{upstream.join('；')}
+                          </p>
+                        )}
+                        <p className="break-words">
+                          <span className="font-medium">输出：</span>
+                          {node.output === undefined
+                            ? node.failure?.detail &&
+                              verificationSchema.safeParse(node.failure.detail).success
+                              ? briefValue(node.failure.detail)
+                              : (node.error ?? '未记录')
+                            : briefValue(node.output)}
+                        </p>
+                        {node.failure && (
+                          <p className="text-destructive">
+                            {failureLabels[node.failure.code] ?? node.failure.code}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </article>
                 )
               })}
             </div>
@@ -371,9 +616,9 @@ function RunDetailContent() {
             </details>
           </section>
         )}
-        <aside className="min-w-0 overflow-auto bg-card p-5 sm:p-7">
+        <aside className="min-w-0 overflow-auto bg-card p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">{selected ? '节点详情' : '运行结果'}</h2>
+            <h2 className="text-base font-semibold">{selected ? '节点详情' : '最终结果'}</h2>
             {selected && (
               <Button variant="ghost" size="sm" onClick={() => setSelected('')}>
                 任务结果
@@ -733,6 +978,33 @@ function RunDetailContent() {
           )}
         </aside>
       </div>
+      <Dialog
+        open={confirm !== null}
+        onOpenChange={(open) => {
+          if (!busy && !open) setConfirm(null)
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogTitle>{confirm === 'delete' ? '删除运行记录？' : '重新运行工作流？'}</DialogTitle>
+          <DialogDescription>
+            {confirm === 'delete'
+              ? '仅删除当前终态运行记录，不影响工作流本身；返工谱系仍须完整选择。'
+              : '将用原始任务输入和冻结工作流创建一次新运行，模型调用可能产生费用。'}
+          </DialogDescription>
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>
+              取消
+            </Button>
+            <Button
+              variant={confirm === 'delete' ? 'destructive' : 'default'}
+              disabled={busy}
+              onClick={() => void action(confirmAction)}
+            >
+              {confirm === 'delete' ? '确认删除' : '确认运行'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -36,7 +36,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   const canvas = page.locator('.react-flow')
   await page
     .getByRole('button', { name: /普通任务/ })
-    .dragTo(canvas, { targetPosition: { x: 330, y: 260 } })
+    .dragTo(canvas, { targetPosition: { x: 120, y: 260 } })
   await expect(page.locator('.react-flow__node')).toHaveCount(3)
   const task = page.locator('.react-flow__node').filter({ hasText: '普通任务' }).first()
   const taskId = await task.getAttribute('data-id')
@@ -86,6 +86,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   await expect(page.locator('.react-flow__edge')).toHaveCount(3)
   await page.getByRole('button', { name: '撤销', exact: true }).click()
   await expect(page.locator('.react-flow__node')).toHaveCount(3)
+  await page.getByRole('button', { name: '更多操作' }).click()
   await page.getByRole('button', { name: '校验', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('校验通过')
   await node(page, taskId!).click()
@@ -95,10 +96,11 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   await page.reload()
   await expect(page.getByText('编辑任务', { exact: true })).toBeVisible()
   const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '更多操作' }).click()
   await page.getByRole('button', { name: '导出', exact: true }).click()
   const file = await download
   const path = await file.path()
-  await page.getByRole('link', { name: '工作流', exact: true }).click()
+  await page.getByRole('link', { name: '我的工作流', exact: true }).click()
   await page.locator('input[type=file]').setInputFiles(path!)
   await page.waitForURL(/\/workflows\/w/)
   await expect(page.getByText('编辑任务', { exact: true })).toBeVisible()
@@ -271,7 +273,8 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.locator('[data-node-id=verify]').click()
   await expect(page.getByLabel('验收结果')).toContainText('未通过')
   await expect(page.getByLabel('验收结果')).toContainText('必须有缺失字段')
-  await expect(page.locator('[data-node-id=end]')).toContainText('已跳过')
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(node(page, 'end')).toContainText('已跳过')
   await page.goto(url)
   await node(page, 'verify').click()
   await page.getByLabel('验收方式').selectOption('judge')
@@ -282,8 +285,9 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败', { timeout: 15000 })
   await page.locator('[data-node-id=verify]').click()
-  await expect(page.getByText('模型输出错误', { exact: true })).toBeVisible()
-  await expect(page.locator('[data-node-id=end]')).toContainText('已跳过')
+  await expect(page.locator('main aside').getByText('模型输出错误', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(node(page, 'end')).toContainText('已跳过')
 })
 
 test('正式模板预览、独立创建并保存', async ({ page, request }) => {
@@ -353,7 +357,7 @@ test('人工反馈返工、保留旧失败验收并重新审批', async ({ page,
 
 test('任务首页六类模板直接执行、三视图及批量删除', async ({ page, request, context }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '今天想完成什么任务？' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
   await expect(page.locator('article')).toHaveCount(6)
   await screenshot(page, '05-home')
   const template = page.locator('article').filter({ hasText: '网页分析' })
@@ -379,8 +383,9 @@ test('任务首页六类模板直接执行、三视图及批量删除', async ({
   const observer = await context.newPage()
   await observer.goto('/runs/' + id)
   await expect(observer.getByText('实时连接', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '执行记录', exact: true }).click()
+  await page.getByRole('link', { name: '运行记录', exact: true }).click()
   await page.getByRole('checkbox', { name: '选择 ' + id.slice(0, 8) }).check()
+  await screenshot(page, '10-run-list')
   await page.getByRole('button', { name: '批量删除 (1)' }).click()
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByRole('checkbox', { name: '选择 ' + id.slice(0, 8) })).toHaveCount(0)
@@ -408,7 +413,9 @@ test('真实运行 Markdown 高亮、表格与不可信链接安全展示', asyn
   const run = (await res.json()) as WorkflowRun
   await page.goto('/runs/' + run.id)
   await expect(page.getByTestId('run-status')).toHaveText('成功')
-  await expect(page.getByRole('heading', { name: 'Markdown 标题' })).toBeVisible()
+  await expect(
+    page.locator('.run-markdown').getByRole('heading', { name: 'Markdown 标题', exact: true }),
+  ).toBeVisible()
   await expect(page.locator('.run-markdown table')).toBeVisible()
   await expect(page.locator('.run-markdown .hljs')).toBeVisible()
   await expect(page.getByRole('link', { name: '安全' })).toHaveAttribute(

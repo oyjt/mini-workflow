@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { GitBranch, Workflow, History, Monitor, Moon, Sun, House, Settings } from 'lucide-react'
+import { GitBranch, LayoutGrid, FileText, Monitor, Moon, Sun, House, Settings } from 'lucide-react'
 import { Button } from './components/ui/button.tsx'
+import manifest from '../../package.json'
 
 type Theme = 'light' | 'dark' | 'system'
 function isTheme(value: string | null): value is Theme {
@@ -31,75 +32,65 @@ function ThemeControl() {
       variant="ghost"
       size="sm"
       title="切换主题"
+      className="justify-start text-xs text-muted-foreground"
       onClick={() => setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')}
     >
-      <Icon size={16} />
+      <Icon size={15} />
       {label}
     </Button>
   )
 }
 
+const navItems = [
+  { to: '/', label: '首页', icon: House },
+  { to: '/workflows', label: '我的工作流', icon: LayoutGrid },
+  { to: '/runs', label: '运行记录', icon: FileText },
+  { to: '/settings', label: '设置', icon: Settings },
+]
+
 export function App() {
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 border-b bg-card px-3 py-2 sm:px-5">
-        <div className="order-1 flex items-center gap-2 font-semibold tracking-tight">
-          <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <GitBranch size={18} />
-          </span>
-          <span className="text-sm sm:text-base">Workflow Studio</span>
-          <span className="hidden rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:block">
-            LOCAL
-          </span>
-        </div>
-        <nav className="order-3 flex w-full justify-between gap-1 text-sm sm:order-2 sm:w-auto sm:justify-start">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              'flex items-center gap-2 rounded-md px-3 py-2 ' +
-              (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
-            }
-          >
-            <House size={16} />
-            首页
-          </NavLink>
-          <NavLink
-            to="/workflows"
-            className={({ isActive }) =>
-              'flex items-center gap-2 rounded-md px-3 py-2 ' +
-              (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
-            }
-          >
-            <Workflow size={16} />
-            工作流
-          </NavLink>
-          <NavLink
-            to="/runs"
-            className={({ isActive }) =>
-              'flex items-center gap-2 rounded-md px-3 py-2 ' +
-              (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
-            }
-          >
-            <History size={16} />
-            执行记录
-          </NavLink>
-          <NavLink
-            to="/settings"
-            className={({ isActive }) =>
-              'flex items-center gap-2 rounded-md px-3 py-2 ' +
-              (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
-            }
-          >
-            <Settings size={16} />
-            设置
-          </NavLink>
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden md:flex-row">
+      <aside
+        aria-label="应用侧栏"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar px-3 py-2 md:w-52 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:px-3 md:py-4"
+      >
+        <NavLink
+          to="/"
+          className="flex items-center gap-2 px-2 py-1 text-base font-bold tracking-tight md:mb-6"
+        >
+          <GitBranch size={24} className="text-violet-600 dark:text-violet-400" />
+          mini-workflow
+        </NavLink>
+        <nav
+          aria-label="主导航"
+          className="order-3 flex w-full justify-between gap-1 text-sm md:order-0 md:flex-col md:justify-start"
+        >
+          {navItems.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={to === '/'}
+              className={({ isActive }) =>
+                'flex items-center gap-2 rounded-md px-2.5 py-2.5 whitespace-nowrap md:px-3 ' +
+                (isActive
+                  ? 'bg-muted font-semibold text-foreground'
+                  : 'text-foreground/80 hover:bg-muted')
+              }
+            >
+              <Icon size={17} />
+              {label}
+            </NavLink>
+          ))}
         </nav>
-        <div className="order-2 ml-auto sm:order-3">
+        <div className="ml-auto flex items-center gap-2 md:mt-auto md:ml-0 md:justify-between">
+          <span className="hidden rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground md:inline">
+            v{manifest.version}
+          </span>
           <ThemeControl />
         </div>
-      </header>
-      <main className="min-h-0 flex-1 overflow-auto">
+      </aside>
+      <main className="min-h-0 min-w-0 flex-1 overflow-auto">
         <Outlet />
       </main>
     </div>

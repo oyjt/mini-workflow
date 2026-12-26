@@ -18,10 +18,10 @@ export function Settings() {
     void refresh()
   }, [])
   return (
-    <section className="mx-auto max-w-4xl space-y-5 px-5 py-8 sm:px-8">
+    <section className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-7 sm:py-7">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-semibold">设置</h1>
+          <h1 className="text-2xl font-semibold">设置</h1>
           <p className="mt-2 text-sm text-muted-foreground">查看本地服务配置与实际可用能力。</p>
         </div>
         <Button variant="outline" onClick={() => void refresh()}>
@@ -37,7 +37,7 @@ export function Settings() {
         <p className="text-muted-foreground">加载配置…</p>
       ) : (
         <>
-          <section className="space-y-3 rounded-xl border bg-card p-5">
+          <section className="space-y-3 rounded-xl border bg-card p-4">
             <h2 className="flex items-center gap-2 font-semibold">
               <Bot size={18} />
               模型

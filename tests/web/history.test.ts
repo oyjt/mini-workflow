@@ -4,7 +4,8 @@ import { useEditorStore } from '../../web/src/stores/editor-store.ts'
 describe('编辑器历史', () => {
   it('拖拽仅记录一次，选择/测量/视口不进入历史', () => {
     const s = useEditorStore.getState()
-    s.load(emptyDocument('history'))
+    const initial = emptyDocument('history')
+    s.load(initial)
     s.changeNodes([{ type: 'select', id: 'start', selected: true }])
     s.setViewport({ x: 10, y: 15, zoom: 1 })
     s.changeNodes([{ type: 'position', id: 'start', position: { x: 200, y: 200 }, dragging: true }])
@@ -14,7 +15,7 @@ describe('编辑器历史', () => {
     ])
     expect(useEditorStore.getState().past).toHaveLength(1)
     s.undo()
-    expect(useEditorStore.getState().nodes[0]?.position).toEqual({ x: 80, y: 150 })
+    expect(useEditorStore.getState().nodes[0]?.position).toEqual(initial.layout.nodes.start)
     expect(useEditorStore.getState().viewport.x).toBe(10)
     s.redo()
     expect(useEditorStore.getState().nodes[0]?.position).toEqual({ x: 260, y: 260 })
@@ -34,14 +35,14 @@ describe('编辑器历史', () => {
     expect(useEditorStore.getState().nodes).toHaveLength(2)
     s.undo()
     expect(useEditorStore.getState().nodes).toHaveLength(4)
-    s.layout('TB')
-    expect(useEditorStore.getState().direction).toBe('TB')
+    s.layout('LR')
+    expect(useEditorStore.getState().direction).toBe('LR')
     const nodes = useEditorStore.getState().nodes
-    expect(nodes.find((n) => n.id === 'end')!.position.y).toBeGreaterThan(
-      nodes.find((n) => n.id === 'start')!.position.y,
+    expect(nodes.find((n) => n.id === 'end')!.position.x).toBeGreaterThan(
+      nodes.find((n) => n.id === 'start')!.position.x,
     )
     s.undo()
-    expect(useEditorStore.getState().direction).toBe('LR')
+    expect(useEditorStore.getState().direction).toBe('TB')
   })
   it('历史数量有界, 重做在新编辑后清空', () => {
     const s = useEditorStore.getState()
@@ -66,4 +67,14 @@ it('在线路中插入节点并原子撤销，保留合法 DAG', () => {
   expect(doc.definition.nodes.some((n) => n.executor === 'agent' && !n.idempotent)).toBe(true)
   s.undo()
   expect(s.document().definition.edges).toEqual([{ from: 'start', to: 'end' }])
+})
+
+it('首次居中仅改变视图，手动视口调整仍标记待保存', () => {
+  const s = useEditorStore.getState()
+  s.load(emptyDocument('fit'))
+  s.setViewport({ x: 160, y: 150, zoom: 1 }, false)
+  expect(useEditorStore.getState().dirty).toBe(false)
+  expect(useEditorStore.getState().viewport).toEqual({ x: 160, y: 150, zoom: 1 })
+  s.setViewport({ x: 300, y: 250, zoom: 1.1 })
+  expect(useEditorStore.getState().dirty).toBe(true)
 })

@@ -14,7 +14,7 @@ export function layoutNodes(
   for (const node of nodes) {
     const size = {
       width: node.measured?.width ?? node.width ?? 216,
-      height: node.measured?.height ?? node.height ?? 92,
+      height: node.measured?.height ?? node.height ?? 66,
     }
     sizes.set(node.id, size)
     graph.setNode(node.id, size)
