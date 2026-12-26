@@ -33,6 +33,19 @@ export async function request<T>(
 }
 const path = (id: string) => '/workflows/' + encodeURIComponent(id)
 export const workflows = {
+  templates: () =>
+    request(
+      '/templates',
+      z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          description: z.string(),
+          nodeCount: z.number(),
+        }),
+      ),
+    ),
+  template: (id: string) => request('/templates/' + encodeURIComponent(id), documentSchema),
   aiStatus: () =>
     request(
       '/ai/status',

@@ -24,6 +24,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button.tsx'
 import { workflows } from '../api/client.ts'
 import { copyDocument, importDocument, exportDocument } from '../lib/import-export.ts'
+import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { GenerateDialog } from '../components/workflow/generate-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import type { ParsedDocument } from '../../../studio/document.ts'
@@ -34,6 +35,7 @@ export function WorkflowList() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [query, setQuery] = useState('')
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const [generateOpen, setGenerateOpen] = useState(false)
   const [runningDoc, setRunningDoc] = useState<ParsedDocument | null>(null)
   const [deleting, setDeleting] = useState<ParsedDocument | null>(null)
@@ -80,6 +82,9 @@ export function WorkflowList() {
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setGenerateOpen(true)}>
             <Sparkles size={16} /> AI 生成
+          </Button>
+          <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
+            内置模板
           </Button>
           <input
             ref={upload}
@@ -204,6 +209,11 @@ export function WorkflowList() {
           ))}
         </div>
       )}
+      <TemplateDialog
+        open={templatesOpen}
+        onOpenChange={setTemplatesOpen}
+        onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
+      />
       <GenerateDialog
         open={generateOpen}
         onOpenChange={setGenerateOpen}

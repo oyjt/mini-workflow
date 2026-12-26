@@ -156,6 +156,15 @@ const refinementSchema = z.strictObject({
     .max(24),
 })
 
+export function buildBuiltinDocument(category: Exclude<ReturnType<typeof classifyTask>, 'custom'>) {
+  const template = workflowTemplate(category)
+  return assembleDocument(
+    template.name,
+    template.nodes.map((n) => n.definition),
+    template.edges,
+    Object.fromEntries(template.nodes.map((n) => [n.definition.id, n.meta])),
+  )
+}
 /** 固定模板结构；模型只细化 Agent 指令，不允许偷偷增删审批、验收或工具。 */
 export function buildTemplateDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
