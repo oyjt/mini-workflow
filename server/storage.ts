@@ -73,6 +73,12 @@ export class StudioStore extends SQLiteStore {
         )
       )
         throw new StudioError('存在引用该运行的返工记录，请一并选择相关记录', 409)
+      // 保留父级但删除任何子级都会改变 autoRework 的已存在子运行判断，
+      // 重启可能意外重放模型调用。要求显式选择整个关联谱系。
+      if (
+        all.some((run) => selected.has(run.id) && run.rework && !selected.has(run.rework.parentId))
+      )
+        throw new StudioError('存在关联的上游返工记录，请一并选择整个返工谱系', 409)
       const remove = this.db.prepare('DELETE FROM workflow_runs WHERE id=?')
       for (const id of selected) remove.run(id)
       return selected.size
