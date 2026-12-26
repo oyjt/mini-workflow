@@ -54,7 +54,7 @@ export const workflows = {
         models: z.array(z.string()).default([]),
         skills: z.array(z.string()).default([]),
         webTools: z
-          .object({ search: z.boolean(), fetch: z.enum(['local', 'deepseek']) })
+          .object({ search: z.boolean(), fetch: z.literal('local') })
           .optional(),
       }),
     ),

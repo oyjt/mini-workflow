@@ -295,7 +295,7 @@ function BusinessConfig({
             disabled={config.role === 'reviewer'}
             onChange={(e) => setConfig({ ...config, allowWebSearch: e.target.checked })}
           />
-          允许联网搜索并读取实际来源（DeepSeek Search）
+          启用模型原生联网搜索（服务商须支持）
         </label>
         <p className="text-[11px] text-muted-foreground">
           使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。

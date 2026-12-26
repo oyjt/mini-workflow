@@ -132,6 +132,19 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
         'structured' in value &&
         value.structured !== undefined && <JsonView title="结构化字段" value={value.structured} />}
       {usage && <UsageView usage={usage} />}
+      {value !== null &&
+        typeof value === 'object' &&
+        'nativeSearch' in value &&
+        value.nativeSearch !== null &&
+        typeof value.nativeSearch === 'object' &&
+        'count' in value.nativeSearch && (
+          <p className="text-xs text-muted-foreground">
+            模型原生联网：
+            {typeof value.nativeSearch.count === 'number'
+              ? value.nativeSearch.count + ' 次搜索'
+              : '已请求，服务商未报告完整搜索次数'}
+          </p>
+        )}
       {typeof value === 'object' &&
         value !== null &&
         'model' in value &&

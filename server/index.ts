@@ -5,13 +5,11 @@ import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { configuredModel, configuredModelIds } from './models.ts'
 import { createApp } from './app.ts'
-import { configuredWebTools } from './web-tools.ts'
 
 const store = new StudioStore(process.env.STUDIO_DB ?? '.studio/workflows-v06.sqlite')
 const model = configuredModel()
-const webTools = configuredWebTools()
 const engine = new WorkflowEngine(
-  createRegistry(model, undefined, (id) => configuredModel(process.env, id), webTools),
+  createRegistry(model, undefined, (id) => configuredModel(process.env, id)),
   { store },
 )
 const app = createApp({
@@ -19,7 +17,6 @@ const app = createApp({
   engine,
   model,
   modelIds: configuredModelIds(),
-  webTools: webTools.status,
 })
 app.get('/api/*', (c) => c.json({ error: '接口不存在' }, 404))
 app.use('/assets/*', serveStatic({ root: './web/dist' }))

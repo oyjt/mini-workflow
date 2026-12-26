@@ -79,7 +79,7 @@ export function isPublicAddress(value: string): boolean {
 export function validatePublicAddresses(addresses: string[]) {
   if (addresses.some(isBenchmarkAddress))
     throw new WebpageError(
-      'DNS 返回保留测试地址（可能是代理 Fake-IP）。请配置域名真实 DNS 解析，或显式启用 DeepSeek Fetch；不会连接保留 IP。',
+      'DNS 返回保留测试地址（可能是代理 Fake-IP）。请配置域名真实 DNS 解析；不会连接保留 IP。原生搜索并非指定网页正文读取。',
     )
   if (!addresses.length || addresses.some((address) => !isPublicAddress(address)))
     throw new WebpageError('不允许读取本机、内网或保留 IP 地址')
@@ -106,7 +106,7 @@ export function extractArticle(html: string, url: string) {
 export type ReadArticle = (
   url: string,
   signal: AbortSignal,
-) => Promise<ReturnType<typeof extractArticle> & { provider?: 'deepseek' | 'local' }>
+) => Promise<ReturnType<typeof extractArticle> & { provider?: 'local' }>
 
 /** DNS 查询结果固定到真实连接；每次跳转重新检验，不跟随内网重定向。 */
 export const readArticle: ReadArticle = async (input, signal) => {

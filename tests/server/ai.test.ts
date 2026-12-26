@@ -367,7 +367,12 @@ it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化
         created: 1,
         model: 'fixture-model',
         choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 4,
+          total_tokens: 14,
+          ...(body.enable_search ? { x_tools: { search: { count: 2 } } } : {}),
+        },
       }),
     )
   })
@@ -400,7 +405,26 @@ it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化
       signal: new AbortController().signal,
     })
     expect(result.text).toBe('本地协议测试结果')
-    expect(bodies).toHaveLength(3)
+    const searched = await executeAgent(model, {
+      runId: 'run',
+      nodeId: 'research',
+      attempt: 1,
+      idempotencyKey: 'run:research',
+      input: '搜索公开主题',
+      config: { prompt: '查询最新资料', allowWebSearch: true },
+      upstream: {},
+      signal: new AbortController().signal,
+    })
+    expect(searched.nativeSearch).toEqual({ requested: true, count: 2 })
+    expect(searched.toolResults).toEqual([])
+    expect(bodies).toHaveLength(4)
+    expect(bodies.slice(0, 3).every((body) => !('enable_search' in body))).toBe(true)
+    expect(bodies[3]).toMatchObject({
+      enable_search: true,
+      include_tool_usage: true,
+      reasoning_effort: 'low',
+    })
+    expect(bodies[3]?.tools ?? []).toEqual([])
     expect(bodies[0]?.response_format).toMatchObject({
       type: 'json_schema',
       json_schema: {
