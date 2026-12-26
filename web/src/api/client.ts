@@ -4,9 +4,23 @@ import type { GenerationCategory } from '../../../studio/templates.ts'
 import type { WorkflowDocument } from '../../../studio/document.ts'
 export class ApiError extends Error {
   readonly status: number
-  constructor(message: string, status: number) {
-    super(message)
+  readonly code?: string
+  readonly detail?: unknown
+  constructor(message: string, status: number, code?: string, detail?: unknown) {
+    const budget = z
+      .object({ finishReason: z.literal('length'), maxOutputTokens: z.int().nullable() })
+      .safeParse(detail).data
+    super(
+      budget
+        ? message +
+            '（实际配置预算：' +
+            (budget.maxOutputTokens?.toLocaleString() ?? 'Provider 默认') +
+            ' Token）'
+        : message,
+    )
     this.status = status
+    this.code = code
+    this.detail = detail
   }
 }
 export async function request<T>(
@@ -24,11 +38,12 @@ export async function request<T>(
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   const data: unknown = await res.json()
-  if (!res.ok)
-    throw new ApiError(
-      z.object({ error: z.string() }).safeParse(data).data?.error ?? '请求失败',
-      res.status,
-    )
+  if (!res.ok) {
+    const failure = z
+      .object({ error: z.string(), code: z.string().optional(), detail: z.json().optional() })
+      .safeParse(data).data
+    throw new ApiError(failure?.error ?? '请求失败', res.status, failure?.code, failure?.detail)
+  }
   return schema.parse(data)
 }
 const path = (id: string) => '/workflows/' + encodeURIComponent(id)

@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModel, LanguageModelUsage } from 'ai'
 import { z } from 'zod'
+import { ExecutorFailure } from '../src/executor.ts'
 import { outputTokenBudgetSchema } from '../studio/agent.ts'
 
 /** 只允许服务端登记的模型 ID，所有模型共用可信 Provider 配置。 */
@@ -47,22 +48,31 @@ export function modelMaxOutputTokens(
   nodeBudget?: number | null,
   env = process.env,
 ): number | undefined {
-  const globalValue = env.AI_MAX_OUTPUT_TOKENS?.trim()
-  const fallback =
-    globalValue === 'auto'
-      ? null
-      : outputTokenBudgetSchema.parse(globalValue ? Number(globalValue) : DEFAULT_MAX_OUTPUT_TOKENS)
-  const budgets = z
-    .record(z.string(), outputTokenBudgetSchema)
-    .parse(JSON.parse(env.AI_MODEL_OUTPUT_TOKENS || '{}'))
-  const name = modelName(model)
-  const budget =
-    nodeBudget !== undefined
-      ? outputTokenBudgetSchema.parse(nodeBudget)
-      : Object.hasOwn(budgets, name)
-        ? budgets[name]
-        : fallback
-  return budget ?? undefined
+  try {
+    const globalValue = env.AI_MAX_OUTPUT_TOKENS?.trim()
+    const fallback =
+      globalValue === 'auto'
+        ? null
+        : outputTokenBudgetSchema.parse(
+            globalValue ? Number(globalValue) : DEFAULT_MAX_OUTPUT_TOKENS,
+          )
+    const budgets = z
+      .record(z.string(), outputTokenBudgetSchema)
+      .parse(JSON.parse(env.AI_MODEL_OUTPUT_TOKENS || '{}'))
+    const name = modelName(model)
+    const budget =
+      nodeBudget !== undefined
+        ? outputTokenBudgetSchema.parse(nodeBudget)
+        : Object.hasOwn(budgets, name)
+          ? budgets[name]
+          : fallback
+    return budget ?? undefined
+  } catch {
+    throw new ExecutorFailure(
+      '输出 Token 预算配置错误，请检查节点、模型或 AI_MAX_OUTPUT_TOKENS 设置',
+      { code: 'model_configuration' },
+    )
+  }
 }
 
 /** 仅当前 OpenAI Compatible 连接支持透传扩展参数，不等于服务商一定支持搜索。 */

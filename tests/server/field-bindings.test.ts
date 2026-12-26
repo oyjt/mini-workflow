@@ -155,3 +155,23 @@ it('Agent 无结构化字段配置时拒绝引用 structured', () => {
   ]
   expect(() => validateDocument(doc)).toThrow(/未知结构化输出字段/)
 })
+
+it('Judge 完整证据超过 120,000 字符拒绝；不截断、无模型调用或静默重试', async () => {
+  const { executeVerify } = await import('../../server/verify.ts')
+  const model = response('不应调用')
+  await expect(
+    executeVerify(
+      {
+        ...input,
+        input: { task: '保留要求' },
+        upstream: { a: { text: '证据'.repeat(60000) } },
+        config: { mode: 'judge', source: 'a', criteria: ['原始证据完整'] },
+      },
+      model,
+    ),
+  ).rejects.toMatchObject({
+    message: expect.stringContaining('120,000'),
+    failure: { code: 'input_error' },
+  })
+  expect(model.doGenerateCalls).toHaveLength(0)
+})

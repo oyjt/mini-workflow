@@ -1,0 +1,171 @@
+import { describe, it, expect } from 'vitest'
+import { MockLanguageModelV4 } from 'ai/test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createApp } from '../../server/app.ts'
+import { createRegistry } from '../../server/executors.ts'
+import { WorkflowEngine } from '../../src/engine.ts'
+import { StudioStore } from '../../server/storage.ts'
+import type { WorkflowDefinition } from '../../src/types.ts'
+
+const secret = 'test-secret-Authorization-Bearer-provider-response'
+const usage = {
+  inputTokens: { total: 9, noCache: 9, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 3, text: 3, reasoning: undefined },
+}
+const answer = (text: string, finish: 'stop' | 'length' | 'error' = 'stop') => ({
+  content: [{ type: 'text' as const, text }],
+  finishReason: { unified: finish, raw: finish },
+  usage,
+  warnings: [],
+})
+const broken = () => {
+  const error = new Error(secret)
+  error.name = secret
+  throw error
+}
+async function generate(model: MockLanguageModelV4 | null) {
+  const store = new StudioStore(':memory:')
+  const app = createApp({
+    store,
+    engine: new WorkflowEngine(createRegistry(model), { store }),
+    model,
+  })
+  try {
+    const response = await app.request('http://localhost/api/workflows/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: '设计自定义工作流', category: 'custom' }),
+    })
+    const body = await response.json()
+    expect(store.listDocuments()).toHaveLength(0)
+    expect(store.list()).toHaveLength(0)
+    expect(JSON.stringify(body)).not.toContain(secret)
+    return { status: response.status, body }
+  } finally {
+    store.close()
+  }
+}
+const flow = (executor: 'agent' | 'verify', timeoutMs?: number): WorkflowDefinition => ({
+  id: 'failure-flow',
+  nodes: [
+    {
+      id: 'artifact',
+      executor: 'task',
+      idempotent: true,
+      config: { value: { text: '正文' }, delayMs: 0 },
+    },
+    {
+      id: 'model',
+      executor,
+      ...(timeoutMs ? { timeoutMs } : {}),
+      config:
+        executor === 'agent'
+          ? { prompt: '输出实际结果' }
+          : { mode: 'judge', criteria: ['包含正文'], source: 'artifact' },
+    },
+    { id: 'end', executor: 'end', idempotent: true },
+  ],
+  edges: [
+    { from: 'artifact', to: 'model' },
+    { from: 'model', to: 'end' },
+  ],
+})
+describe('AI 生成及节点安全错误协议', () => {
+  it('生成长度限制、协议、服务、未配置分别返回可操作 code，不泄露请求或原始输出', async () => {
+    const length = await generate(new MockLanguageModelV4({ doGenerate: answer(secret, 'length') }))
+    expect(length.body).toMatchObject({
+      code: 'invalid_output',
+      detail: { finishReason: 'length', maxOutputTokens: 32768, usage: { totalTokens: 12 } },
+    })
+    expect(length.body.error).toContain('长度限制')
+    const invalid = await generate(new MockLanguageModelV4({ doGenerate: answer(secret) }))
+    expect(invalid.body).toMatchObject({ code: 'invalid_output' })
+    const fault = await generate(new MockLanguageModelV4({ doGenerate: async () => broken() }))
+    expect(fault.body).toMatchObject({ code: 'model_error' })
+    expect((await generate(null)).body).toMatchObject({ code: 'model_configuration' })
+  })
+  it.each(['agent', 'verify'] as const)(
+    '%s 截断、服务异常与超时保留失败语义及未知副作用边界',
+    async (executor) => {
+      for (const [model, code] of [
+        [new MockLanguageModelV4({ doGenerate: answer(secret, 'length') }), 'invalid_output'],
+        [new MockLanguageModelV4({ doGenerate: async () => broken() }), 'model_error'],
+      ] as const) {
+        const engine = new WorkflowEngine(createRegistry(model))
+        const run = await engine.execute(engine.createRun(flow(executor)))
+        expect(run.nodes.model?.failure?.code).toBe(code)
+        expect(run.nodes.end?.status).toBe('skipped')
+        expect(JSON.stringify(run)).not.toContain(secret)
+        expect(model.doGenerateCalls).toHaveLength(1)
+      }
+      const slow = new MockLanguageModelV4({
+        doGenerate: async (options) => {
+          await delay(1000, undefined, { signal: options.abortSignal })
+          return answer('正文')
+        },
+      })
+      const engine = new WorkflowEngine(createRegistry(slow))
+      const run = await engine.execute(engine.createRun(flow(executor, 25)))
+      expect(run.nodes.model?.status).toBe('uncertain')
+      expect(run.nodes.model?.failure?.code).toBe('timeout')
+      expect(run.nodes.end?.status).not.toBe('succeeded')
+    },
+  )
+  it.each(['agent', 'verify'] as const)(
+    '%s 模型显式报告 error 不误分类为结构化协议故障',
+    async (executor) => {
+      const engine = new WorkflowEngine(
+        createRegistry(new MockLanguageModelV4({ doGenerate: answer(secret, 'error') })),
+      )
+      const def = flow(executor)
+      if (executor === 'agent')
+        def.nodes[1]!.config = { outputFields: [{ name: 'summary', description: '总结' }] }
+      const run = await engine.execute(engine.createRun(def))
+      expect(run.nodes.model?.failure).toMatchObject({
+        code: 'model_error',
+        detail: { finishReason: 'error', usage: { totalTokens: 12 } },
+      })
+      expect(run.nodes.end?.status).toBe('skipped')
+      expect(JSON.stringify(run)).not.toContain(secret)
+    },
+  )
+  it('取消模型调用不冒充模型故障，且不激活下游', async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        await delay(1000, undefined, { signal: options.abortSignal })
+        return answer('正文')
+      },
+    })
+    const engine = new WorkflowEngine(createRegistry(model))
+    const id = engine.createRun(flow('agent'))
+    const pending = engine.execute(id)
+    for (let i = 0; i < 100 && !model.doGenerateCalls.length; i++) await delay(5)
+    engine.cancel(id)
+    const run = await pending
+    expect(run.nodes.model?.status).toBe('uncertain')
+    expect(run.nodes.model?.failure?.code).toBe('cancelled')
+    expect(run.nodes.end?.status).not.toBe('succeeded')
+  })
+  it('实际工具错误拒绝下游，即使模型随后返回文本', async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [
+            { type: 'tool-call', toolCallId: 'read', toolName: 'read_webpage', input: '{}' },
+          ],
+          finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+          usage,
+          warnings: [],
+        },
+        answer('虚构的文章结果'),
+      ],
+    })
+    const engine = new WorkflowEngine(createRegistry(model, async () => broken()))
+    const def = flow('agent')
+    def.nodes[1]!.config = { prompt: '阅读网页', allowReadWebpage: true }
+    const run = await engine.execute(engine.createRun(def, 'https://example.com'))
+    expect(run.nodes.model?.failure?.code).toBe('tool_error')
+    expect(run.nodes.end?.status).toBe('skipped')
+    expect(JSON.stringify(run)).not.toContain(secret)
+  })
+})

@@ -77,9 +77,19 @@ function agent(
   role: keyof typeof roles,
   skill: (keyof typeof skills)[],
   prompt: string,
+  upstream: string[] = [],
 ): TemplateNode {
   const node = plain(id, 'agent', title)
-  node.definition.config = agentConfigSchema.parse({ role, skills: skill, prompt })
+  // 原任务完整保留；只传直接前驱实际正文，不重复 Start 或运行技术元数据。
+  node.definition.config = agentConfigSchema.parse({
+    role,
+    skills: skill,
+    prompt,
+    bindings: [
+      { name: 'task', source: 'input', path: [] },
+      ...upstream.map((nodeId) => ({ name: nodeId, source: 'upstream', nodeId, path: ['text'] })),
+    ],
+  })
   return node
 }
 function verify(id: string, title: string, config: VerifyConfig): TemplateNode {
@@ -130,6 +140,7 @@ export function workflowTemplate(
         'analyst',
         ['requirements', 'source-check'],
         '综合两个视角，明确依据、冲突、结论、限制与下一步。',
+        ['facts', 'risk'],
       )
       report.definition.config = {
         ...agentConfigSchema.parse(report.definition.config),
@@ -180,13 +191,16 @@ export function workflowTemplate(
             ['requirements'],
             '提取需求、约束、验收标准。',
           ),
-          agent('design', '技术设计', 'architect', ['architecture'], '提供技术方案及模块边界。'),
+          agent('design', '技术设计', 'architect', ['architecture'], '提供技术方案及模块边界。', [
+            'requirements',
+          ]),
           agent(
             'planning',
             '任务规划',
             'analyst',
             ['requirements', 'architecture'],
             '根据设计拆解任务与依赖，明确前后端交付契约。',
+            ['design'],
           ),
           agent(
             'frontend',
@@ -194,6 +208,7 @@ export function workflowTemplate(
             'developer',
             ['test-design'],
             '给出前端实现建议与代码片段。',
+            ['planning'],
           ),
           agent(
             'backend',
@@ -201,6 +216,7 @@ export function workflowTemplate(
             'developer',
             ['test-design'],
             '给出后端实现建议与代码片段。',
+            ['planning'],
           ),
           agent(
             'reviewer',
@@ -208,6 +224,7 @@ export function workflowTemplate(
             'reviewer',
             ['code-review', 'test-design'],
             '独立核对前后端产物，分级列出问题和测试建议。',
+            ['frontend', 'backend'],
           ),
           agent(
             'testing',
@@ -215,6 +232,7 @@ export function workflowTemplate(
             'developer',
             ['test-design'],
             '根据前后端方案与审查输出关键测试、预期结果和未执行项。',
+            ['frontend', 'backend', 'reviewer'],
           ),
           verify('verify', '质量验收', {
             mode: 'judge',
@@ -251,19 +269,25 @@ export function workflowTemplate(
           ['verify', 'end'],
         ),
       }
-    case 'knowledge':
+    case 'knowledge': {
+      const summary = agent(
+        'summary',
+        '知识总结',
+        'researcher',
+        ['source-check'],
+        '依据传入正文和任务要求，输出核心观点、事实、来源链接及限制。',
+      )
+      // 读取节点已保留原始任务、正文及实际来源；手动原文不再随根输入重复。
+      summary.definition.config = agentConfigSchema.parse({
+        ...agentConfigSchema.parse(summary.definition.config),
+        bindings: [{ name: 'article', source: 'upstream', nodeId: 'read', path: [] }],
+      })
       return {
         name: categoryLabels.knowledge,
         nodes: [
           start,
           plain('read', 'read-webpage', '读取公开网页'),
-          agent(
-            'summary',
-            '知识总结',
-            'researcher',
-            ['source-check'],
-            '依据传入正文，输出核心观点、事实、来源链接及限制。',
-          ),
+          summary,
           verify('verify', '正文产物断言', {
             mode: 'assert',
             source: 'summary',
@@ -279,6 +303,7 @@ export function workflowTemplate(
           ['summary', 'end'],
         ),
       }
+    }
     case 'review':
       return {
         name: categoryLabels.review,
@@ -304,6 +329,7 @@ export function workflowTemplate(
             'analyst',
             ['requirements'],
             '去重两份审查意见，输出严重度、位置、依据和建议。',
+            ['correctness', 'security'],
           ),
           verify('verify', '审查报告验收', {
             mode: 'judge',
@@ -331,13 +357,16 @@ export function workflowTemplate(
         nodes: [
           start,
           agent('outline', '内容提纲', 'analyst', ['requirements'], '识别目标受众，输出提纲。'),
-          agent('draft', '内容撰写', 'writer', ['content-edit'], '按提纲和目标受众撰写内容。'),
+          agent('draft', '内容撰写', 'writer', ['content-edit'], '按提纲和目标受众撰写内容。', [
+            'outline',
+          ]),
           agent(
             'reviewer',
             '独立编辑审查',
             'reviewer',
             ['content-edit', 'source-check'],
             '审查文本结构、准确性和语言，列出有证据的问题。',
+            ['draft'],
           ),
           verify('verify', '内容验收', {
             mode: 'judge',

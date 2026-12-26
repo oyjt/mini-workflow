@@ -276,6 +276,7 @@ export function Home() {
         <TaskInputDialog
           open
           title={run.title}
+          webpage={run.id === 'knowledge'}
           onOpenChange={(open) => {
             if (!open) setRun(null)
           }}

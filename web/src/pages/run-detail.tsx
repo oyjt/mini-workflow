@@ -23,6 +23,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { z } from 'zod'
+import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { Button } from '../components/ui/button.tsx'
 import {
   Dialog,
@@ -42,11 +43,13 @@ import { runs } from '../api/runs.ts'
 import { runDocument, runFlow, runLabels } from '../lib/run-view.ts'
 import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/run-present.ts'
 import {
-  failureLabels,
+  failureLabel,
+  failureAdvice,
   nodeDuration,
   reportUsage,
   runUsage,
   verificationSchema,
+  verificationSummary,
   type Usage,
 } from '../lib/run-metrics.ts'
 import {
@@ -89,7 +92,13 @@ function briefValue(value: unknown, limit = 115): string {
     typeof value.text === 'string'
   ) {
     const title = 'title' in value && typeof value.title === 'string' ? value.title : value.url
-    return shorten(title) + ' · 正文 ' + Array.from(value.text).length.toLocaleString() + ' 字'
+    return (
+      shorten(title) +
+      ' · 正文 ' +
+      Array.from(value.text).length.toLocaleString() +
+      ' 字' +
+      ('provider' in value && value.provider === 'manual' ? ' · 用户提供，未独立联网验证' : '')
+    )
   }
   if ('text' in value && typeof value.text === 'string') return shorten(value.text)
   if ('url' in value && typeof value.url === 'string') return shorten(value.url)
@@ -196,6 +205,22 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
       {usage && <UsageView usage={usage} />}
       {value !== null &&
         typeof value === 'object' &&
+        'provider' in value &&
+        value.provider === 'manual' && (
+          <p className="rounded-md bg-muted p-2 text-xs">
+            用户提供原文，未独立联网验证。来源网址仅为用户标记。
+          </p>
+        )}
+      {value !== null &&
+        typeof value === 'object' &&
+        'truncated' in value &&
+        value.truncated === true && (
+          <p className="rounded-md bg-muted p-2 text-xs">
+            网页正文达到长度限制，已截断；总结不代表完整网页内容。
+          </p>
+        )}
+      {value !== null &&
+        typeof value === 'object' &&
         'nativeSearch' in value &&
         value.nativeSearch !== null &&
         typeof value.nativeSearch === 'object' &&
@@ -227,10 +252,12 @@ function RunDetailContent() {
   }>({ parent: '', children: [] })
   const children = childResult.parent === id ? childResult.children : []
   const [feedback, setFeedback] = useState('')
+  const [fallback, setFallback] = useState(false)
   const [confirm, setConfirm] = useState<'rerun' | 'delete' | null>(null)
   const [collapsed, setCollapsed] = useState<string[]>([])
   useEffect(() => {
     setFeedback('')
+    setFallback(false)
   }, [id])
   useWorkflowEvents(id)
   const run = useRunStore((s) => s.run),
@@ -276,15 +303,13 @@ function RunDetailContent() {
   const rawInput = artifactText(run.input)
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
-  const reports = timeline.flatMap(({ node }) => {
-    const report = verificationSchema.safeParse(node.output ?? node.failure?.detail).data
-    return report ? [report] : []
-  })
-  const verification = reports.length
-    ? reports.every((report) => report.passed)
-      ? '通过'
-      : '未通过'
-    : '未验收'
+  const verification = verificationSummary(run)
+  const webpageFailed =
+    run.status === 'failed' &&
+    run.definition.nodes.some(
+      (definition) =>
+        definition.executor === 'read-webpage' && run.nodes[definition.id]?.status === 'failed',
+    )
   const confirmAction = async () => {
     if (confirm === 'delete') {
       await runs.remove([id])
@@ -302,6 +327,12 @@ function RunDetailContent() {
           <ArrowLeft size={16} />
         </Link>
         <h1 className="text-base font-semibold">运行详情</h1>
+        {webpageFailed && (
+          <Button variant="outline" size="sm" onClick={() => setFallback(true)}>
+            粘贴原文重试
+          </Button>
+        )}
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {terminal && (
             <>
@@ -409,7 +440,7 @@ function RunDetailContent() {
                 Layers3,
               ],
               ['业务节点', String(business.length || timeline.length), GitBranch],
-              ['质量验收', verification, ShieldCheck],
+              ['质量验收', verification.label, ShieldCheck],
             ] as const
           ).map(([label, value, Icon]) => (
             <div
@@ -421,15 +452,28 @@ function RunDetailContent() {
               <strong
                 className={
                   'text-base ' +
-                  (label === '质量验收' && reports.length
-                    ? verification === '通过'
+                  (label === '质量验收'
+                    ? verification.label === '验收通过'
                       ? 'text-emerald-600'
-                      : 'text-destructive'
+                      : verification.rejected || verification.abnormal
+                        ? 'text-destructive'
+                        : 'text-foreground'
                     : '')
                 }
               >
-                {value}
+                <span data-testid={label === '质量验收' ? 'verification-status' : undefined}>
+                  {value}
+                </span>
               </strong>
+              {label === '质量验收' && verification.total + verification.skipped > 0 && (
+                <span
+                  data-testid="verification-progress"
+                  className="text-[10px] text-muted-foreground text-center"
+                >
+                  已通过 {verification.passed}/{verification.total} 个
+                  {verification.skipped ? ' · 未激活 ' + verification.skipped : ''}
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -598,9 +642,7 @@ function RunDetailContent() {
                             : briefValue(node.output)}
                         </p>
                         {node.failure && (
-                          <p className="text-destructive">
-                            {failureLabels[node.failure.code] ?? node.failure.code}
-                          </p>
+                          <p className="text-destructive">{failureLabel(node.failure)}</p>
                         )}
                       </div>
                     )}
@@ -725,12 +767,11 @@ function RunDetailContent() {
               </p>
               {node.error && (
                 <p className="rounded-md border border-destructive/50 p-2 text-sm text-destructive">
-                  {node.failure && (
-                    <strong className="block">
-                      {failureLabels[node.failure.code] ?? node.failure.code}
-                    </strong>
-                  )}
+                  {node.failure && <strong className="block">{failureLabel(node.failure)}</strong>}
                   {node.error}
+                  {failureAdvice(node.failure) && (
+                    <span className="mt-1 block text-xs">{failureAdvice(node.failure)}</span>
+                  )}
                 </p>
               )}
               {node.failure?.detail !== undefined && (
@@ -947,8 +988,7 @@ function RunDetailContent() {
                     }}
                   >
                     <strong className="text-destructive">
-                      {doc.meta[n.id]?.title ?? n.id} ·{' '}
-                      {n.failure ? (failureLabels[n.failure.code] ?? n.failure.code) : '执行失败'}
+                      {doc.meta[n.id]?.title ?? n.id} · {failureLabel(n.failure)}
                     </strong>
                     <p className="mt-1 text-muted-foreground">{n.error}</p>
                   </button>
@@ -978,6 +1018,21 @@ function RunDetailContent() {
           )}
         </aside>
       </div>
+      {fallback && (
+        <TaskInputDialog
+          title={doc.name}
+          open={fallback}
+          onOpenChange={setFallback}
+          webpage
+          manualFirst
+          initialUrl={urlText ?? ''}
+          initialTask={typeof run.input === 'string' && rawInput !== urlText ? run.input : ''}
+          onRun={async (input) => {
+            const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), input)
+            navigate('/runs/' + next.id)
+          }}
+        />
+      )}
       <Dialog
         open={confirm !== null}
         onOpenChange={(open) => {

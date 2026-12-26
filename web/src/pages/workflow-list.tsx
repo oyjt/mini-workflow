@@ -219,6 +219,7 @@ export function WorkflowList() {
       {runningDoc && (
         <TaskInputDialog
           title={runningDoc.name}
+          webpage={runningDoc.definition.nodes.some((node) => node.executor === 'read-webpage')}
           open={true}
           onOpenChange={(open) => {
             if (!open) setRunningDoc(null)

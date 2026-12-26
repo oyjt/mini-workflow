@@ -437,14 +437,23 @@ export class WorkflowEngine {
       const timedOut = signal.reason instanceof TimeoutError
       const message = timedOut
         ? '节点执行超时'
-        : error instanceof Error
-          ? error.message
-          : String(error)
+        : signal.aborted
+          ? '节点执行已取消'
+          : error instanceof Error
+            ? error.message
+            : String(error)
       const uncertain =
         error instanceof UncertainExecutionError || (signal.aborted && !definition.idempotent)
       if (signal.aborted && !timedOut) {
         const status = uncertain ? 'uncertain' : 'cancelled'
-        return { id, attempt, status, error: message, attemptStatus: status }
+        return {
+          id,
+          attempt,
+          status,
+          error: message,
+          attemptStatus: status,
+          failure: { code: 'cancelled' },
+        }
       }
       if (
         !(error instanceof ExecutorFailure) &&
@@ -457,6 +466,7 @@ export class WorkflowEngine {
           status: 'retry_wait',
           error: message,
           attemptStatus: uncertain ? 'uncertain' : 'failed',
+          ...(timedOut ? { failure: { code: 'timeout' } } : {}),
         }
       const status = uncertain ? 'uncertain' : 'failed'
       return {
@@ -465,7 +475,11 @@ export class WorkflowEngine {
         status,
         error: message,
         attemptStatus: status,
-        ...(!signal.aborted && error instanceof ExecutorFailure ? { failure: error.failure } : {}),
+        ...(timedOut
+          ? { failure: { code: 'timeout' } }
+          : !signal.aborted && error instanceof ExecutorFailure
+            ? { failure: error.failure }
+            : {}),
       }
     } finally {
       if (timer) clearTimeout(timer)

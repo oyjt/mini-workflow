@@ -11,7 +11,7 @@ import {
 import { executeAgent } from './ai.ts'
 import { configuredModel, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
-import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
+import { readWorkflowArticle, readArticle, WebpageError, type ReadArticle } from './webpage.ts'
 import type { LanguageModel } from 'ai'
 
 /** Studio 真实 Agent 仅使用已配置模型；不开放 Shell、文件系统或外部写入。 */
@@ -54,9 +54,31 @@ export function createRegistry(
         throw Error('sum 需要数字数组')
       return value.reduce<number>((sum, x) => sum + (typeof x === 'number' ? x : 0), 0)
     })
-    .register('read-webpage', async ({ input, signal }) => articleReader(inputUrl(input), signal))
+    .register('read-webpage', async ({ input, signal }) => {
+      try {
+        return await readWorkflowArticle(input, articleReader, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        throw new ExecutorFailure(
+          error instanceof WebpageError ? error.message : '网页读取失败，请检查网络或粘贴正文',
+          {
+            code:
+              error instanceof WebpageError && error.kind === 'invalid_input'
+                ? 'input_error'
+                : 'tool_error',
+            detail: {
+              tool: 'read-webpage',
+              reason: error instanceof WebpageError ? error.kind : 'request_error',
+            },
+          },
+        )
+      }
+    })
     .register('agent', async (ctx) => {
-      const config = agentConfigSchema.parse(ctx.config)
+      const parsed = agentConfigSchema.safeParse(ctx.config)
+      if (!parsed.success)
+        throw new ExecutorFailure('Agent 节点配置不合法，请检查配置', { code: 'input_error' })
+      const config = parsed.data
       const selected = config.model ? resolveModel?.(config.model) : model
       if (!selected)
         throw new ExecutorFailure('未配置 Agent 模型或模型不在服务端白名单', {
@@ -74,7 +96,10 @@ export function createRegistry(
       }
     })
     .register('verify', (ctx) => {
-      const config = verifyConfigSchema.parse(ctx.config)
+      const parsed = verifyConfigSchema.safeParse(ctx.config)
+      if (!parsed.success)
+        throw new ExecutorFailure('验收节点配置不合法，请检查配置', { code: 'input_error' })
+      const config = parsed.data
       const selected =
         config.mode === 'judge' ? (config.model ? resolveModel?.(config.model) : model) : undefined
       return executeVerify(ctx, selected ?? undefined)
