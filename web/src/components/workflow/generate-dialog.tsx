@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { Sparkles, LoaderCircle } from 'lucide-react'
 import {
   Dialog,
@@ -9,8 +9,6 @@ import {
 } from '../ui/dialog.tsx'
 import { Button } from '../ui/button.tsx'
 import { workflows } from '../../api/client.ts'
-import { ReactFlowProvider, WorkflowCanvas } from './workflow-canvas.tsx'
-import { toFlow } from '../../lib/adapter.ts'
 import type { ParsedDocument } from '../../../../studio/document.ts'
 
 import {
@@ -21,6 +19,7 @@ import {
   type GenerationCategory,
 } from '../../../../studio/templates.ts'
 
+const DraftPreview = lazy(() => import('./draft-preview.tsx'))
 export function GenerateDialog({
   open,
   onOpenChange,
@@ -158,9 +157,9 @@ export function GenerateDialog({
         )}
         {draft && (
           <div className="h-64 rounded border" aria-label="生成工作流预览">
-            <ReactFlowProvider>
-              <WorkflowCanvas readonly flow={toFlow(draft)} />
-            </ReactFlowProvider>
+            <Suspense fallback={<p className="p-3 text-xs">正在加载预览…</p>}>
+              <DraftPreview document={draft} />
+            </Suspense>
           </div>
         )}
         <DialogFooter>

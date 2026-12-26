@@ -300,3 +300,53 @@ test('正式模板预览、独立创建并保存', async ({ page, request }) => 
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('保存成功')
 })
+
+test('人工反馈返工、保留旧失败验收并重新审批', async ({ page, request }) => {
+  const doc = emptyDocument('reworkE2E', '反馈返工')
+  doc.definition.nodes.splice(
+    1,
+    0,
+    defaultNode('agent', 'writer'),
+    {
+      ...defaultNode('verify', 'verify'),
+      config: {
+        mode: 'assert',
+        source: 'writer',
+        assertions: [{ label: '结果必须完成', path: ['text'], op: 'eq', value: '完成' }],
+      },
+    },
+    defaultNode('approval', 'approval'),
+  )
+  for (const [i, type] of ['writer', 'verify', 'approval'].entries()) {
+    doc.meta[type] = {
+      type: type === 'writer' ? 'agent' : (type as 'verify' | 'approval'),
+      title: type,
+    }
+    doc.layout.nodes[type] = { x: 240 + i * 260, y: 100 }
+  }
+  doc.definition.edges = [
+    { from: 'start', to: 'writer' },
+    { from: 'writer', to: 'verify' },
+    { from: 'verify', to: 'approval' },
+    { from: 'approval', to: 'end' },
+  ]
+  expect((await request.post('/api/workflows', { data: doc })).status()).toBe(201)
+  await page.goto('/workflows/reworkE2E')
+  await execute(page, '任务')
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
+  const first = page.url().split('/').at(-1)!
+  await node(page, 'writer').click()
+  await page.getByLabel('返工反馈').fill('明确修改为完成')
+  await page.getByRole('button', { name: '重新执行该节点及下游' }).click()
+  await expect(page).not.toHaveURL(new RegExp(first))
+  await expect(page.getByTestId('run-status')).toHaveText('待审批', { timeout: 15000 })
+  await expect(page.getByText('返工第 1 轮', { exact: false })).toBeVisible()
+  await node(page, 'approval').click()
+  await page.getByRole('button', { name: '批准', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  const original = await (await request.get('/api/runs/' + first)).json()
+  expect(original.status).toBe('failed')
+  expect(original.nodes.verify.failure.code).toBe('acceptance_failed')
+  await page.getByRole('link', { name: '查看上一版及验收结果' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
+})

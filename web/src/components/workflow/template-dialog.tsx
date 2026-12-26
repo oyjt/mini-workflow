@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
 import { workflows } from '../../api/client.ts'
 import { Button } from '../ui/button.tsx'
 import {
@@ -8,9 +8,8 @@ import {
   DialogDescription,
   DialogFooter,
 } from '../ui/dialog.tsx'
-import { ReactFlowProvider, WorkflowCanvas } from './workflow-canvas.tsx'
-import { toFlow } from '../../lib/adapter.ts'
 import type { ParsedDocument } from '../../../../studio/document.ts'
+const DraftPreview = lazy(() => import('./draft-preview.tsx'))
 export function TemplateDialog({
   open,
   onOpenChange,
@@ -75,9 +74,9 @@ export function TemplateDialog({
         {draft ? (
           <>
             <div className="h-72 border rounded">
-              <ReactFlowProvider>
-                <WorkflowCanvas readonly flow={toFlow(draft)} />
-              </ReactFlowProvider>
+              <Suspense fallback={<p className="p-3 text-xs">正在加载预览…</p>}>
+                <DraftPreview document={draft} />
+              </Suspense>
             </div>
             <p>
               {draft.name} · {draft.definition.nodes.length} 节点
