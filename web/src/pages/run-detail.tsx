@@ -1,7 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff, Copy } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '../components/ui/button.tsx'
@@ -123,6 +123,9 @@ function RunDetailContent() {
   const { setCenter } = useReactFlow()
   const [showLogs, setShowLogs] = useState(true)
   const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const [children, setChildren] = useState<{ id: string; status: string }[]>([])
+  const [feedback, setFeedback] = useState('')
   useWorkflowEvents(id)
   const run = useRunStore((s) => s.run),
     events = useRunStore((s) => s.events),
@@ -260,6 +263,68 @@ function RunDetailContent() {
               </Button>
             )}
           </div>
+          {run.rework && (
+            <div className="mb-3 rounded border p-2 text-xs space-y-1">
+              <p>
+                返工第 {run.rework.round} 轮 · {run.rework.automatic ? '自动' : '人工'} ·{' '}
+                {run.rework.target}
+              </p>
+              <p>反馈：{run.rework.feedback}</p>
+              <p>复用节点：{run.rework.reused.join('、')}</p>
+              <Link className="text-primary" to={'/runs/' + run.rework.parentId}>
+                查看上一版及验收结果
+              </Link>
+            </div>
+          )}
+          {terminal && run.status !== 'cancelled' && (
+            <div className="mb-3 space-y-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void action(async () => setChildren(await runs.children(id)))}
+              >
+                查看返工记录
+              </Button>
+              {children.map((child) => (
+                <Link
+                  key={child.id}
+                  className="block text-xs text-primary"
+                  to={'/runs/' + child.id}
+                >
+                  后续返工 · {runLabels[child.status as keyof typeof runLabels] ?? child.status}
+                </Link>
+              ))}
+            </div>
+          )}
+          {terminal && run.status !== 'cancelled' && def?.executor === 'agent' && (
+            <div className="mb-3 rounded border p-2 space-y-2">
+              <label className="block text-xs">
+                人工反馈返工
+                <textarea
+                  aria-label="返工反馈"
+                  className="w-full rounded border p-2"
+                  maxLength={4000}
+                  value={feedback}
+                  onChange={(e) => setFeedback(e.target.value)}
+                />
+              </label>
+              <Button
+                disabled={busy || !feedback.trim()}
+                size="sm"
+                onClick={() =>
+                  void action(async () => {
+                    const child = await runs.rework(id, selected, feedback)
+                    navigate('/runs/' + child.id)
+                  })
+                }
+              >
+                重新执行该节点及下游
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                将产生新运行，原结果、验收及审批历史不变。
+              </p>
+            </div>
+          )}
           {node && def ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between">

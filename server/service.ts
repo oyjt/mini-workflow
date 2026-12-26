@@ -5,6 +5,7 @@ import { StudioError } from './storage.ts'
 import type { JsonValue, WorkflowRun } from '../src/types.ts'
 import { z } from 'zod'
 import { isRunTerminal } from '../src/state.ts'
+import { createRework } from './rework.ts'
 
 /** 服务只协调入口与生命周期，所有运行迁移经过 Core。 */
 export class StudioService {
@@ -57,17 +58,61 @@ export class StudioService {
     const task = resume ? this.engine.resume(id) : this.engine.execute(id)
     this.active.set(id, task)
     void task
+      .then((run) => this.autoRework(run))
       .catch((e) =>
         console.error('运行异常，请重启后恢复：', e instanceof Error ? e.message : '未知错误'),
       )
       .finally(() => this.active.delete(id))
     return this.read(id)
   }
+  rework(
+    parentId: string,
+    target: string,
+    feedback: string,
+    automatic = false,
+    maxRounds = 3,
+  ): WorkflowRun {
+    if (!this.aiConfigured) throw new StudioError('请先配置 AI 模型')
+    const child = createRework(
+      this.store,
+      this.read(parentId),
+      target,
+      feedback,
+      automatic,
+      maxRounds,
+    )
+    return this.launch(child.id)
+  }
+  private autoRework(run: WorkflowRun) {
+    if (run.status !== 'failed') return
+    // 仅真实验收不通过触发已由用户配置的返工；协议错误、模型错误、未知副作用均不会自动触发。
+    for (const node of run.definition.nodes) {
+      if (node.executor !== 'verify' || run.nodes[node.id]?.failure?.code !== 'acceptance_failed')
+        continue
+      const policy = verifyConfigSchema.parse(node.config).rework
+      if (
+        !policy ||
+        (run.rework?.round ?? 0) >= policy.maxRounds ||
+        this.store.list().some((child) => child.rework?.parentId === run.id)
+      )
+        continue
+      const detail = run.nodes[node.id]?.failure?.detail
+      const feedback =
+        '验收未通过，请依据下列真实逐项报告改进：' + JSON.stringify(detail).slice(0, 3800)
+      try {
+        this.rework(run.id, policy.target, feedback, true, policy.maxRounds)
+      } catch (error) {
+        console.error('自动返工安全边界拒绝：', error instanceof Error ? error.message : '未知错误')
+      }
+      break
+    }
+  }
   /** 重启只恢复确定可继续的任务，不跳过人工核实或自动重放未知副作用。 */
   recover() {
     for (const id of this.engine.interruptedIds()) this.engine.recover(id)
     for (const run of this.store.list()) {
       if (run.status === 'pending') this.launch(run.id)
+      if (run.status === 'failed') this.autoRework(run)
       // 对崩溃自动标记为 paused 的运行保留人工恢复按钮，明确暂停边界。
     }
   }

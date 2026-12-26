@@ -108,6 +108,15 @@ export interface NodeRun {
   reconciliation?: StoredReconciliation
 }
 
+export interface ReworkLineage {
+  parentId: string
+  rootId: string
+  round: number
+  target: string
+  feedback: string
+  reused: string[]
+  automatic: boolean
+}
 export interface WorkflowRun {
   id: string
   status: RunStatus
@@ -115,6 +124,7 @@ export interface WorkflowRun {
   input: JsonValue
   /** 可选的不可变运行元数据；Core 不解释客户端展示内容。 */
   metadata?: JsonValue
+  rework?: ReworkLineage
   nodes: Record<string, NodeRun>
   maxConcurrency: number
   createdAt: number

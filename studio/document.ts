@@ -196,6 +196,16 @@ export function validateDocument(input: unknown): ParsedDocument {
         throw Error('验收来源必须是直接上游节点：' + n.id)
       if (!doc.definition.edges.some((e) => e.to === n.id))
         throw Error('验收节点必须连接待核验产物')
+      if (config.rework) {
+        const target = doc.definition.nodes.find((node) => node.id === config.rework!.target)
+        if (
+          !target ||
+          target.executor !== 'agent' ||
+          agentConfigSchema.parse(target.config).allowReadWebpage ||
+          !doc.definition.edges.some((e) => e.from === target.id && e.to === n.id)
+        )
+          throw Error('自动返工目标必须为直接上游的无网页工具 Agent：' + n.id)
+      }
       if (n.retry || (config.mode === 'judge' && n.idempotent))
         throw Error('验收节点不自动重试，Judge 不可声明幂等')
     }

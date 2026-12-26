@@ -77,6 +77,7 @@ export const agentConfigSchema = z
     localSkills: z.array(idSchema).max(8).default([]),
     bindings: z.array(bindingSchema).max(32).default([]),
     outputFields: z.array(outputFieldSchema).max(12).default([]),
+    revision: z.strictObject({ feedback: z.string().max(4000), previous: z.json() }).optional(),
     maxOutputTokens: z.int().min(128).max(32000).optional(),
     systemPrompt: z.string().max(8000).default(''),
     model: modelIdSchema.optional(),
@@ -101,6 +102,10 @@ export const agentConfigSchema = z
       })
   })
 
+export const reworkPolicySchema = z.strictObject({
+  target: idSchema,
+  maxRounds: z.int().min(1).max(3),
+})
 const assertBase = { label: z.string().trim().min(1).max(200), path: pathSchema }
 export const assertionSchema = z.discriminatedUnion('op', [
   z.strictObject({ ...assertBase, op: z.literal('exists') }),
@@ -122,11 +127,13 @@ export const verifyConfigSchema = z.discriminatedUnion('mode', [
   z.strictObject({
     mode: z.literal('assert'),
     source: idSchema.optional(),
+    rework: reworkPolicySchema.optional(),
     assertions: z.array(assertionSchema).min(1).max(20),
   }),
   z.strictObject({
     mode: z.literal('judge'),
     source: idSchema.optional(),
+    rework: reworkPolicySchema.optional(),
     model: modelIdSchema.optional(),
     criteria: z.array(z.string().trim().min(1).max(500)).min(1).max(12),
   }),

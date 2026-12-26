@@ -336,6 +336,50 @@ function BusinessConfig({
             ))}
           </select>
         </label>
+        <label className="block text-xs">
+          自动返工目标
+          <select
+            aria-label="自动返工目标"
+            className={control + ' mt-1'}
+            value={config.rework?.target ?? ''}
+            onChange={(e) =>
+              setConfig({
+                ...config,
+                rework: e.target.value
+                  ? { target: e.target.value, maxRounds: config.rework?.maxRounds ?? 1 }
+                  : undefined,
+              })
+            }
+          >
+            <option value="">不自动返工</option>
+            {parents
+              .filter((parent) => parent.data.meta.type === 'agent')
+              .map((parent) => (
+                <option key={parent.id} value={parent.id}>
+                  {parent.data.meta.title}
+                </option>
+              ))}
+          </select>
+        </label>
+        {config.rework && (
+          <label className="block text-xs">
+            返工上限（1–3）
+            <input
+              aria-label="返工上限"
+              className={control + ' mt-1'}
+              type="number"
+              min={1}
+              max={3}
+              value={config.rework.maxRounds}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  rework: { ...config.rework!, maxRounds: Number(e.target.value) },
+                })
+              }
+            />
+          </label>
+        )}
         {config.mode === 'assert' ? (
           <>
             <JsonField

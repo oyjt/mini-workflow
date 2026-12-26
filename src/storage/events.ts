@@ -16,7 +16,12 @@ export function deriveEvents(before: WorkflowRun | undefined, after: WorkflowRun
       ...(nodeId ? { nodeId } : {}),
     })
   }
-  if (!before) add('run_created', { status: after.status, definition: after.definition.id })
+  if (!before)
+    add('run_created', {
+      status: after.status,
+      definition: after.definition.id,
+      ...(after.rework ? { rework: { ...after.rework } } : {}),
+    })
   else if (before.status !== after.status)
     add('run_status', { from: before.status, to: after.status })
   if (before?.pauseRequested !== after.pauseRequested && after.pauseRequested)
