@@ -137,3 +137,63 @@ it('SQLite 重启恢复已创建 pending 子运行，不重复生成返工记录
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('协议异常后可只手动重新执行 Judge，不重复 Agent 调用且重新审批', async () => {
+  const store = new StudioStore(':memory:'),
+    model = fixture([
+      '完成',
+      '非法 JSON',
+      JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '已完成', evidence: '完成' }],
+      }),
+    ])
+  const engine = new WorkflowEngine(createRegistry(model), { store }),
+    service = new StudioService(store, engine, true)
+  try {
+    const source = definition(false)
+    source.definition.nodes.find((n) => n.id === 'verify')!.config = {
+      mode: 'judge',
+      source: 'agent',
+      criteria: ['完成'],
+    }
+    const doc = store.createDocument(source),
+      first = service.start(doc.definition.id, doc.version, null)
+    await wait(() => store.read(first.id).status === 'failed')
+    expect(store.read(first.id).nodes.verify?.failure?.code).toBe('invalid_output')
+    const child = service.rework(first.id, 'verify', '重试协议故障')
+    await wait(() => store.read(child.id).status === 'waiting_approval')
+    expect(store.read(child.id).nodes.agent?.attempts).toBe(0)
+    expect(store.read(child.id).nodes.verify?.attempts).toBe(1)
+    expect(model.doGenerateCalls).toHaveLength(3)
+    expect(store.read(first.id).status).toBe('failed')
+    engine.cancel(child.id)
+  } finally {
+    store.close()
+  }
+})
+it('没有模型也可手动重执行确定性任务，拒绝 Start/End/Approval 目标', async () => {
+  const store = new StudioStore(':memory:'),
+    engine = new WorkflowEngine(createRegistry(null), { store }),
+    service = new StudioService(store, engine, false)
+  try {
+    const doc = emptyDocument('plainRework')
+    doc.definition.nodes.push(defaultNode('script', 'data'))
+    doc.meta.data = { type: 'script', title: '数据' }
+    doc.layout.nodes.data = { x: 200, y: 0 }
+    doc.definition.edges = [
+      { from: 'start', to: 'data' },
+      { from: 'data', to: 'end' },
+    ]
+    const saved = store.createDocument(doc),
+      first = service.start(saved.definition.id, saved.version, '值')
+    await wait(() => store.read(first.id).status === 'succeeded')
+    for (const id of ['start', 'end'])
+      expect(() => service.rework(first.id, id, '不允许')).toThrow(/仅支持/)
+    const child = service.rework(first.id, 'data', '重新计算')
+    await wait(() => store.read(child.id).status === 'succeeded')
+    expect(store.read(child.id).nodes.start?.attempts).toBe(0)
+    expect(store.read(child.id).nodes.data?.attempts).toBe(1)
+  } finally {
+    store.close()
+  }
+})

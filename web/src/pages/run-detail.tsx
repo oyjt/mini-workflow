@@ -1,6 +1,6 @@
 import { useReactFlow } from '@xyflow/react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff, Copy } from 'lucide-react'
 import { z } from 'zod'
@@ -150,8 +150,15 @@ function RunDetailContent() {
   const [showLogs, setShowLogs] = useState(true)
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const [children, setChildren] = useState<{ id: string; status: string }[]>([])
+  const [childResult, setChildren] = useState<{
+    parent: string
+    children: { id: string; status: string }[]
+  }>({ parent: '', children: [] })
+  const children = childResult.parent === id ? childResult.children : []
   const [feedback, setFeedback] = useState('')
+  useEffect(() => {
+    setFeedback('')
+  }, [id])
   useWorkflowEvents(id)
   const run = useRunStore((s) => s.run),
     events = useRunStore((s) => s.events),
@@ -307,7 +314,11 @@ function RunDetailContent() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void action(async () => setChildren(await runs.children(id)))}
+                onClick={() =>
+                  void action(async () =>
+                    setChildren({ parent: id, children: await runs.children(id) }),
+                  )
+                }
               >
                 查看返工记录
               </Button>
@@ -322,35 +333,39 @@ function RunDetailContent() {
               ))}
             </div>
           )}
-          {terminal && run.status !== 'cancelled' && def?.executor === 'agent' && (
-            <div className="mb-3 rounded border p-2 space-y-2">
-              <label className="block text-xs">
-                人工反馈返工
-                <textarea
-                  aria-label="返工反馈"
-                  className="w-full rounded border p-2"
-                  maxLength={4000}
-                  value={feedback}
-                  onChange={(e) => setFeedback(e.target.value)}
-                />
-              </label>
-              <Button
-                disabled={busy || !feedback.trim()}
-                size="sm"
-                onClick={() =>
-                  void action(async () => {
-                    const child = await runs.rework(id, selected, feedback)
-                    navigate('/runs/' + child.id)
-                  })
-                }
-              >
-                重新执行该节点及下游
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                将产生新运行，原结果、验收及审批历史不变。
-              </p>
-            </div>
-          )}
+          {terminal &&
+            run.status !== 'cancelled' &&
+            def?.executor &&
+            ['agent', 'verify', 'task', 'script', 'condition'].includes(def.executor) && (
+              <div className="mb-3 rounded border p-2 space-y-2">
+                <label className="block text-xs">
+                  人工反馈 / 重执行依据
+                  <textarea
+                    aria-label="返工反馈"
+                    className="w-full rounded border p-2"
+                    maxLength={4000}
+                    value={feedback}
+                    onChange={(e) => setFeedback(e.target.value)}
+                  />
+                </label>
+                <Button
+                  disabled={busy || !feedback.trim()}
+                  size="sm"
+                  onClick={() =>
+                    void action(async () => {
+                      const child = await runs.rework(id, selected, feedback)
+                      navigate('/runs/' + child.id)
+                    })
+                  }
+                >
+                  重新执行该节点及下游
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  将产生新运行，原结果、验收及审批历史不变。只有 Agent
+                  消费反馈；其它节点保留依据并使用原配置重新执行，Judge 将再次调用模型。
+                </p>
+              </div>
+            )}
           {node && def ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between">

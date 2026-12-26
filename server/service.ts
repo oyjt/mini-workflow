@@ -72,7 +72,6 @@ export class StudioService {
     automatic = false,
     maxRounds = 3,
   ): WorkflowRun {
-    if (!this.aiConfigured) throw new StudioError('请先配置 AI 模型')
     const child = createRework(
       this.store,
       this.read(parentId),
@@ -80,6 +79,7 @@ export class StudioService {
       feedback,
       automatic,
       maxRounds,
+      this.aiConfigured,
     )
     return this.launch(child.id)
   }

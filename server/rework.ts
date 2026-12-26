@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { compileGraph } from '../src/graph.ts'
-import { agentConfigSchema } from '../studio/agent.ts'
+import { agentConfigSchema, verifyConfigSchema } from '../studio/agent.ts'
 import type { NodeRun, WorkflowRun } from '../src/types.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 
@@ -12,6 +12,7 @@ export function createRework(
   feedback: string,
   automatic: boolean,
   maxRounds = 3,
+  aiConfigured = true,
 ): WorkflowRun {
   if (!['failed', 'succeeded'].includes(previous.status) || previous.cancelRequested)
     throw new StudioError('仅支持已结束且未取消的运行返工')
@@ -29,13 +30,32 @@ export function createRework(
   if (round > Math.min(3, maxRounds)) throw new StudioError('已达到返工次数上限')
   const graph = compileGraph(previous.definition)
   const selected = graph.nodes.get(target)
-  if (selected?.executor !== 'agent' || agentConfigSchema.parse(selected.config).allowReadWebpage)
-    throw new StudioError('只能返工无网页工具的真实 Agent 节点')
+  const manualTargets = ['agent', 'verify', 'task', 'script', 'condition']
+  if (
+    !selected ||
+    !manualTargets.includes(selected.executor ?? '') ||
+    (automatic && selected.executor !== 'agent') ||
+    (selected.executor === 'agent' && agentConfigSchema.parse(selected.config).allowReadWebpage)
+  )
+    throw new StudioError(
+      '仅支持手工重执行无网页工具 Agent、Verify 或确定性数据节点；自动返工仅支持 Agent',
+    )
   if (!['succeeded', 'failed'].includes(previous.nodes[target]?.status ?? ''))
     throw new StudioError('目标节点必须已完成尝试')
   const rerun = new Set([target])
   for (const id of graph.order)
     if (graph.incoming.get(id)!.some((e) => rerun.has(e.from))) rerun.add(id)
+  if (
+    !aiConfigured &&
+    [...rerun].some((id) => {
+      const node = graph.nodes.get(id)!
+      return (
+        node.executor === 'agent' ||
+        (node.executor === 'verify' && verifyConfigSchema.parse(node.config).mode === 'judge')
+      )
+    })
+  )
+    throw new StudioError('重新执行包含 AI 节点，请先配置模型')
   const safeExecutors = ['agent', 'verify', 'end', 'start', 'task', 'script', 'condition']
   for (const id of rerun) {
     if (previous.nodes[id]?.attemptHistory?.some((attempt) => attempt.status === 'uncertain'))
@@ -72,14 +92,18 @@ export function createRework(
     }
     reused.push(id)
   }
-  const original = previous.nodes[target]?.output ?? null
-  if (JSON.stringify(original).length > 64000) throw new StudioError('上一版产物超过返工上下文限制')
   const definition = structuredClone(previous.definition)
   const def = definition.nodes.find((node) => node.id === target)!
-  def.config = agentConfigSchema.parse({
-    ...agentConfigSchema.parse(def.config),
-    revision: { feedback, previous: original },
-  })
+  // 只有真实 Agent 消费反馈。Verify 或纯数据重执行保持原配置，反馈保留在 lineage 作为明确依据。
+  if (def.executor === 'agent') {
+    const original = previous.nodes[target]?.output ?? null
+    if (JSON.stringify(original).length > 64000)
+      throw new StudioError('上一版产物超过返工上下文限制')
+    def.config = agentConfigSchema.parse({
+      ...agentConfigSchema.parse(def.config),
+      revision: { feedback, previous: original },
+    })
+  }
   compileGraph(definition)
   const now = Date.now()
   const run: WorkflowRun = {
