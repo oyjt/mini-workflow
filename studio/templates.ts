@@ -37,11 +37,18 @@ export const categoryExamples: Record<Exclude<TaskCategory, 'custom'>, string> =
 /** 优先明确类别；自动模式只做透明的关键词路由，未命中仍允许自由生成。 */
 export function classifyTask(prompt: string, category: GenerationCategory = 'auto'): TaskCategory {
   if (category !== 'auto') return category
+  if (
+    /技术方案评估|架构评估|方案对比|技术选型|technical evaluation|technology assessment/i.test(
+      prompt,
+    )
+  )
+    return 'evaluation'
+  if (/深度研究|深度调研|deep research|research report/i.test(prompt)) return 'research'
   if (/软件开发|软件研发|全栈|前后端|研发流程|software development|full.?stack/i.test(prompt))
     return 'software'
   if (/代码审查|代码评审|安全审计|code review|review code|git diff/i.test(prompt)) return 'review'
   if (
-    /知识收集|知识整理|网页阅读|文章总结|公开文章|知识检索|article|research|https?:\/\//i.test(
+    /知识收集|知识整理|网页分析|网页阅读|文章总结|公开文章|知识检索|article|research|https?:\/\//i.test(
       prompt,
     )
   )

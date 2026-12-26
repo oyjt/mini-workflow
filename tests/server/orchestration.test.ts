@@ -324,18 +324,27 @@ describe('角色、技能、模型与模板', () => {
     expect(configuredModelIds(env)).toEqual(['m1', 'm2'])
     expect(configuredModel(env, 'unknown')).toBeUndefined()
   })
-  it('四类模板分类、精确节点 ID、合法 DAG、验收与审批结构不可由模型篡改', () => {
+  it('六类模板分类、精确节点 ID、合法 DAG、验收与审批结构不可由模型篡改', () => {
     const prompts = {
       software: '软件研发前后端',
       knowledge: '知识收集',
       review: '代码审查',
       content: '内容生产',
+      research: '深度研究',
+      evaluation: '技术方案评估',
     } as const
     for (const [category, prompt] of Object.entries(prompts))
       expect(classifyTask(prompt)).toBe(category)
     expect(classifyTask('未知任务', 'review')).toBe('review')
     expect(classifyTask('你好，请安排我的行程')).toBe('custom')
-    for (const category of ['software', 'knowledge', 'review', 'content'] as const) {
+    for (const category of [
+      'software',
+      'knowledge',
+      'review',
+      'content',
+      'research',
+      'evaluation',
+    ] as const) {
       const t = workflowTemplate(category)
       const agents = t.nodes
         .filter((n) => n.meta.type === 'agent')
