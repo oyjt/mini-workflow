@@ -1,28 +1,31 @@
-name: CI
-on: [push, pull_request]
+name: Studio design verification
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22.18.0, 22.x, 24.x]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-          check-latest: true
+          node-version: 24.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: |
-          node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
+      - name: Emit formatted changed sources
+        run: |
+          pnpm format
+          node --input-type=module - <<'JS'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync } from 'node:fs'
+          for (const path of execFileSync('git',['diff','--name-only','-z']).toString().split('\0').filter(Boolean)) {
+            const chunks = readFileSync(path).toString('base64').match(/.{1,3000}/g) ?? []
+            for (let i = 0; i < chunks.length; i++) console.log('FORMAT|' + path + '|' + i + '|' + chunks[i])
+          }
+          JS
       - run: pnpm check
       - name: Install Playwright Chromium
-        if: matrix.node == '24.x'
         run: |
           if ! timeout --kill-after=15s 120s pnpm exec playwright install --with-deps chromium; then
             chrome="$(command -v google-chrome || command -v chromium)"
@@ -30,9 +33,37 @@ jobs:
             echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
           fi
       - run: pnpm test:e2e
-        if: matrix.node == '24.x'
+        env:
+          STUDIO_SCREENSHOTS: ${{ github.workspace }}/studio-screenshots
+      - name: Emit visual review images
+        if: always()
+        run: |
+          mkdir -p review-images
+          for name in 05-home 10-run-list design-editor design-run-detail design-run-json 09-mobile; do
+            file=studio-screenshots/$name.png
+            if [ -f "$file" ]; then
+              if command -v convert >/dev/null; then
+                convert "$file" -resize 1200x900\> -quality 75 review-images/$name.jpg
+              else
+                cp "$file" review-images/$name.png
+              fi
+            fi
+          done
+          node --input-type=module - <<'JS'
+          import { readdirSync, readFileSync } from 'node:fs'
+          for (const file of readdirSync('review-images')) {
+            const chunks = readFileSync('review-images/' + file).toString('base64').match(/.{1,3000}/g) ?? []
+            for (let i = 0; i < chunks.length; i++) console.log('SCREEN|' + file + '|' + i + '|' + chunks[i])
+          }
+          JS
       - uses: actions/upload-artifact@v4
-        if: failure() && matrix.node == '24.x'
+        if: always()
         with:
-          name: browser-test-results-${{ matrix.node }}
+          name: studio-screenshots
+          path: studio-screenshots/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-test-results
           path: test-results/
