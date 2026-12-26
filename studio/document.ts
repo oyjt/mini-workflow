@@ -174,14 +174,32 @@ export function validateDocument(input: unknown): ParsedDocument {
           !doc.definition.edges.some((e) => e.from === binding.nodeId && e.to === n.id)
         )
           throw Error('变量必须引用直接上游节点：' + binding.name)
-        if (
-          parent.executor === 'agent' &&
-          binding.path[0] === 'structured' &&
-          binding.path.length > 1
-        ) {
-          const fields = agentConfigSchema.parse(parent.config ?? {}).outputFields
-          if (!fields.some((field) => field.name === binding.path[1]) || binding.path.length > 2)
-            throw Error('未知结构化输出字段：' + binding.name)
+        if (parent.executor === 'agent' && binding.path.length) {
+          const key = binding.path[0]
+          if (
+            ![
+              'text',
+              'structured',
+              'finishReason',
+              'steps',
+              'model',
+              'role',
+              'usage',
+              'tools',
+              'toolResults',
+            ].includes(String(key))
+          )
+            throw Error('未知 Agent 输出字段：' + binding.name)
+          if (key === 'structured') {
+            const fields = agentConfigSchema.parse(parent.config ?? {}).outputFields
+            if (
+              !fields.length ||
+              (binding.path.length > 1 &&
+                !fields.some((field) => field.name === binding.path[1])) ||
+              binding.path.length > 2
+            )
+              throw Error('未知结构化输出字段：' + binding.name)
+          }
         }
       }
       if (n.idempotent || n.retry)

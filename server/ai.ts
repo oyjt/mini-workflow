@@ -247,9 +247,10 @@ export async function generateWorkflow(
         ...options,
         output: Output.object({ schema: refinementSchema }),
       })
+      if (result.finishReason !== 'stop') throw Error('模型未正常结束，不能生成工作流')
       return buildTemplateDocument(selected, result.output)
     } catch (error) {
-      if (!NoObjectGeneratedError.isInstance(error)) throw error
+      if (!NoObjectGeneratedError.isInstance(error) || error.finishReason !== 'stop') throw error
       return buildTemplateDocument(selected, extractJson(error.text ?? ''))
     }
   }
@@ -275,9 +276,10 @@ export async function generateWorkflow(
   } as const
   try {
     const result = await generateText({ ...options, output: Output.object({ schema: planSchema }) })
+    if (result.finishReason !== 'stop') throw Error('模型未正常结束，不能生成工作流')
     return buildGeneratedDocument(result.output)
   } catch (error) {
-    if (!NoObjectGeneratedError.isInstance(error)) throw error
+    if (!NoObjectGeneratedError.isInstance(error) || error.finishReason !== 'stop') throw error
     return buildGeneratedDocument(extractJson(error.text ?? ''))
   }
 }
@@ -399,6 +401,16 @@ export async function executeAgent(
         },
       })
     })
+  if (result.finishReason !== 'stop')
+    throw new ExecutorFailure('Agent 未正常结束，产物不完整：' + result.finishReason, {
+      code: result.finishReason === 'error' ? 'model_error' : 'invalid_output',
+      detail: {
+        model: modelName(model),
+        finishReason: result.finishReason,
+        usage: measuredUsage(result.totalUsage),
+        toolResults,
+      },
+    })
   let structured: Record<string, string> | undefined
   if (outputSchema) {
     try {
@@ -406,7 +418,7 @@ export async function executeAgent(
     } catch {
       throw new ExecutorFailure('Agent 结构化输出不符合字段协议', {
         code: 'invalid_output',
-        detail: { model: modelName(model), usage: measuredUsage(result.totalUsage) },
+        detail: { model: modelName(model), usage: measuredUsage(result.totalUsage), toolResults },
       })
     }
   }

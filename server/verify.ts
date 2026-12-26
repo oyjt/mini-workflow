@@ -139,13 +139,20 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       output: Output.object({ schema: judgeSchema }),
     })
     usage = measuredUsage(result.totalUsage)
+    if (result.finishReason !== 'stop')
+      throw new ExecutorFailure('验收模型未正常结束：' + result.finishReason, {
+        code: result.finishReason === 'error' ? 'model_error' : 'invalid_output',
+        detail: { model: modelName(model), usage, finishReason: result.finishReason },
+      })
     verdict = result.output
   } catch (error) {
     ctx.signal.throwIfAborted()
+    if (error instanceof ExecutorFailure) throw error
     if (NoObjectGeneratedError.isInstance(error)) {
       usage = measuredUsage(error.usage)
       // 兼容忽略 response_format 的模型：兼容解析后仍须通过 Schema 与证据校验。
       try {
+        if (error.finishReason !== 'stop') throw Error('验收未正常结束')
         verdict = judgeSchema.parse(extractJson(error.text ?? ''))
       } catch {
         verdict = undefined

@@ -81,3 +81,56 @@ it('本地 Markdown allowlist 不读取 symlink 或越界标识符', () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('模型报告 length 即使非空也不能当作成功；验收兼容解析同样不能通过', async () => {
+  const { executeVerify } = await import('../../server/verify.ts')
+  const length = (text: string) =>
+    new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [{ type: 'text', text }],
+          finishReason: { unified: 'length', raw: 'length' },
+          usage: {
+            inputTokens: { total: 2, noCache: 2, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 3, text: 3, reasoning: undefined },
+          },
+          warnings: [],
+        },
+      ],
+    })
+  await expect(
+    executeAgent(length('未完成片段'), { ...input, config: { prompt: '任务' } }),
+  ).rejects.toMatchObject({
+    failure: {
+      code: 'invalid_output',
+      detail: { usage: { totalTokens: 5 }, finishReason: 'length' },
+    },
+  })
+  const verdict = { checks: [{ criterionId: 0, passed: true, evidence: 'value', reason: '通过' }] }
+  for (const text of [
+    JSON.stringify(verdict),
+    'Markdown\n```json\n' + JSON.stringify(verdict) + '\n```',
+  ])
+    await expect(
+      executeVerify({ ...input, config: { mode: 'judge', criteria: ['存在依据'] } }, length(text)),
+    ).rejects.toMatchObject({ failure: { code: 'invalid_output' } })
+})
+it('Agent 无结构化字段配置时拒绝引用 structured', () => {
+  const doc = emptyDocument('knownfields')
+  doc.definition.nodes.push(defaultNode('agent', 'a'), {
+    ...defaultNode('agent', 'b'),
+    config: {
+      bindings: [{ name: 'result', source: 'upstream', nodeId: 'a', path: ['structured'] }],
+    },
+  })
+  for (const id of ['a', 'b']) {
+    doc.meta[id] = { type: 'agent', title: id }
+    doc.layout.nodes[id] = { x: 200, y: 0 }
+  }
+  doc.definition.edges = [
+    { from: 'start', to: 'a' },
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'end' },
+  ]
+  expect(() => validateDocument(doc)).toThrow(/未知结构化输出字段/)
+})
