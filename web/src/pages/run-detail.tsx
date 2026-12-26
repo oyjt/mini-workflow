@@ -114,6 +114,12 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
     return (
       <div className="space-y-2">
         <VerificationView value={value} />
+        {typeof value === 'object' &&
+          value !== null &&
+          'model' in value &&
+          typeof value.model === 'string' && (
+            <p className="text-xs text-muted-foreground">模型：{value.model}</p>
+          )}
         {usage && <UsageView usage={usage} />}
       </div>
     )
