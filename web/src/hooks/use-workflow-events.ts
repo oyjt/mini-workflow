@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ApiError } from '../api/client.ts'
 import { eventSchema, runSchema, runs } from '../api/runs.ts'
 import { useRunStore } from '../stores/run-store.ts'
 /** EventSource 原生重连自动携带 Last-Event-ID；刷新重新补齐持久化历史。 */
@@ -15,7 +16,10 @@ export function useWorkflowEvents(id: string) {
         if (!closed && !eventSnapshotReceived) s.snapshot(run)
       })
       .catch((e) => {
-        if (!closed) s.setError(e instanceof Error ? e.message : '加载运行失败')
+        if (!closed) {
+          s.setError(e instanceof Error ? e.message : '加载运行失败')
+          if (e instanceof ApiError && e.status === 404) source.close()
+        }
       })
     const source = new EventSource('/api/runs/' + encodeURIComponent(id) + '/events')
     source.onopen = () => {
@@ -24,6 +28,14 @@ export function useWorkflowEvents(id: string) {
     source.onerror = () => {
       if (!closed) s.setConnection('disconnected')
     }
+    source.addEventListener('deleted', () => {
+      source.close()
+      if (!closed) {
+        s.reset(id)
+        s.setError('运行记录已删除')
+        s.setConnection('disconnected')
+      }
+    })
     source.addEventListener('workflow', (event: MessageEvent<string>) => {
       if (closed) return
       try {

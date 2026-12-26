@@ -1,263 +1,174 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '../components/ui/dialog.tsx'
-import { runs } from '../api/runs.ts'
-import { runLabels } from '../lib/run-view.ts'
-import type { WorkflowRun } from '../../../src/types.ts'
-import {
-  Workflow,
-  Search,
-  Plus,
-  Upload,
-  Download,
-  Copy,
-  Trash2,
   ArrowUpRight,
+  BookOpen,
+  Braces,
+  FileCheck2,
+  FilePenLine,
+  FlaskConical,
+  Globe2,
+  Play,
   Sparkles,
 } from 'lucide-react'
-import { useEffect, useState, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Button } from '../components/ui/button.tsx'
 import { workflows } from '../api/client.ts'
-import { copyDocument, importDocument, exportDocument } from '../lib/import-export.ts'
-import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
+import { runs } from '../api/runs.ts'
+import { Button } from '../components/ui/button.tsx'
 import { GenerateDialog } from '../components/workflow/generate-dialog.tsx'
+import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
-import type { ParsedDocument } from '../../../studio/document.ts'
+import { classifyTask, categoryLabels } from '../../../studio/templates.ts'
 
-export function WorkflowList() {
-  const [recent, setRecent] = useState<WorkflowRun[]>([])
-  const [docs, setDocs] = useState<ParsedDocument[]>([]),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(''),
-    [query, setQuery] = useState('')
-  const [templatesOpen, setTemplatesOpen] = useState(false)
-  const [generateOpen, setGenerateOpen] = useState(false)
-  const [runningDoc, setRunningDoc] = useState<ParsedDocument | null>(null)
-  const [deleting, setDeleting] = useState<ParsedDocument | null>(null)
-  const upload = useRef<HTMLInputElement>(null)
+const icons = {
+  research: BookOpen,
+  evaluation: FlaskConical,
+  software: Braces,
+  knowledge: Globe2,
+  review: FileCheck2,
+  content: FilePenLine,
+}
+type Template = Awaited<ReturnType<typeof workflows.templates>>[number]
+export function Home() {
   const navigate = useNavigate()
-  const refresh = async () => {
-    try {
-      const [docs, history] = await Promise.all([workflows.list(), runs.list()])
-      setDocs(docs)
-      setRecent(history)
-      setError('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }
+  const [templates, setTemplates] = useState<Template[]>([])
+  const [prompt, setPrompt] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [generate, setGenerate] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [run, setRun] = useState<Template | null>(null)
   useEffect(() => {
-    void refresh()
+    void workflows
+      .templates()
+      .then(setTemplates)
+      .catch((e) => setError(String(e)))
+      .finally(() => setLoading(false))
   }, [])
-  const action = async (fn: () => Promise<unknown>) => {
-    try {
-      await fn()
-      await refresh()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败')
-    }
-  }
-  const filtered = docs.filter((d) =>
-    (d.name + ' ' + d.definition.id).toLowerCase().includes(query.toLowerCase()),
-  )
   return (
-    <section className="mx-auto max-w-6xl px-7 py-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-primary">
-            WORKSPACE / DAG
+    <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-8">
+      <div className="mx-auto max-w-3xl space-y-3 text-center">
+        <div className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">
+          <Sparkles size={14} /> Workflow Studio
+        </div>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">今天想完成什么任务？</h1>
+        <p className="text-sm text-muted-foreground sm:text-base">
+          描述目标，AI 帮你匹配并编排工作流；也可以直接使用下方的内置模板。
+        </p>
+        <div className="rounded-2xl border bg-card p-3 text-left shadow-sm focus-within:border-ring">
+          <textarea
+            aria-label="任务描述"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            maxLength={8000}
+            placeholder="例如：帮我分析一篇网页，或者制定完整的软件研发方案…"
+            className="min-h-20 w-full resize-y border-0 bg-transparent! p-3 text-sm outline-none focus-visible:outline-none sm:text-base"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1">
+            <span className="text-xs text-muted-foreground">
+              {prompt.trim()
+                ? '任务类别：' + categoryLabels[classifyTask(prompt)]
+                : '执行前预览并确认工作流'}
+            </span>
+            <Button disabled={prompt.trim().length < 5} onClick={() => setGenerate(true)}>
+              <Sparkles /> AI 生成
+            </Button>
           </div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">工作流</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            用 AI 生成、编辑或选择工作流，执行指定任务。
+        </div>
+      </div>
+      <div className="mt-8 flex items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">内置工作流</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            按任务选择真实可执行的模板。直接运行不创建工作流副本。
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setGenerateOpen(true)}>
-            <Sparkles size={16} /> AI 生成
-          </Button>
-          <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
-            内置模板
-          </Button>
-          <input
-            ref={upload}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file)
-                void action(async () => {
-                  const saved = await workflows.save(await importDocument(file))
-                  navigate('/workflows/' + saved.definition.id)
-                })
-              e.target.value = ''
-            }}
-          />
-          <Button variant="outline" onClick={() => upload.current?.click()}>
-            <Upload size={16} />
-            导入 JSON
-          </Button>
-          <Button asChild>
-            <Link to="/workflows/new">
-              <Plus size={16} />
-              创建工作流
-            </Link>
-          </Button>
-        </div>
-      </div>
-      <div className="mt-7 flex items-center justify-between">
-        <div className="flex w-72 items-center gap-2 rounded-lg border bg-card px-3">
-          <Search size={16} className="text-muted-foreground" />
-          <input
-            aria-label="搜索工作流"
-            placeholder="搜索工作流"
-            className="w-full min-w-0 bg-transparent! py-2.5 text-sm outline-none"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-        <span className="text-xs text-muted-foreground">{filtered.length} 个工作流</span>
+        <Button asChild variant="outline">
+          <Link to="/workflows">
+            我的工作流 <ArrowUpRight />
+          </Link>
+        </Button>
       </div>
       {error && (
-        <div
-          role="alert"
-          className="mt-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
-        >
+        <p role="alert" className="mt-4 text-sm text-destructive">
           {error}
-        </div>
+        </p>
       )}
       {loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">加载中…</div>
-      ) : filtered.length === 0 ? (
-        <div className="mt-6 grid min-h-65 place-items-center rounded-xl border border-dashed bg-card text-center">
-          <div>
-            <Workflow className="mx-auto mb-3 text-muted-foreground" size={32} />
-            <h2 className="font-medium">{query ? '没有匹配结果' : '还没有工作流'}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              创建或导入一个工作流，开始构建 DAG。
-            </p>
-          </div>
-        </div>
+        <p className="py-10 text-center text-sm text-muted-foreground">加载模板…</p>
       ) : (
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((doc) => (
-            <article
-              key={doc.definition.id}
-              className="rounded-xl border bg-card p-4 shadow-sm transition hover:border-primary/50"
-            >
-              <Link
-                to={'/workflows/' + doc.definition.id}
-                className="group flex items-start justify-between gap-3"
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {templates.map((template) => {
+            const Icon = icons[template.id as keyof typeof icons] ?? Sparkles
+            return (
+              <article
+                key={template.id}
+                className="flex flex-col gap-2 rounded-xl border bg-card p-4"
               >
-                <div className="flex items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <Workflow size={21} />
+                <div className="flex items-center justify-between">
+                  <span className="grid size-9 place-items-center rounded-lg bg-muted text-primary">
+                    <Icon size={20} />
                   </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate font-semibold">{doc.name}</h2>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      v{doc.version} ·{' '}
-                      {recent.find((r) => r.definition.id === doc.definition.id)
-                        ? runLabels[
-                            recent.find((r) => r.definition.id === doc.definition.id)!.status
-                          ]
-                        : '未运行'}{' '}
-                      · {doc.definition.nodes.length} 节点 · {doc.definition.edges.length} 连线
-                    </div>
-                  </div>
+                  <span className="text-xs text-muted-foreground">{template.nodeCount} 个节点</span>
                 </div>
-                <ArrowUpRight
-                  size={15}
-                  className="text-muted-foreground group-hover:text-primary"
-                />
-              </Link>
-              <div className="mt-5 flex flex-wrap items-center gap-1 border-t pt-3">
-                <Button size="sm" variant="outline" onClick={() => setRunningDoc(doc)}>
-                  运行
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void action(() => workflows.save(copyDocument(doc)))}
-                >
-                  <Copy size={14} />
-                  复制
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => exportDocument(doc)}>
-                  <Download size={14} />
-                  导出
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ml-auto text-destructive"
-                  onClick={() => setDeleting(doc)}
-                >
-                  <Trash2 size={14} />
-                  删除
-                </Button>
-              </div>
-            </article>
-          ))}
+                <h3 className="font-semibold">{template.title}</h3>
+                <p className="flex-1 text-sm leading-relaxed text-muted-foreground">
+                  {template.description}
+                </p>
+                <div className="flex flex-wrap gap-2 border-t pt-3">
+                  <Button size="sm" onClick={() => setRun(template)}>
+                    <Play /> 运行
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setPreview(template.id)}>
+                    预览
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      try {
+                        const saved = await workflows.save(await workflows.template(template.id))
+                        navigate('/workflows/' + saved.definition.id)
+                      } catch (e) {
+                        setError(String(e))
+                      }
+                    }}
+                  >
+                    编辑副本
+                  </Button>
+                </div>
+              </article>
+            )
+          })}
         </div>
       )}
-      <TemplateDialog
-        open={templatesOpen}
-        onOpenChange={setTemplatesOpen}
-        onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
-      />
-      <GenerateDialog
-        open={generateOpen}
-        onOpenChange={setGenerateOpen}
-        onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
-      />
-      {runningDoc && (
-        <TaskInputDialog
-          title={runningDoc.name}
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) setRunningDoc(null)
-          }}
-          onRun={async (input) => {
-            const run = await runs.start(runningDoc.definition.id, runningDoc.version, input)
-            navigate('/runs/' + run.id)
-          }}
+      {generate && (
+        <GenerateDialog
+          open
+          onOpenChange={setGenerate}
+          initialPrompt={prompt}
+          onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
         />
       )}
-      <Dialog
-        open={Boolean(deleting)}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null)
-        }}
-      >
-        <DialogContent showCloseButton={false}>
-          <DialogTitle>删除工作流？</DialogTitle>
-          <DialogDescription>删除「{deleting?.name}」模板，已保存运行不受影响。</DialogDescription>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleting(null)}>
-              取消
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                const doc = deleting
-                setDeleting(null)
-                if (doc) void action(() => workflows.remove(doc))
-              }}
-            >
-              确认删除
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {preview && (
+        <TemplateDialog
+          open
+          initialTemplate={preview}
+          onOpenChange={(open) => {
+            if (!open) setPreview(null)
+          }}
+          onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
+        />
+      )}
+      {run && (
+        <TaskInputDialog
+          open
+          title={run.title}
+          onOpenChange={(open) => {
+            if (!open) setRun(null)
+          }}
+          onRun={async (input) => navigate('/runs/' + (await runs.startTemplate(run.id, input)).id)}
+        />
+      )}
     </section>
   )
 }

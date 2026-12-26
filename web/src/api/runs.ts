@@ -5,6 +5,7 @@ import type {
   JsonValue,
   ReconciliationDecision,
 } from '../../../src/types.ts'
+import type { ParsedDocument } from '../../../studio/document.ts'
 import { request } from './client.ts'
 export const runSchema = z.custom<WorkflowRun>(
   (value) =>
@@ -29,6 +30,12 @@ export const eventSchema = z.custom<WorkflowEvent>(
 )
 const path = (id: string) => '/runs/' + encodeURIComponent(id)
 export const runs = {
+  remove: (ids: string[]) =>
+    request('/runs/delete', z.object({ deleted: z.number() }), 'POST', { ids }),
+  startTemplate: (category: string, input: JsonValue) =>
+    request('/runs/template/' + encodeURIComponent(category), runSchema, 'POST', { input }),
+  startDraft: (document: ParsedDocument, input: JsonValue) =>
+    request('/runs/draft', runSchema, 'POST', { document, input }),
   list: () => request('/runs', z.array(runSchema)),
   get: (id: string, signal?: AbortSignal) => request(path(id), runSchema, 'GET', undefined, signal),
   start: (id: string, version: number, input: JsonValue = null) =>

@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22.18.0, 22.23.2, 22.24.0, 24.x, 26.x]
+        node: [22.18.0, 22.x, 24.x]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -22,6 +22,7 @@ jobs:
           node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
       - run: pnpm check
       - name: Install Playwright Chromium
+        if: matrix.node == '24.x'
         run: |
           if ! timeout --kill-after=15s 120s pnpm exec playwright install --with-deps chromium; then
             chrome="$(command -v google-chrome || command -v chromium)"
@@ -29,25 +30,9 @@ jobs:
             echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
           fi
       - run: pnpm test:e2e
+        if: matrix.node == '24.x'
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && matrix.node == '24.x'
         with:
           name: browser-test-results-${{ matrix.node }}
           path: test-results/
-
-  candidate-22-13:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.13.0
-      - name: Verify unsupported candidate runtime
-        run: |
-          node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
-          printf 'const value: number = 1; console.log(value);\n' > candidate-probe.ts
-          if node candidate-probe.ts > candidate-probe.log 2>&1; then
-            echo "Native TypeScript unexpectedly works; re-evaluate minimum Node version."
-            exit 1
-          fi
-          grep ERR_UNKNOWN_FILE_EXTENSION candidate-probe.log

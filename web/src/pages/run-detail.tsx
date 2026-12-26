@@ -1,8 +1,21 @@
 import { useReactFlow } from '@xyflow/react'
-import { Group, Panel, Separator } from 'react-resizable-panels'
 import { useMemo, useState, useEffect } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff, Copy } from 'lucide-react'
+import {
+  ArrowLeft,
+  Pause,
+  Play,
+  Square,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
+  List,
+  GitBranch,
+  FileText,
+  CheckCircle2,
+  Clock,
+  CircleAlert,
+} from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '../components/ui/button.tsx'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
@@ -19,17 +32,13 @@ import {
   verificationSchema,
   type Usage,
 } from '../lib/run-metrics.ts'
+import {
+  ContentView as JsonView,
+  ContentActions,
+  downloadArtifact,
+} from '../components/workflow/run-content.tsx'
+import { timelineNodes } from '../lib/run-view.ts'
 import { statusInfo } from '../nodes/registry.tsx'
-function JsonView({ title, value }: { title: string; value: unknown }) {
-  return (
-    <section>
-      <h3 className="mb-1 text-xs font-semibold">{title}</h3>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-2 text-xs">
-        {value === undefined ? '暂无数据' : JSON.stringify(value, null, 2)}
-      </pre>
-    </section>
-  )
-}
 function UsageView({ usage }: { usage: Usage }) {
   return (
     <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/30 p-2 text-xs">
@@ -79,15 +88,6 @@ function VerificationView({ value }: { value: unknown }) {
     </section>
   )
 }
-function downloadArtifact(name: string, value: unknown) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name.replace(/[^a-zA-Z0-9_\-一-龥]/g, '_') + '.txt'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 function ToolResultView({ value }: { value: unknown }) {
   if (
     !value ||
@@ -123,18 +123,14 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
         {usage && <UsageView usage={usage} />}
       </div>
     )
-  if (text === undefined) return <JsonView title={title} value={value} />
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold">{title}</h3>
-        <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(text)}>
-          <Copy size={14} /> 复制
-        </Button>
-      </div>
-      <div className="rounded-lg border bg-background p-3 text-sm leading-relaxed whitespace-pre-wrap break-words">
-        {text}
-      </div>
+      <JsonView title={title} value={text ?? value} raw={value} />
+      <ContentActions name={title} value={value} />
+      {value !== null &&
+        typeof value === 'object' &&
+        'structured' in value &&
+        value.structured !== undefined && <JsonView title="结构化字段" value={value.structured} />}
       {usage && <UsageView usage={usage} />}
       {typeof value === 'object' &&
         value !== null &&
@@ -147,7 +143,7 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
 }
 function RunDetailContent() {
   const { setCenter } = useReactFlow()
-  const [showLogs, setShowLogs] = useState(true)
+  const [view, setView] = useState<'timeline' | 'dag' | 'result'>('timeline')
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const [childResult, setChildren] = useState<{
@@ -194,10 +190,11 @@ function RunDetailContent() {
     }
   }
   const terminal = ['succeeded', 'failed', 'cancelled'].includes(run.status)
+  const timeline = timelineNodes(run, events)
   const usage = runUsage(run)
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4">
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-4 py-2">
         <Link aria-label="返回执行记录" to="/runs">
           <ArrowLeft size={19} />
         </Link>
@@ -206,9 +203,9 @@ function RunDetailContent() {
           {runLabels[run.status]}
         </span>
         <span className="hidden text-xs text-muted-foreground sm:block">
-          v{doc.version} · {(elapsed(run) / 1000).toFixed(2)} s
+          {doc.version > 0 ? 'v' + doc.version : '冻结快照'} · {(elapsed(run) / 1000).toFixed(2)} s
         </span>
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:ml-auto">
           {connection === 'connected' ? (
             <Wifi size={15} className="text-emerald-500" />
           ) : (
@@ -259,37 +256,111 @@ function RunDetailContent() {
           {error}
         </div>
       )}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_330px]">
-        <div className="flex min-h-0 flex-col">
-          <Group orientation="vertical">
-            <Panel id="run-canvas" minSize="220px">
-              <div className="relative h-full">
-                <WorkflowCanvas readonly flow={flow} onSelect={setSelected} />
-                <Button
-                  className="absolute top-2 right-2"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowLogs((v) => !v)}
-                >
-                  {showLogs ? '折叠日志' : '展开日志'}
-                </Button>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
+        {(
+          [
+            ['timeline', '时间线', List],
+            ['dag', 'DAG 流程', GitBranch],
+            ['result', '运行结果', FileText],
+          ] as const
+        ).map(([key, label, Icon]) => (
+          <Button
+            key={key}
+            variant={view === key ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={view === key}
+            onClick={() => {
+              setView(key)
+              if (key === 'result') setSelected('')
+            }}
+          >
+            <Icon />
+            {label}
+          </Button>
+        ))}
+        <span className="ml-auto text-xs text-muted-foreground">
+          {Object.values(run.nodes).filter((node) => node.status === 'succeeded').length} /{' '}
+          {run.definition.nodes.length} 节点成功
+        </span>
+      </div>
+      <div
+        className={
+          'grid min-h-0 flex-1 overflow-auto lg:overflow-hidden ' +
+          (view === 'result'
+            ? 'grid-cols-1'
+            : view === 'dag'
+              ? 'grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,35%)]'
+              : 'grid-cols-1 lg:grid-cols-[minmax(280px,34%)_minmax(0,1fr)]')
+        }
+      >
+        {view === 'dag' && (
+          <div className="relative min-h-80 border-b lg:border-r lg:border-b-0">
+            <WorkflowCanvas readonly flow={flow} onSelect={setSelected} />
+          </div>
+        )}
+        {view === 'timeline' && (
+          <section className="overflow-auto border-b bg-card p-5 lg:border-b-0 lg:border-r">
+            <h2 className="font-semibold">执行时间线</h2>
+            <p className="mt-1 mb-5 text-xs text-muted-foreground">
+              按真实执行时间排列，重叠时间标记为并行；待执行节点列于末尾。
+            </p>
+            <div className="space-y-1 border-l-2 pl-3">
+              {timeline.map(({ node, startedAt, parallel }) => {
+                const Icon =
+                  node.status === 'succeeded'
+                    ? CheckCircle2
+                    : ['failed', 'uncertain', 'waiting_approval'].includes(node.status)
+                      ? CircleAlert
+                      : Clock
+                return (
+                  <button
+                    key={node.id}
+                    data-node-id={node.id}
+                    aria-label={
+                      (doc.meta[node.id]?.title ?? node.id) + ' ' + statusInfo[node.status].label
+                    }
+                    onClick={() => setSelected(node.id)}
+                    className={
+                      'relative flex w-full items-start gap-3 rounded-lg p-3 text-left transition hover:bg-muted ' +
+                      (selected === node.id ? 'bg-muted ring-1 ring-ring' : '')
+                    }
+                  >
+                    <Icon
+                      size={18}
+                      className={'mt-0.5 shrink-0 ' + statusInfo[node.status].className}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-medium">
+                        {doc.meta[node.id]?.title ?? node.id}
+                      </p>
+                      <p className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                        <span className={statusInfo[node.status].className}>
+                          {statusInfo[node.status].label}
+                        </span>
+                        {startedAt !== undefined && (
+                          <span>{new Date(startedAt).toLocaleTimeString()}</span>
+                        )}
+                        {parallel && <span className="rounded bg-muted px-1">并行</span>}
+                        {nodeDuration(node) !== null && (
+                          <span>{((nodeDuration(node) ?? 0) / 1000).toFixed(2)} s</span>
+                        )}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+            <details className="mt-5 rounded-lg border">
+              <summary className="cursor-pointer p-3 text-xs font-medium">完整执行事件</summary>
+              <div className="max-h-80 overflow-auto">
+                <RunLogPanel events={events} />
               </div>
-            </Panel>
-            {showLogs && (
-              <>
-                <Separator className="h-1 bg-border hover:bg-primary/40" />
-                <Panel id="logs" defaultSize="190px" minSize="100px">
-                  <div className="h-full bg-card">
-                    <RunLogPanel events={events} />
-                  </div>
-                </Panel>
-              </>
-            )}
-          </Group>
-        </div>
-        <aside className="overflow-auto border-l bg-card p-4">
+            </details>
+          </section>
+        )}
+        <aside className="min-w-0 overflow-auto bg-card p-5 sm:p-7">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">执行详情</h2>
+            <h2 className="text-lg font-semibold">{selected ? '节点详情' : '运行结果'}</h2>
             {selected && (
               <Button variant="ghost" size="sm" onClick={() => setSelected('')}>
                 任务结果
@@ -370,16 +441,18 @@ function RunDetailContent() {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-medium">{meta?.title ?? selected}</h3>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    const pos = doc.layout.nodes[selected]
-                    if (pos) void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
-                  }}
-                >
-                  定位
-                </Button>
+                {view === 'dag' && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const pos = doc.layout.nodes[selected]
+                      if (pos) void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
+                    }}
+                  >
+                    定位
+                  </Button>
+                )}
                 <span className={'text-xs ' + statusInfo[node.status].className}>
                   {statusInfo[node.status].label}
                 </span>
@@ -427,9 +500,6 @@ function RunDetailContent() {
                 </Button>
               )}
               <ToolResultView value={node.output ?? node.failure?.detail} />
-              {node.output && typeof node.output === 'object' && 'structured' in node.output && (
-                <JsonView title="结构化字段" value={node.output.structured} />
-              )}
               {node.failure?.detail &&
                 typeof node.failure.detail === 'object' &&
                 'model' in node.failure.detail && (
@@ -529,6 +599,37 @@ function RunDetailContent() {
             </div>
           ) : (
             <div className="space-y-3">
+              {run.status === 'succeeded' && (
+                <section className="space-y-3">
+                  <h3 className="font-semibold">任务结果</h3>
+                  {run.definition.nodes
+                    .filter((n) => n.executor === 'end' && run.nodes[n.id]?.status === 'succeeded')
+                    .flatMap((n) => {
+                      const output = run.nodes[n.id]?.output
+                      return output && typeof output === 'object' && !Array.isArray(output)
+                        ? Object.entries(output)
+                            .sort(
+                              ([, a], [, b]) =>
+                                Number(verificationSchema.safeParse(a).success) -
+                                Number(verificationSchema.safeParse(b).success),
+                            )
+                            .map(([key, value]) => (
+                              <OutputView
+                                key={n.id + key}
+                                title={doc.meta[key]?.title ?? key}
+                                value={value}
+                              />
+                            ))
+                        : [
+                            <OutputView
+                              key={n.id}
+                              title={doc.meta[n.id]?.title ?? n.id}
+                              value={output}
+                            />,
+                          ]
+                    })}
+                </section>
+              )}
               {usage.attempts > 0 && (
                 <section className="space-y-2">
                   <h3 className="text-xs font-semibold">实际 Token Usage 汇总</h3>
@@ -553,7 +654,10 @@ function RunDetailContent() {
                     >
                       <button
                         className="text-xs text-primary text-left"
-                        onClick={() => setSelected(def.id)}
+                        onClick={() => {
+                          setSelected(def.id)
+                          if (view === 'result') setView('timeline')
+                        }}
                       >
                         {doc.meta[def.id]?.title ?? def.id}
                       </button>
@@ -579,7 +683,10 @@ function RunDetailContent() {
                     key={n.id}
                     type="button"
                     className="w-full rounded-lg border border-destructive/40 p-3 text-left text-xs"
-                    onClick={() => setSelected(n.id)}
+                    onClick={() => {
+                      setSelected(n.id)
+                      if (view === 'result') setView('timeline')
+                    }}
                   >
                     <strong className="text-destructive">
                       {doc.meta[n.id]?.title ?? n.id} ·{' '}
@@ -588,33 +695,8 @@ function RunDetailContent() {
                     <p className="mt-1 text-muted-foreground">{n.error}</p>
                   </button>
                 ))}
-              {run.status === 'succeeded' && (
-                <section className="space-y-3">
-                  <h3 className="font-semibold">任务结果</h3>
-                  {run.definition.nodes
-                    .filter((n) => n.executor === 'end' && run.nodes[n.id]?.status === 'succeeded')
-                    .flatMap((n) => {
-                      const output = run.nodes[n.id]?.output
-                      return output && typeof output === 'object' && !Array.isArray(output)
-                        ? Object.entries(output).map(([key, value]) => (
-                            <OutputView
-                              key={n.id + key}
-                              title={doc.meta[key]?.title ?? key}
-                              value={value}
-                            />
-                          ))
-                        : [
-                            <OutputView
-                              key={n.id}
-                              title={doc.meta[n.id]?.title ?? n.id}
-                              value={output}
-                            />,
-                          ]
-                    })}
-                </section>
-              )}
               <p className="text-sm text-muted-foreground">
-                选择画布节点查看实际输入、输出和审批。
+                选择时间线或画布节点查看实际输入、输出和审批。
               </p>
               {Object.values(run.nodes)
                 .filter((n) => n.status === 'waiting_approval' || n.status === 'uncertain')
@@ -625,8 +707,10 @@ function RunDetailContent() {
                     className="w-full"
                     onClick={() => {
                       setSelected(n.id)
+                      if (view === 'result') setView('timeline')
                       const pos = doc.layout.nodes[n.id]
-                      if (pos) void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
+                      if (view === 'dag' && pos)
+                        void setCenter(pos.x + 108, pos.y + 46, { zoom: 0.9, duration: 250 })
                     }}
                   >
                     {doc.meta[n.id]?.title ?? n.id} · {statusInfo[n.status].label}

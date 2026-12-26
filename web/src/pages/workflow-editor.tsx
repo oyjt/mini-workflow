@@ -153,7 +153,7 @@ function EditorContent() {
     return (
       <div className="p-8 text-sm">
         {loadError || '加载工作流…'}{' '}
-        <Link className="text-primary" to="/">
+        <Link className="text-primary" to="/workflows">
           返回列表
         </Link>
       </div>
@@ -163,7 +163,7 @@ function EditorContent() {
       <div className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4">
         <button
           type="button"
-          onClick={() => (dirty ? setNavConfirm(true) : navigate('/'))}
+          onClick={() => (dirty ? setNavConfirm(true) : navigate('/workflows'))}
           aria-label="返回工作流"
         >
           <ArrowLeft size={19} />
@@ -350,7 +350,7 @@ function EditorContent() {
             <Button variant="outline" onClick={() => setNavConfirm(false)}>
               继续编辑
             </Button>
-            <Button variant="destructive" onClick={() => navigate('/')}>
+            <Button variant="destructive" onClick={() => navigate('/workflows')}>
               放弃更改
             </Button>
           </DialogFooter>

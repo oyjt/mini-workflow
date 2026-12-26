@@ -26,11 +26,11 @@
   --sidebar: #f4f5f8;
   --muted: #edf0f4;
   --muted-foreground: #637080;
-  --primary: #315adb;
+  --primary: #365f94;
   --primary-foreground: #fff;
   --destructive: #c23b47;
   --border: #dde1e8;
-  --ring: #7998ff;
+  --ring: #7895bc;
 }
 .dark {
   --background: #15171c;
@@ -39,11 +39,11 @@
   --sidebar: #1b1e25;
   --muted: #2b303a;
   --muted-foreground: #a4adbd;
-  --primary: #7896ff;
+  --primary: #91b0dd;
   --primary-foreground: #11172c;
   --destructive: #f87183;
   --border: #363b46;
-  --ring: #8aa4ff;
+  --ring: #91b0dd;
 }
 @layer base {
   * {
@@ -84,4 +84,63 @@
 /* React Flow 13 选中边会提升 SVG 层级；交互标签必须位于其上，空白仍穿透。 */
 .react-flow__edgelabel-renderer {
   z-index: 1002;
+}
+/* 执行数据中的 Markdown 不允许内嵌 HTML 或远程图片。 */
+.run-markdown :where(h1, h2, h3, h4) {
+  font-weight: 650;
+  line-height: 1.4;
+  margin-block: 0.8rem 0.3rem;
+}
+.run-markdown h1 {
+  font-size: 1.4rem;
+}
+.run-markdown h2 {
+  font-size: 1.2rem;
+}
+.run-markdown h3 {
+  font-size: 1rem;
+}
+.run-markdown :where(p, ul, ol, blockquote, pre, table) {
+  margin-block: 0.6rem;
+}
+.run-markdown ul {
+  list-style: disc;
+  padding-inline-start: 1.4rem;
+}
+.run-markdown ol {
+  list-style: decimal;
+  padding-inline-start: 1.4rem;
+}
+.run-markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.run-markdown blockquote {
+  border-inline-start: 3px solid var(--border);
+  padding-inline-start: 0.8rem;
+  color: var(--muted-foreground);
+}
+.run-markdown pre {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: #24292e;
+  color: #e6edf3;
+  padding: 0.8rem;
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+.run-markdown :not(pre) > code {
+  border-radius: 0.25rem;
+  padding: 0.15rem 0.3rem;
+  background: var(--muted);
+  font-size: 0.9em;
+}
+.run-markdown :where(td, th) {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+.run-markdown th {
+  background: var(--muted);
 }

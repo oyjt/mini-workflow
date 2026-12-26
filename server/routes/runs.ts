@@ -2,6 +2,9 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { idSchema } from '../../src/schema.ts'
+import { categorySchema } from '../../studio/templates.ts'
+import { documentSchema } from '../../studio/document.ts'
+import { buildBuiltinDocument } from '../ai.ts'
 import { StudioService } from '../service.ts'
 const runId = z.uuid()
 const approval = z.strictObject({ approved: z.boolean(), output: z.json().optional() })
@@ -18,9 +21,26 @@ const reconcile = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('retry'), reason: z.string().trim().min(1).max(4000) }),
 ])
-export function runRoutes(service: StudioService) {
+export function runRoutes(service: StudioService, searchEnabled = false) {
   const app = new Hono()
   app.get('/', (c) => c.json(service.store.list()))
+  app.post('/delete', async (c) => {
+    const { ids } = z
+      .strictObject({ ids: z.array(runId).min(1).max(1000) })
+      .parse(await c.req.json())
+    return c.json({ deleted: service.deleteRuns(ids) })
+  })
+  app.post('/template/:category', async (c) => {
+    const category = categorySchema.exclude(['custom']).parse(c.req.param('category'))
+    const { input } = z.strictObject({ input: z.json().default(null) }).parse(await c.req.json())
+    return c.json(service.startSnapshot(buildBuiltinDocument(category, searchEnabled), input), 201)
+  })
+  app.post('/draft', async (c) => {
+    const { document, input } = z
+      .strictObject({ document: documentSchema, input: z.json().default(null) })
+      .parse(await c.req.json())
+    return c.json(service.startSnapshot(document, input), 201)
+  })
   app.get('/:id', (c) => c.json(service.read(runId.parse(c.req.param('id')))))
   app.post('/:id/rework', async (c) => {
     const body = z
@@ -94,6 +114,13 @@ export function runRoutes(service: StudioService) {
       try {
         while (!stream.aborted) {
           const seen = generation
+          // 已删除记录的订阅自然结束；客户端重连时会收到 404。
+          try {
+            service.read(id)
+          } catch {
+            await stream.writeSSE({ event: 'deleted', data: '{}' })
+            break
+          }
           const events = store.eventsAfter(id, cursor, 200)
           for (const event of events) {
             if (stream.aborted) break
@@ -105,6 +132,7 @@ export function runRoutes(service: StudioService) {
             cursor = event.id
           }
           if (events.length === 200) continue
+          if (generation !== seen) continue
           await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(service.read(id)) })
           if (generation !== seen) continue
           await new Promise<void>((resolve) => {

@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import ipaddr from 'ipaddr.js'
@@ -6,26 +7,82 @@ import { load } from 'cheerio'
 import { z } from 'zod'
 import type { JsonValue } from '../src/types.ts'
 
+export class WebpageError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WebpageError'
+  }
+}
+
+/** DNS 查询本身不能取消；取消时立即结束本次等待，且绝不发起目标连接。 */
+export async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  let cancel: (() => void) | undefined
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason)
+    signal.addEventListener('abort', cancel, { once: true })
+    if (signal.aborted) cancel()
+  })
+  try {
+    return await Promise.race([promise, aborted])
+  } finally {
+    if (cancel) signal.removeEventListener('abort', cancel)
+  }
+}
+
 const MAX_BYTES = 1_000_000
-const MAX_TEXT = 32_000
+export const MAX_TEXT = 32_000
 
 /** 只允许 HTTP(S) 公网文章、标准端口，避免内网与凭据访问。 */
 export function webpageUrl(value: string): URL {
+  if (value.length > 8192) throw new WebpageError('网页地址过长')
   const url = new URL(value)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port)
-    throw Error('仅支持标准端口、不含账号密码的 HTTP(S) 网页')
-  if (url.hostname.toLowerCase().replace(/\.$/, '') === 'localhost')
-    throw Error('不允许读取本机或内网地址')
+    throw new WebpageError('仅支持标准端口、不含账号密码的 HTTP(S) 网页')
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+  // URL 会归一化非常规十进制/十六进制 IPv4，必须在归一化后验证。
+  if (
+    isIP(host)
+      ? !isPublicAddress(host)
+      : !host.includes('.') ||
+        /(?:^|\.)(localhost|local|internal|intranet|lan|home|corp|test|invalid|onion)$/.test(
+          host,
+        ) ||
+        /(?:^|\.)arpa$/.test(host)
+  )
+    throw new WebpageError('不允许读取本机、内网或保留 IP 地址')
   url.hash = ''
   return url
+}
+export function isBenchmarkAddress(value: string): boolean {
+  try {
+    const ip = ipaddr.process(value)
+    return ip.kind() === 'ipv4'
+      ? (ip as ipaddr.IPv4).match(ipaddr.IPv4.parse('198.18.0.0'), 15)
+      : (ip as ipaddr.IPv6).match(ipaddr.IPv6.parse('2001:2::'), 48)
+  } catch {
+    return false
+  }
 }
 export function isPublicAddress(value: string): boolean {
   try {
     const ip = ipaddr.process(value)
-    return ip.range() === 'unicast'
+    return ip.range() === 'unicast' && !isBenchmarkAddress(value)
   } catch {
     return false
   }
+}
+
+/** 不允许任何保留地址用于实际直连。代理 Fake-IP 仅提示配置方式，不放行地址。 */
+export function validatePublicAddresses(addresses: string[]) {
+  if (addresses.some(isBenchmarkAddress))
+    throw new WebpageError(
+      'DNS 返回保留测试地址（可能是代理 Fake-IP）。请配置域名真实 DNS 解析，或显式启用 DeepSeek Fetch；不会连接保留 IP。',
+    )
+  if (!addresses.length || addresses.some((address) => !isPublicAddress(address)))
+    throw new WebpageError('不允许读取本机、内网或保留 IP 地址')
 }
 
 /** 正文仅作为文本处理，不执行页面脚本，也不把 HTML 交给模型。 */
@@ -42,14 +99,14 @@ export function extractArticle(html: string, url: string) {
     .replace(/[^\S\n]+/g, ' ')
     .replace(/\n\s*\n+/g, '\n\n')
     .trim()
-  if (!source) throw Error('网页没有可读取正文（可能需要登录或 JavaScript）')
+  if (!source) throw new WebpageError('网页没有可读取正文（可能需要登录或 JavaScript）')
   return { url, title, text: source.slice(0, MAX_TEXT), truncated: source.length > MAX_TEXT }
 }
 
 export type ReadArticle = (
   url: string,
   signal: AbortSignal,
-) => Promise<ReturnType<typeof extractArticle>>
+) => Promise<ReturnType<typeof extractArticle> & { provider?: 'deepseek' | 'local' }>
 
 /** DNS 查询结果固定到真实连接；每次跳转重新检验，不跟随内网重定向。 */
 export const readArticle: ReadArticle = async (input, signal) => {
@@ -58,10 +115,9 @@ export const readArticle: ReadArticle = async (input, signal) => {
   for (let hop = 0; hop <= 3; hop++) {
     deadline.throwIfAborted()
     const host = url.hostname.replace(/^\[|\]$/g, '')
-    const addresses = await lookup(host, { all: true, verbatim: true })
+    const addresses = await abortable(lookup(host, { all: true, verbatim: true }), deadline)
     deadline.throwIfAborted()
-    if (!addresses.length || addresses.some((entry) => !isPublicAddress(entry.address)))
-      throw Error('不允许读取本机、内网或保留 IP 地址')
+    validatePublicAddresses(addresses.map((entry) => entry.address))
     const address = addresses.find((entry) => entry.family === 4) ?? addresses[0]!
     const result = await new Promise<{ redirect: string } | { html: string }>((resolve, reject) => {
       const makeRequest = url.protocol === 'https:' ? httpsRequest : httpRequest
@@ -111,10 +167,10 @@ export const readArticle: ReadArticle = async (input, signal) => {
       req.on('error', reject)
       req.end()
     })
-    if ('html' in result) return extractArticle(result.html, url.href)
+    if ('html' in result) return { ...extractArticle(result.html, url.href), provider: 'local' }
     url = webpageUrl(new URL(result.redirect, url).href)
   }
-  throw Error('网页跳转次数超限')
+  throw new WebpageError('网页跳转次数超限')
 }
 
 export function inputUrl(input: JsonValue): string {
@@ -126,6 +182,6 @@ export function inputUrl(input: JsonValue): string {
         ? matches[0]
         : undefined
       : z.object({ url: z.string() }).safeParse(input).data?.url
-  if (!raw) throw Error('请输入文章网址，例如 https://example.com/article')
+  if (!raw) throw new WebpageError('请输入文章网址，例如 https://example.com/article')
   return webpageUrl(raw.trim()).href
 }

@@ -80,6 +80,11 @@ it('验收失败触发有界新运行，历史不可修改、复用上游、人�
     await wait(() => store.read(child.id).status === 'succeeded')
     expect(() => service.rework(first.id, 'agent', '不同反馈')).toThrow(/已有返工/)
     expect(() => service.rework(child.id, 'agent', '反馈', false, 1)).toThrow(/上限/)
+    await delay(20)
+    expect(() => service.deleteRuns([parent.id])).toThrow(/返工记录/)
+    expect(() => service.deleteRuns([child.id])).toThrow(/返工记录/)
+    expect(service.deleteRuns([parent.id, child.id])).toBe(2)
+    expect(store.list()).toHaveLength(0)
   } finally {
     store.close()
   }

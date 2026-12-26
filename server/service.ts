@@ -5,6 +5,7 @@ import { StudioError } from './storage.ts'
 import type { JsonValue, WorkflowRun } from '../src/types.ts'
 import { z } from 'zod'
 import { isRunTerminal } from '../src/state.ts'
+import { type ParsedDocument, validateDocument } from '../studio/document.ts'
 import { createRework } from './rework.ts'
 
 /** 服务只协调入口与生命周期，所有运行迁移经过 Core。 */
@@ -27,6 +28,12 @@ export class StudioService {
   }
   start(workflowId: string, version: number, input: JsonValue): WorkflowRun {
     const doc = this.store.getDocument(workflowId)
+    if (doc.version !== version) throw new StudioError('模板版本已变化，请重新加载', 409)
+    return this.startSnapshot(doc, input)
+  }
+  /** 内置模板和 AI 草稿直接冻结运行，不污染用户保存的工作流。 */
+  startSnapshot(document: ParsedDocument, input: JsonValue): WorkflowRun {
+    const doc = validateDocument(document)
     if (
       doc.definition.nodes.some(
         (n) =>
@@ -39,7 +46,6 @@ export class StudioService {
       )
     )
       throw new StudioError('旧演示节点或模拟失败任务已停用，请编辑替换后再运行')
-    if (doc.version !== version) throw new StudioError('模板版本已变化，请重新加载', 409)
     if (
       !this.aiConfigured &&
       doc.definition.nodes.some(
@@ -51,6 +57,11 @@ export class StudioService {
       throw new StudioError('请先配置 AI 模型再运行 Agent 或 Judge 工作流')
     const id = this.engine.createRun(doc.definition, input, z.json().parse(doc))
     return this.launch(id)
+  }
+  deleteRuns(ids: string[]): number {
+    return this.store.deleteRuns(ids, (id) => {
+      if (this.active.has(id)) throw new StudioError('运行尚未结束收尾，请稍后重试', 409)
+    })
   }
   launch(id: string, resume = false): WorkflowRun {
     const run = this.read(id)

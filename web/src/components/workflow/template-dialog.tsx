@@ -14,7 +14,9 @@ export function TemplateDialog({
   open,
   onOpenChange,
   onCreated,
+  initialTemplate,
 }: {
+  initialTemplate?: string
   open: boolean
   onOpenChange: (open: boolean) => void
   onCreated: (doc: ParsedDocument) => void
@@ -29,12 +31,13 @@ export function TemplateDialog({
     if (open) {
       setDraft(null)
       setError('')
+      if (initialTemplate) void preview(initialTemplate)
       void workflows
         .templates()
         .then(setTemplates)
         .catch((e) => setError(String(e)))
     }
-  }, [open])
+  }, [open, initialTemplate])
   const preview = async (id: string) => {
     setBusy(true)
     setError('')

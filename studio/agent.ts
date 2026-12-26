@@ -83,6 +83,7 @@ export const agentConfigSchema = z
     model: modelIdSchema.optional(),
     maxSteps: z.int().min(1).max(8).default(4),
     allowReadWebpage: z.boolean().default(false),
+    allowWebSearch: z.boolean().default(false),
   })
   .superRefine((config, ctx) => {
     for (const [path, names] of [
@@ -94,13 +95,19 @@ export const agentConfigSchema = z
         ctx.addIssue({ code: 'custom', path: [path], message: '名称不可重复' })
     if (new Set(config.skills).size !== config.skills.length)
       ctx.addIssue({ code: 'custom', path: ['skills'], message: '技能不可重复' })
-    if (config.role === 'reviewer' && config.allowReadWebpage)
+    if (config.role === 'reviewer' && (config.allowReadWebpage || config.allowWebSearch))
       ctx.addIssue({
         code: 'custom',
-        path: ['allowReadWebpage'],
+        path: [config.allowWebSearch ? 'allowWebSearch' : 'allowReadWebpage'],
         message: '独立 Reviewer 仅审查已传入的产物，不使用工具',
       })
   })
+
+/** 联网工具可能计费；禁止自动或手动返工重放含联网权限的 Agent。 */
+export function hasNetworkTools(config: unknown): boolean {
+  const parsed = agentConfigSchema.parse(config)
+  return parsed.allowReadWebpage || parsed.allowWebSearch
+}
 
 export const reworkPolicySchema = z.strictObject({
   target: idSchema,
