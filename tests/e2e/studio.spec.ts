@@ -351,7 +351,7 @@ test('人工反馈返工、保留旧失败验收并重新审批', async ({ page,
   await expect(page.getByTestId('run-status')).toHaveText('失败')
 })
 
-test('任务首页六类模板直接执行、三视图及批量删除', async ({ page, request }) => {
+test('任务首页六类模板直接执行、三视图及批量删除', async ({ page, request, context }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '今天想完成什么任务？' })).toBeVisible()
   await expect(page.locator('article')).toHaveCount(6)
@@ -376,15 +376,27 @@ test('任务首页六类模板直接执行、三视图及批量删除', async ({
   await expect(
     page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
   ).toBeVisible()
+  const observer = await context.newPage()
+  await observer.goto('/runs/' + id)
+  await expect(observer.getByText('实时连接', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: '执行记录', exact: true }).click()
   await page.getByRole('checkbox', { name: '选择 ' + id.slice(0, 8) }).check()
   await page.getByRole('button', { name: '批量删除 (1)' }).click()
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByRole('checkbox', { name: '选择 ' + id.slice(0, 8) })).toHaveCount(0)
   expect((await request.get('/api/runs/' + id)).status()).toBe(404)
+  await expect(observer.getByText('运行记录已删除', { exact: false })).toBeVisible()
+  await observer.close()
   await page.getByRole('link', { name: '设置' }).click()
   await expect(page.getByRole('heading', { name: '联网工具' })).toBeVisible()
   await screenshot(page, '08-settings')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.locator('article')).toHaveCount(6)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  await screenshot(page, '09-mobile')
 })
 
 test('真实运行 Markdown 高亮、表格与不可信链接安全展示', async ({ page, request }) => {

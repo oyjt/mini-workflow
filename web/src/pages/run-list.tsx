@@ -94,7 +94,7 @@ export function RunList() {
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        仅可删除终态且无待核实节点的记录；关联返工必须一并选择。运行中的任务需先安全取消。
+        仅可删除终态且无待核实节点的记录；返工记录需选择完整谱系（上游及全部后续记录）。运行中的任务需先安全取消。
       </p>
       {error && (
         <p role="alert" className="mt-3 text-destructive">

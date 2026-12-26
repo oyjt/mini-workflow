@@ -203,7 +203,7 @@ function RunDetailContent() {
           {runLabels[run.status]}
         </span>
         <span className="hidden text-xs text-muted-foreground sm:block">
-          v{doc.version} · {(elapsed(run) / 1000).toFixed(2)} s
+          {doc.version > 0 ? 'v' + doc.version : '冻结快照'} · {(elapsed(run) / 1000).toFixed(2)} s
         </span>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:ml-auto">
           {connection === 'connected' ? (

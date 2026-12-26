@@ -102,10 +102,10 @@ export function Home() {
             return (
               <article
                 key={template.id}
-                className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+                className="flex flex-col gap-2 rounded-xl border bg-card p-4"
               >
                 <div className="flex items-center justify-between">
-                  <span className="grid size-10 place-items-center rounded-lg bg-muted text-primary">
+                  <span className="grid size-9 place-items-center rounded-lg bg-muted text-primary">
                     <Icon size={20} />
                   </span>
                   <span className="text-xs text-muted-foreground">{template.nodeCount} 个节点</span>
