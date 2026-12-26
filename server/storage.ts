@@ -1,3 +1,4 @@
+import { isRunTerminal } from '../src/state.ts'
 import type { WorkflowRun } from '../src/types.ts'
 import { SQLiteStore } from '../src/storage/sqlite.ts'
 import { validateDocument } from '../studio/document.ts'
@@ -47,6 +48,37 @@ export class StudioStore extends SQLiteStore {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS studio_workflows(id TEXT PRIMARY KEY, version INTEGER NOT NULL, document_json TEXT NOT NULL)',
     )
+  }
+  /** 终态历史清理：事件、尝试和节点记录由外键级联；返工谱系不能悬空。 */
+  deleteRuns(ids: string[], assertInactive: (id: string) => void): number {
+    const selected = new Set(ids)
+    const deleted = this.atomic(() => {
+      const all = this.list()
+      for (const id of selected) {
+        const run = all.find((item) => item.id === id)
+        if (!run) throw new StudioError('运行不存在：' + id, 404)
+        assertInactive(id)
+        if (
+          !isRunTerminal(run.status) ||
+          Object.values(run.nodes).some((node) => node.status === 'uncertain')
+        )
+          throw new StudioError('只能删除已成功、失败或取消且无待核实节点的运行', 409)
+      }
+      if (
+        all.some(
+          (run) =>
+            !selected.has(run.id) &&
+            run.rework &&
+            (selected.has(run.rework.parentId) || selected.has(run.rework.rootId)),
+        )
+      )
+        throw new StudioError('存在引用该运行的返工记录，请一并选择相关记录', 409)
+      const remove = this.db.prepare('DELETE FROM workflow_runs WHERE id=?')
+      for (const id of selected) remove.run(id)
+      return selected.size
+    })
+    for (const id of selected) this.notify(id)
+    return deleted
   }
   listDocuments(): ParsedDocument[] {
     return this.db

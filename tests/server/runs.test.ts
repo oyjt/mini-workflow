@@ -171,3 +171,67 @@ describe('运行与 SSE', () => {
     }
   })
 })
+
+it('批量删除事务回滚、活动运行拒绝及终态事件级联清理', async () => {
+  const { store, engine, req } = setup()
+  try {
+    await req('/api/workflows', 'POST', approvalDoc())
+    const started = await req('/api/workflows/approval/runs', 'POST', { version: 1, input: 'x' })
+    const active = ((await started.json()) as WorkflowRun).id
+    await waitFor(engine, active, 'waiting_approval')
+    const complete = engine.createRun(emptyDocument('done').definition, null)
+    await engine.execute(complete)
+    expect(store.events(complete).length).toBeGreaterThan(0)
+    expect((await req('/api/runs/delete', 'POST', { ids: [complete, active] })).status).toBe(409)
+    expect(store.read(complete).status).toBe('succeeded')
+    expect((await req('/api/runs/delete', 'POST', { ids: [complete] })).status).toBe(200)
+    expect((await req('/api/runs/' + complete)).status).toBe(404)
+    expect((await req('/api/runs/' + complete + '/events')).status).toBe(404)
+    expect(store.read(active).status).toBe('waiting_approval')
+    expect(store.listDocuments()).toHaveLength(1)
+  } finally {
+    store.close()
+  }
+})
+
+it('终态事务通知早于调度收尾时禁止删除，结束后可清理级联记录', async () => {
+  class InspectStore extends StudioStore {
+    count(table: 'node_runs' | 'node_attempts' | 'workflow_events', id: string) {
+      return Number(
+        this.db.prepare('SELECT count(*) AS count FROM ' + table + ' WHERE run_id=?').get(id)
+          ?.count,
+      )
+    }
+  }
+  const store = new InspectStore(':memory:')
+  const engine = new WorkflowEngine(createRegistry(), { store })
+  const { StudioService } = await import('../../server/service.ts')
+  const service = new StudioService(store, engine)
+  try {
+    const id = engine.createRun(emptyDocument('settling').definition, null)
+    let blocked = false
+    const unsubscribe = store.subscribe(id, () => {
+      if (store.read(id).status === 'succeeded') {
+        try {
+          service.deleteRuns([id])
+        } catch (e) {
+          blocked = String(e).includes('收尾')
+        }
+      }
+    })
+    service.launch(id)
+    await waitFor(engine, id, 'succeeded')
+    await delay(10)
+    unsubscribe()
+    expect(blocked).toBe(true)
+    expect(store.count('node_runs', id)).toBeGreaterThan(0)
+    expect(store.count('node_attempts', id)).toBeGreaterThan(0)
+    expect(store.count('workflow_events', id)).toBeGreaterThan(0)
+    expect(service.deleteRuns([id])).toBe(1)
+    expect(store.count('node_runs', id)).toBe(0)
+    expect(store.count('node_attempts', id)).toBe(0)
+    expect(store.count('workflow_events', id)).toBe(0)
+  } finally {
+    store.close()
+  }
+})
