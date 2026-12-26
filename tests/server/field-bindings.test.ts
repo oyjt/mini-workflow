@@ -101,9 +101,10 @@ it('模型报告 length 即使非空也不能当作成功；验收兼容解析�
   await expect(
     executeAgent(length('未完成片段'), { ...input, config: { prompt: '任务' } }),
   ).rejects.toMatchObject({
+    message: expect.stringContaining('长度限制'),
     failure: {
       code: 'invalid_output',
-      detail: { usage: { totalTokens: 5 }, finishReason: 'length' },
+      detail: { usage: { totalTokens: 5 }, finishReason: 'length', maxOutputTokens: 32768 },
     },
   })
   const verdict = { checks: [{ criterionId: 0, passed: true, evidence: 'value', reason: '通过' }] }
@@ -113,7 +114,27 @@ it('模型报告 length 即使非空也不能当作成功；验收兼容解析�
   ])
     await expect(
       executeVerify({ ...input, config: { mode: 'judge', criteria: ['存在依据'] } }, length(text)),
-    ).rejects.toMatchObject({ failure: { code: 'invalid_output' } })
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('长度限制'),
+      failure: {
+        code: 'invalid_output',
+        detail: { finishReason: 'length', maxOutputTokens: 32768 },
+      },
+    })
+  const structured = length('{"value":')
+  await expect(
+    executeAgent(structured, {
+      ...input,
+      config: {
+        prompt: '任务',
+        outputFields: [{ name: 'value', description: '结果' }],
+        maxOutputTokens: 65536,
+      },
+    }),
+  ).rejects.toMatchObject({
+    message: expect.stringContaining('长度限制'),
+    failure: { code: 'invalid_output', detail: { finishReason: 'length', maxOutputTokens: 65536 } },
+  })
 })
 it('Agent 无结构化字段配置时拒绝引用 structured', () => {
   const doc = emptyDocument('knownfields')

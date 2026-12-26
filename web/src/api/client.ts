@@ -52,6 +52,9 @@ export const workflows = {
       z.object({
         configured: z.boolean(),
         models: z.array(z.string()).default([]),
+        outputBudgets: z
+          .array(z.object({ model: z.string(), maxOutputTokens: z.int().nullable() }))
+          .default([]),
         skills: z.array(z.string()).default([]),
         webTools: z.object({ search: z.boolean(), fetch: z.literal('local') }).optional(),
       }),

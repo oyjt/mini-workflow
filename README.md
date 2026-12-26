@@ -30,7 +30,9 @@ AI_API_KEY=你的密钥
 AI_STRUCTURED_OUTPUTS=true
 ```
 
-也可仅配置 AI_MODEL=provider/model 与 AI_GATEWAY_API_KEY，使用 Vercel AI Gateway。生成工作流要求模型支持结构化输出；不支持 JSON Schema 而支持 JSON 模式时可尝试 AI_STRUCTURED_OUTPUTS=false。真实 Agent 调用需要模型支持所选择的工具能力；若推理模型的长输入节点只返回思考无正文，OpenAI Compatible 接口的 Agent 与 Judge 验收调用可设置 `AI_REASONING_EFFORT=low`（可选值由服务商决定）；`AI_MAX_OUTPUT_TOKENS` 可调整 Agent 与 Judge 验收每次模型调用的输出 Token 上限（默认 12000，不是整个工作流的总预算）。严格结构化请求保持节点 title 必填；忽略结构化格式的模型在返回正文后才进行兼容 JSON 解析（生成工作流与 Judge 验收均适用），结果仍须通过 Schema、证据和 DAG 校验。修改配置后重启服务。API Key 只存服务端，不写入工作流定义。
+也可仅配置 AI_MODEL=provider/model 与 AI_GATEWAY_API_KEY，使用 Vercel AI Gateway。生成工作流要求模型支持结构化输出；不支持 JSON Schema 而支持 JSON 模式时可尝试 AI_STRUCTURED_OUTPUTS=false。真实 Agent 调用需要模型支持所选择的工具能力；若推理模型的长输入节点只返回思考无正文，OpenAI Compatible 接口的 Agent 与 Judge 验收调用可设置 `AI_REASONING_EFFORT=low`（可选值由服务商决定）；`AI_MAX_OUTPUT_TOKENS` 设置工作流生成、Agent 与 Judge 验收每次模型调用的输出 Token 预算（默认 32768，不是整个工作流的总预算）。严格结构化请求保持节点 title 必填；忽略结构化格式的模型在返回正文后才进行兼容 JSON 解析（生成工作流与 Judge 验收均适用），结果仍须通过 Schema、证据和 DAG 校验。修改配置后重启服务。API Key 只存服务端，不写入工作流定义。
+
+输出预算优先级为节点配置 → 模型配置 → 全局默认。设置 `AI_MODEL_OUTPUT_TOKENS='{"model-a":65536,"model-b":8192}'` 可按服务端登记的模型 ID 设置默认预算；节点高级设置中的 `maxOutputTokens` 可覆盖，留空则继承。将全局变量设为 `auto` 或将模型/节点预算显式设为 `null`，即可交由 SDK / 供应商决定。实际可用上限取决于模型和中转站，请按规格设置；如旧环境显式保留了 12000，需修改或删除该环境变量。模型或节点的自定义值现在优先于全局（全局不再作为硬性裁剪上限）；达到长度上限时不会将截断文本或 JSON 当成成功产物。
 
 ### 1. AI 生成、保存与编辑
 

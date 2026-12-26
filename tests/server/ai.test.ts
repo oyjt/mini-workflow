@@ -3,6 +3,7 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
+import { modelMaxOutputTokens } from '../../server/models.ts'
 import { createRegistry } from '../../server/executors.ts'
 import {
   buildGeneratedDocument,
@@ -62,6 +63,43 @@ async function waitFor(engine: WorkflowEngine, id: string): Promise<WorkflowRun>
 }
 
 describe('AI 生成与执行', () => {
+  it('输出预算优先级：节点 > 模型 > 全局；null/auto 允许使用 Provider 默认', () => {
+    const env = {
+      AI_MAX_OUTPUT_TOKENS: '32768',
+      AI_MODEL_OUTPUT_TOKENS: '{"deepseek":65536,"local":8192,"auto":null}',
+    }
+    expect(modelMaxOutputTokens('other', undefined, {})).toBe(32768)
+    expect(modelMaxOutputTokens('deepseek', undefined, env)).toBe(65536)
+    expect(modelMaxOutputTokens('local', 16384, env)).toBe(16384)
+    expect(modelMaxOutputTokens('other', undefined, env)).toBe(32768)
+    expect(modelMaxOutputTokens('auto', undefined, env)).toBeUndefined()
+    expect(modelMaxOutputTokens('deepseek', null, env)).toBeUndefined()
+    expect(
+      modelMaxOutputTokens('other', undefined, { AI_MAX_OUTPUT_TOKENS: 'auto' }),
+    ).toBeUndefined()
+    expect(() => modelMaxOutputTokens('other', undefined, { AI_MAX_OUTPUT_TOKENS: '-1' })).toThrow()
+    expect(() =>
+      modelMaxOutputTokens('other', undefined, { AI_MODEL_OUTPUT_TOKENS: '{"other":"bad"}' }),
+    ).toThrow()
+  })
+  it('工作流生成遇到 length 不接受完整或不完整 JSON', async () => {
+    for (const text of [JSON.stringify(plan), '{"name":']) {
+      const model = new MockLanguageModelV4({
+        doGenerate: { ...answer(text), finishReason: { unified: 'length', raw: 'length' } },
+      })
+      await expect(
+        generateWorkflow(model, '设计文章总结工作流', undefined, 'custom'),
+      ).rejects.toThrow('长度限制')
+    }
+  })
+  it('模板与自定义工作流生成统一使用模型输出预算', async () => {
+    const template = new MockLanguageModelV4({ doGenerate: answer(JSON.stringify(refinement)) })
+    const custom = new MockLanguageModelV4({ doGenerate: answer(JSON.stringify(plan)) })
+    await generateWorkflow(template, '设计文章总结工作流', undefined, 'knowledge')
+    await generateWorkflow(custom, '设计文章总结工作流', undefined, 'custom')
+    expect(template.doGenerateCalls[0]?.maxOutputTokens).toBe(32768)
+    expect(custom.doGenerateCalls[0]?.maxOutputTokens).toBe(32768)
+  })
   it('通过真实 SDK 结构化输出生成 DAG，校验、保存、编辑、执行任务与结果持久化', async () => {
     const model = new MockLanguageModelV4({
       doGenerate: [answer(JSON.stringify(refinement)), answer('文章总结：依赖满足后节点就绪。')],
@@ -207,7 +245,26 @@ describe('AI 生成与执行', () => {
     ])
     expect(result.text).toBe('总结完成')
     expect(model.doGenerateCalls).toHaveLength(2)
-    expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(12000)
+    expect(model.doGenerateCalls.map((call) => call.maxOutputTokens)).toEqual([32768, 32768])
+  })
+  it('Agent 节点显式设置预算及 auto 时，实际调用按节点设置传递', async () => {
+    for (const [limit, expected] of [
+      [65536, 65536],
+      [null, undefined],
+    ] as const) {
+      const model = new MockLanguageModelV4({ doGenerate: answer('完成') })
+      await executeAgent(model, {
+        runId: 'run',
+        nodeId: 'agent',
+        attempt: 1,
+        idempotencyKey: 'run:agent',
+        input: '任务',
+        upstream: {},
+        config: { prompt: '总结内容', maxOutputTokens: limit },
+        signal: new AbortController().signal,
+      })
+      expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(expected)
+    }
   })
   it('Agent 按环境变量传递推理强度与输出预算', async () => {
     const previousEffort = process.env.AI_REASONING_EFFORT
@@ -418,6 +475,7 @@ it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化
     expect(searched.nativeSearch).toEqual({ requested: true, count: 2 })
     expect(searched.toolResults).toEqual([])
     expect(bodies).toHaveLength(4)
+    expect(bodies.slice(0, 2).map((body) => body.max_tokens)).toEqual([32768, 32768])
     expect(bodies.slice(0, 3).every((body) => !('enable_search' in body))).toBe(true)
     expect(bodies[3]).toMatchObject({
       enable_search: true,
@@ -447,6 +505,19 @@ it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化
       reasoning_effort: 'low',
       max_tokens: 9000,
     })
+    const ctx = {
+      runId: 'run',
+      nodeId: 'a',
+      attempt: 1,
+      idempotencyKey: 'run:a',
+      input: '总结',
+      upstream: {},
+      signal: new AbortController().signal,
+    }
+    await executeAgent(model, { ...ctx, config: { prompt: '生成文本', maxOutputTokens: 65536 } })
+    await executeAgent(model, { ...ctx, config: { prompt: '生成文本', maxOutputTokens: null } })
+    expect(bodies[4]?.max_tokens).toBe(65536)
+    expect(bodies[5]).not.toHaveProperty('max_tokens')
   } finally {
     if (previousEffort === undefined) delete process.env.AI_REASONING_EFFORT
     else process.env.AI_REASONING_EFFORT = previousEffort

@@ -1,5 +1,7 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModel, LanguageModelUsage } from 'ai'
+import { z } from 'zod'
+import { outputTokenBudgetSchema } from '../studio/agent.ts'
 
 /** 只允许服务端登记的模型 ID，所有模型共用可信 Provider 配置。 */
 export function configuredModelIds(env = process.env): string[] {
@@ -37,10 +39,30 @@ export function modelName(model: LanguageModel): string {
   return typeof model === 'string' ? model : model.modelId
 }
 
-/** 推理模型会先消耗思考 token，预算过小会只返回推理而无正文。 */
-export function modelMaxOutputTokens(): number {
-  const tokens = Number(process.env.AI_MAX_OUTPUT_TOKENS)
-  return Number.isInteger(tokens) && tokens > 0 ? tokens : 12_000
+export const DEFAULT_MAX_OUTPUT_TOKENS = 32768
+
+/** 节点 > 模型 > 全局；null / auto 明确使用 SDK/Provider 默认，不发送应用预算。 */
+export function modelMaxOutputTokens(
+  model: LanguageModel,
+  nodeBudget?: number | null,
+  env = process.env,
+): number | undefined {
+  const globalValue = env.AI_MAX_OUTPUT_TOKENS?.trim()
+  const fallback =
+    globalValue === 'auto'
+      ? null
+      : outputTokenBudgetSchema.parse(globalValue ? Number(globalValue) : DEFAULT_MAX_OUTPUT_TOKENS)
+  const budgets = z
+    .record(z.string(), outputTokenBudgetSchema)
+    .parse(JSON.parse(env.AI_MODEL_OUTPUT_TOKENS || '{}'))
+  const name = modelName(model)
+  const budget =
+    nodeBudget !== undefined
+      ? outputTokenBudgetSchema.parse(nodeBudget)
+      : Object.hasOwn(budgets, name)
+        ? budgets[name]
+        : fallback
+  return budget ?? undefined
 }
 
 /** 仅当前 OpenAI Compatible 连接支持透传扩展参数，不等于服务商一定支持搜索。 */

@@ -240,13 +240,15 @@ export async function generateWorkflow(
 ) {
   const input = generationSchema.parse({ prompt, category })
   const selected = classifyTask(input.prompt, input.category)
+  const maxOutputTokens = modelMaxOutputTokens(model)
   const abortSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(90_000)])
+  const incomplete = () => Error('模型输出达到单次长度限制，请提高输出 Token 预算后重新生成工作流')
   if (selected !== 'custom') {
     const template = workflowTemplate(selected, searchEnabled)
     const options = {
       model,
       maxRetries: 0,
-      maxOutputTokens: 5000,
+      maxOutputTokens,
       abortSignal,
       system: [
         '按固定工作流模板细化每个 Agent 的中文职责及产物。模板结构、节点 ID、角色、工具权限、验收和审批均不可改变。只返回指定 Agent 的全部 id、title、prompt 和工作流名称。不要声称执行了真实代码修改或测试。',
@@ -259,9 +261,12 @@ export async function generateWorkflow(
         ...options,
         output: Output.object({ schema: refinementSchema }),
       })
+      if (result.finishReason === 'length') throw incomplete()
       if (result.finishReason !== 'stop') throw Error('模型未正常结束，不能生成工作流')
       return buildTemplateDocument(selected, result.output, searchEnabled)
     } catch (error) {
+      if (NoObjectGeneratedError.isInstance(error) && error.finishReason === 'length')
+        throw incomplete()
       if (!NoObjectGeneratedError.isInstance(error) || error.finishReason !== 'stop') throw error
       return buildTemplateDocument(selected, extractJson(error.text ?? ''), searchEnabled)
     }
@@ -269,7 +274,7 @@ export async function generateWorkflow(
   const options = {
     model,
     maxRetries: 0,
-    maxOutputTokens: 5000,
+    maxOutputTokens,
     abortSignal,
     system: [
       '你是工作流设计助手。只设计严格 DAG，不执行任务。',
@@ -288,9 +293,12 @@ export async function generateWorkflow(
   } as const
   try {
     const result = await generateText({ ...options, output: Output.object({ schema: planSchema }) })
+    if (result.finishReason === 'length') throw incomplete()
     if (result.finishReason !== 'stop') throw Error('模型未正常结束，不能生成工作流')
     return buildGeneratedDocument(result.output)
   } catch (error) {
+    if (NoObjectGeneratedError.isInstance(error) && error.finishReason === 'length')
+      throw incomplete()
     if (!NoObjectGeneratedError.isInstance(error) || error.finishReason !== 'stop') throw error
     return buildGeneratedDocument(extractJson(error.text ?? ''))
   }
@@ -303,6 +311,7 @@ export async function executeAgent(
   reader: ReadArticle = readArticle,
 ) {
   const config = agentConfigSchema.parse(ctx.config)
+  const maxOutputTokens = modelMaxOutputTokens(model, config.maxOutputTokens)
   const bindings = Object.fromEntries(
     config.bindings.map((binding) => {
       const rootValue =
@@ -354,6 +363,7 @@ export async function executeAgent(
     })
   }
   const observed: ReturnType<typeof measuredUsage>[] = []
+  let lastFinishReason: string | undefined
   const toolResults: JsonValue[] = []
   const searchCounts: number[] = []
   const nativeSearch = () => ({
@@ -367,6 +377,7 @@ export async function executeAgent(
     include: { responseBody: config.allowWebSearch },
     onStepEnd: (step) => {
       observed.push(measuredUsage(step.usage))
+      lastFinishReason = step.finishReason
       if (config.allowWebSearch) {
         const count = z
           .object({
@@ -396,7 +407,7 @@ export async function executeAgent(
     model,
     stopWhen: isStepCount(config.maxSteps),
     maxRetries: 0,
-    maxOutputTokens: Math.min(modelMaxOutputTokens(), config.maxOutputTokens ?? Infinity),
+    maxOutputTokens,
     ...(outputSchema ? { output: Output.object({ schema: outputSchema }) } : {}),
     ...reasoningOptions(config.allowWebSearch),
     instructions: [
@@ -437,17 +448,27 @@ export async function executeAgent(
         return known.length ? known.reduce((a, b) => a + b, 0) : null
       }
       // 只保留已经收到的 SDK step 用量；失败请求未报告的部分仍未知。
-      const message = config.allowWebSearch
-        ? 'AI Agent 执行失败，请确认模型服务商支持并透传 enable_search，或关闭节点联网。'
-        : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
+      const finishReason = NoObjectGeneratedError.isInstance(error)
+        ? error.finishReason
+        : lastFinishReason
+      const message =
+        finishReason === 'length'
+          ? 'Agent 输出达到单次长度限制，产物不完整；请提高输出 Token 预算后重新运行。'
+          : config.allowWebSearch
+            ? 'AI Agent 执行失败，请确认模型服务商支持并透传 enable_search，或关闭节点联网。'
+            : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
       throw new ExecutorFailure(message, {
         code:
-          NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)
+          finishReason === 'length' ||
+          NoObjectGeneratedError.isInstance(error) ||
+          NoOutputGeneratedError.isInstance(error)
             ? 'invalid_output'
             : 'model_error',
         detail: {
           model: modelName(model),
           usagePartial: true,
+          maxOutputTokens: maxOutputTokens ?? null,
+          ...(finishReason ? { finishReason } : {}),
           ...(config.allowWebSearch ? { nativeSearch: nativeSearch() } : {}),
           toolResults,
           usage: {
@@ -459,15 +480,21 @@ export async function executeAgent(
       })
     })
   if (result.finishReason !== 'stop')
-    throw new ExecutorFailure('Agent 未正常结束，产物不完整：' + result.finishReason, {
-      code: result.finishReason === 'error' ? 'model_error' : 'invalid_output',
-      detail: {
-        model: modelName(model),
-        finishReason: result.finishReason,
-        usage: measuredUsage(result.totalUsage),
-        toolResults,
+    throw new ExecutorFailure(
+      result.finishReason === 'length'
+        ? 'Agent 输出达到单次长度限制，产物不完整；请提高输出 Token 预算后重新运行。'
+        : 'Agent 未正常结束，产物不完整：' + result.finishReason,
+      {
+        code: result.finishReason === 'error' ? 'model_error' : 'invalid_output',
+        detail: {
+          model: modelName(model),
+          finishReason: result.finishReason,
+          maxOutputTokens: maxOutputTokens ?? null,
+          usage: measuredUsage(result.totalUsage),
+          toolResults,
+        },
       },
-    })
+    )
   let structured: Record<string, string> | undefined
   if (outputSchema) {
     try {

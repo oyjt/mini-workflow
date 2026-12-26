@@ -226,6 +226,20 @@ describe('确定性与结构化验收', () => {
       else process.env.AI_MAX_OUTPUT_TOKENS = previousTokens
     }
   })
+  it('Judge 节点输出预算覆盖及自动模式按实际请求传递', async () => {
+    for (const [limit, expected] of [
+      [65536, 65536],
+      [null, undefined],
+    ] as const) {
+      const model = judge(true)
+      const engine = new WorkflowEngine(createRegistry(model))
+      const run = await engine.execute(
+        engine.createRun(definition({ ...judgeConfig, maxOutputTokens: limit })),
+      )
+      expect(run.status).toBe('succeeded')
+      expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(expected)
+    }
+  })
   it('Judge 取消传播 AbortSignal，不能接受迟到成功或进入审批', async () => {
     let entered!: () => void
     const ready = new Promise<void>((r) => {

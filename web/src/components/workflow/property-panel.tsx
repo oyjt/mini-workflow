@@ -61,6 +61,61 @@ function JsonField({
     </label>
   )
 }
+function OutputBudgetField({
+  label,
+  ariaLabel,
+  value,
+  onChange,
+}: {
+  label: string
+  ariaLabel: string
+  value?: number | null
+  onChange: (value: number | null | undefined) => void
+}) {
+  const [draft, setDraft] = useState(value == null ? '' : String(value))
+  useEffect(() => setDraft(value == null ? '' : String(value)), [value])
+  const parsed = Number(draft)
+  const invalid = draft !== '' && (!Number.isInteger(parsed) || parsed < 128 || parsed > 1000000)
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs">
+        {label}
+        <input
+          aria-label={ariaLabel}
+          aria-invalid={invalid}
+          type="number"
+          min={128}
+          max={1000000}
+          placeholder="继承模型 / 全局（默认 32768）"
+          disabled={value === null}
+          className={control + ' mt-1'}
+          value={draft}
+          onChange={(e) => {
+            const raw = e.target.value
+            setDraft(raw)
+            if (!raw) onChange(undefined)
+            else {
+              const number = Number(raw)
+              if (Number.isInteger(number) && number >= 128 && number <= 1000000) onChange(number)
+            }
+          }}
+          onBlur={() => {
+            if (invalid) setDraft(value == null ? '' : String(value))
+          }}
+        />
+        {invalid && <span className="text-destructive">请输入 128–1000000 的整数</span>}
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={value === null}
+          onChange={(e) => onChange(e.target.checked ? null : undefined)}
+        />
+        使用 SDK / 供应商默认输出上限
+      </label>
+    </div>
+  )
+}
 function ModelPicker({
   value,
   onChange,
@@ -192,23 +247,13 @@ function BusinessConfig({
     if (tab === 'advanced')
       return (
         <div className="space-y-3">
-          <label className="block text-xs">
-            节点每次调用输出 Token 上限
-            <input
-              aria-label="输出 Token 上限"
-              type="number"
-              min={128}
-              max={32000}
-              className={control + ' mt-1'}
-              value={config.maxOutputTokens ?? ''}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
-                })
-              }
-            />
-          </label>
+          <OutputBudgetField
+            key={node.id}
+            label="节点每次调用输出 Token 上限"
+            ariaLabel="输出 Token 上限"
+            value={config.maxOutputTokens}
+            onChange={(maxOutputTokens) => setConfig({ ...config, maxOutputTokens })}
+          />
           <label className="block text-xs">
             最大工具循环步数
             <input
@@ -471,23 +516,13 @@ function BusinessConfig({
               value={config.model}
               onChange={(model) => setConfig({ ...config, model })}
             />
-            <label className="block text-xs">
-              验收输出 Token 上限
-              <input
-                aria-label="验收输出 Token 上限"
-                className={control + ' mt-1'}
-                type="number"
-                min={128}
-                max={32000}
-                value={config.maxOutputTokens ?? ''}
-                onChange={(e) =>
-                  setConfig({
-                    ...config,
-                    maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
-              />
-            </label>
+            <OutputBudgetField
+              key={node.id}
+              label="验收输出 Token 上限"
+              ariaLabel="验收输出 Token 上限"
+              value={config.maxOutputTokens}
+              onChange={(maxOutputTokens) => setConfig({ ...config, maxOutputTokens })}
+            />
             <JsonField
               key={node.id + 'criteria'}
               label="验收标准 (JSON 字符串数组)"
