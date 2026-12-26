@@ -18,3 +18,25 @@ export function isManualArticleInput(input: unknown) {
     input.source === 'manual',
   )
 }
+
+/** 前端只检查网址输入形状；服务端仍负责 DNS、IP、跳转和 SSRF。 */
+export function hasArticleInput(input: unknown): boolean {
+  if (manualArticleSchema.safeParse(input).success) return true
+  const matches =
+    typeof input === 'string' ? input.match(/https?:\/\/[^\s<>"'，。；！？]+/gi) : undefined
+  const parsed = z.object({ url: z.string() }).safeParse(input)
+  const raw =
+    typeof input === 'string' ? (matches?.length === 1 ? matches[0] : undefined) : parsed.data?.url
+  if (!raw) return false
+  try {
+    const url = new URL(raw)
+    return (
+      ['http:', 'https:'].includes(url.protocol) &&
+      Boolean(url.hostname) &&
+      !url.username &&
+      !url.password
+    )
+  } catch {
+    return false
+  }
+}

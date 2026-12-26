@@ -56,3 +56,26 @@ test('运行表格真实筛选、分页、操作菜单及冻结快照重跑', as
   await page.getByRole('button', { name: '确认重新运行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
 })
+
+test('首页显示自动分类，可手选网页分析且无 URL 时仅能预览与保存', async ({ page, request }) => {
+  await page.goto('/')
+  const select = page.getByLabel('任务类别')
+  await page.getByLabel('任务描述').fill('知识检索与泛研究：近期 DAG 调度进展')
+  await expect(select.locator('option:checked')).toContainText('深度研究')
+  await select.selectOption('knowledge')
+  await expect(select).toHaveValue('knowledge')
+  const before = (await (await request.get('/api/runs')).json()) as WorkflowRun[]
+  await page.getByRole('button', { name: '生成工作流并运行' }).click()
+  await expect(page.getByLabel('生成工作流预览')).toBeVisible()
+  await expect(page.getByRole('dialog').getByLabel('任务类别')).toHaveValue('knowledge')
+  await expect(page.getByRole('button', { name: '确认并执行' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '保存并编辑' })).toBeEnabled()
+  await expect(page.getByText(/网页分析需提供一个公开/)).toBeVisible()
+  expect(((await (await request.get('/api/runs')).json()) as WorkflowRun[]).length).toBe(
+    before.length,
+  )
+  await expect(page.getByLabel('生成工作流预览').locator('.react-flow__node')).toHaveCount(5)
+  await page.getByRole('button', { name: '确认并执行' }).scrollIntoViewIfNeeded()
+  if (process.env.STUDIO_SCREENSHOTS)
+    await page.screenshot({ path: process.env.STUDIO_SCREENSHOTS + '/p1-b-category-preview.png' })
+})

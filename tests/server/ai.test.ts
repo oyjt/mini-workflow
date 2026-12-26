@@ -115,7 +115,7 @@ describe('AI 生成与执行', () => {
       })
     try {
       const generated = await post('/api/workflows/generate', {
-        prompt: '设计一篇文章的知识收集工作流',
+        prompt: '设计读取公开文章并总结的工作流',
       })
       expect(generated.status).toBe(200)
       const doc = documentSchema.parse(await generated.json())
@@ -203,7 +203,7 @@ describe('AI 生成与执行', () => {
     const templateModel = new MockLanguageModelV4({
       doGenerate: [answer('说明文字\n```json\n' + JSON.stringify(refinement) + '\n```')],
     })
-    const templated = await generateWorkflow(templateModel, '设计一篇文章的知识收集工作流')
+    const templated = await generateWorkflow(templateModel, '设计读取公开文章并总结的工作流')
     expect(templated.name).toBe('文章总结')
   })
   it('真实 ToolLoopAgent 工具循环仅允许读取用户指定 URL', async () => {

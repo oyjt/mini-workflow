@@ -353,6 +353,15 @@ test('人工反馈返工、保留旧失败验收并重新审批', async ({ page,
   expect(original.nodes.verify.failure.code).toBe('acceptance_failed')
   await page.getByRole('link', { name: '查看上一版及验收结果' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败')
+  await page.reload()
+  await expect(page.getByText('完整谱系 2 个版本')).toBeVisible()
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByRole('dialog').getByText('删除 2 条运行记录？')).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeDisabled()
+  await page.getByLabel(/一并选择完整返工谱系/).check()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeEnabled()
+  await screenshot(page, 'p1-b-lineage-delete')
+  await page.getByRole('button', { name: '取消', exact: true }).click()
 })
 
 test('任务首页六类模板直接执行、三视图及批量删除', async ({ page, request, context }) => {

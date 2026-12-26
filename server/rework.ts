@@ -13,11 +13,13 @@ export function createRework(
   automatic: boolean,
   maxRounds = 3,
   aiConfigured = true,
+  previewOnly = false,
 ): WorkflowRun {
   if (!['failed', 'succeeded'].includes(previous.status) || previous.cancelRequested)
     throw new StudioError('仅支持已结束且未取消的运行返工')
   const existing = store.list().find((run) => run.rework?.parentId === previous.id)
   if (existing) {
+    if (previewOnly) throw new StudioError('该版本已有返工记录，请进入后续版本', 409)
     if (
       existing.rework?.target === target &&
       existing.rework.feedback === feedback &&
@@ -126,6 +128,7 @@ export function createRework(
       reused,
     },
   }
+  if (previewOnly) return run
   store.create(run)
   return store.read(run.id)
 }

@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { manualArticleSchema, MAX_ARTICLE_TEXT } from '../../../../studio/web-input.ts'
+import {
+  manualArticleSchema,
+  MAX_ARTICLE_TEXT,
+  hasArticleInput,
+} from '../../../../studio/web-input.ts'
 import {
   Dialog,
   DialogContent,
@@ -59,6 +63,8 @@ export function TaskInputDialog({
         if (!parsed.success) throw Error('粘贴正文不能为空或超过 32,000 字符，请检查来源和任务信息')
         input = z.json().parse(parsed.data)
       } else input = mode === 'json' ? z.json().parse(JSON.parse(text)) : text.trim() || null
+      if (webpage && !hasArticleInput(input))
+        throw Error('请输入一个公开 HTTP(S) 文章网址，或使用粘贴正文模式')
       await onRun(input)
       onOpenChange(false)
     } catch (e) {

@@ -22,7 +22,12 @@ import { RunStatusLabel } from '../components/workflow/run-summary.tsx'
 import { RunActions } from '../components/workflow/run-actions.tsx'
 import { durationLabel, relativeStartLabel, startedAtLabel, taskTitle } from '../lib/run-present.ts'
 import { runDocument } from '../lib/run-view.ts'
-import { classifyTask, categoryLabels } from '../../../studio/templates.ts'
+import {
+  classifyTask,
+  categoryLabels,
+  generationCategorySchema,
+  type GenerationCategory,
+} from '../../../studio/templates.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
 import type { WorkflowRun } from '../../../src/types.ts'
 
@@ -71,6 +76,8 @@ export function Home() {
   const [templates, setTemplates] = useState<Template[]>([])
   const [history, setHistory] = useState<WorkflowRun[]>([])
   const [prompt, setPrompt] = useState('')
+  const [category, setCategory] = useState<GenerationCategory>('auto')
+  const [configured, setConfigured] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [draft, setDraft] = useState<ParsedDocument | null>(null)
@@ -79,6 +86,10 @@ export function Home() {
   const [preview, setPreview] = useState<string | null>(null)
   const [run, setRun] = useState<Template | null>(null)
   useEffect(() => {
+    void workflows
+      .aiStatus()
+      .then((s) => setConfigured(s.configured))
+      .catch(() => setConfigured(false))
     void workflows
       .templates()
       .then(setTemplates)
@@ -90,11 +101,11 @@ export function Home() {
       .catch((e) => setError(String(e)))
   }, [])
   const generate = async () => {
-    if (generating || prompt.trim().length < 5) return
+    if (generating || configured !== true || prompt.trim().length < 5) return
     setGenerating(true)
     setError('')
     try {
-      setDraft(await workflows.generate(prompt))
+      setDraft(await workflows.generate(prompt, undefined, category))
     } catch (error) {
       setError(error instanceof Error ? error.message : '生成失败')
     } finally {
@@ -137,16 +148,38 @@ export function Home() {
             className="min-h-16 w-full resize-y border-0 bg-transparent! px-2 py-1.5 text-sm outline-none focus-visible:outline-none"
           />
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <span className="text-xs text-muted-foreground">
-              {prompt.trim()
-                ? '任务类别：' + categoryLabels[classifyTask(prompt)]
-                : '生成后先确认预览，再开始执行'}
-            </span>
-            <Button type="submit" disabled={generating || prompt.trim().length < 5}>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              任务类别
+              <select
+                aria-label="任务类别"
+                value={category}
+                disabled={generating}
+                onChange={(e) => setCategory(generationCategorySchema.parse(e.target.value))}
+                className="rounded-md border bg-background px-2 py-1 text-foreground"
+              >
+                <option value="auto">
+                  自动识别{prompt.trim() ? ' · ' + categoryLabels[classifyTask(prompt)] : ''}
+                </option>
+                {Object.entries(categoryLabels).map(([key, label]) => (
+                  <option value={key} key={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button
+              type="submit"
+              disabled={generating || configured !== true || prompt.trim().length < 5}
+            >
               {generating ? <LoaderCircle className="animate-spin" /> : <Play />}
               {generating ? '生成中…' : '生成工作流并运行'}
             </Button>
           </div>
+          {configured === false && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              未配置 AI 模型，请在服务端 .env 配置后重启；仍可编辑模板。
+            </p>
+          )}
         </form>
       </div>
       {error && (
@@ -258,6 +291,7 @@ export function Home() {
             if (!open) setDraft(null)
           }}
           initialPrompt={prompt}
+          initialCategory={category}
           initialDraft={draft}
           onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
         />

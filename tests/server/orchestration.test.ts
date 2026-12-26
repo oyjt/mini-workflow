@@ -341,7 +341,7 @@ describe('角色、技能、模型与模板', () => {
   it('六类模板分类、精确节点 ID、合法 DAG、验收与审批结构不可由模型篡改', () => {
     const prompts = {
       software: '软件研发前后端',
-      knowledge: '知识收集',
+      knowledge: '知识收集 https://example.com/article',
       review: '代码审查',
       content: '内容生产',
       research: '深度研究',
@@ -351,6 +351,9 @@ describe('角色、技能、模型与模板', () => {
       expect(classifyTask(prompt)).toBe(category)
     expect(classifyTask('未知任务', 'review')).toBe('review')
     expect(classifyTask('你好，请安排我的行程')).toBe('custom')
+    expect(classifyTask('知识检索与泛研究')).not.toBe('knowledge')
+    expect(classifyTask('research recent trends')).toBe('research')
+    expect(classifyTask('撰写一篇 article')).toBe('content')
     for (const category of [
       'software',
       'knowledge',

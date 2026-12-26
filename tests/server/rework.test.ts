@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { StudioStore } from '../../server/storage.ts'
+import { createApp } from '../../server/app.ts'
 import { StudioService } from '../../server/service.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { defaultNode, emptyDocument } from '../../studio/document.ts'
@@ -74,6 +75,25 @@ it('验收失败触发有界新运行，历史不可修改、复用上游、人�
     expect(child.rework?.automatic).toBe(true)
     expect(child.nodes.start?.attempts).toBe(0)
     expect(child.nodes.approval?.status).toBe('waiting_approval')
+    const app = createApp({ store, engine, model })
+    const lineage = await (
+      await app.request('http://localhost/api/runs/' + parent.id + '/lineage')
+    ).json()
+    expect(lineage.map((x: { id: string }) => x.id)).toEqual([parent.id, child.id])
+    const blocked = await (
+      await app.request('http://localhost/api/runs/delete/preview', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids: [parent.id] }),
+      })
+    ).json()
+    expect(blocked.records.map((x: { id: string }) => x.id)).toEqual([parent.id, child.id])
+    expect(blocked.allowed).toBe(false)
+    const preview = await app.request(
+      'http://localhost/api/runs/' + parent.id + '/rework/preview/agent',
+    )
+    expect((await preview.json()).allowed).toBe(false)
+    expect(store.list()).toHaveLength(2)
     expect(model.doGenerateCalls).toHaveLength(2)
     expect(JSON.stringify(model.doGenerateCalls[1])).toContain('revision')
     engine.approve(child.id, 'approval', { approved: true })

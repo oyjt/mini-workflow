@@ -63,6 +63,61 @@ export class StudioService {
       if (this.active.has(id)) throw new StudioError('运行尚未结束收尾，请稍后重试', 409)
     })
   }
+  /** 只读关联记录预览；真正删除仍由原事务重新检查全部条件。 */
+  lineage(id: string) {
+    const run = this.read(id)
+    const root = run.rework?.rootId ?? run.id
+    return this.store
+      .list()
+      .filter((item) => item.id === root || item.rework?.rootId === root)
+      .sort((a, b) => (a.rework?.round ?? 0) - (b.rework?.round ?? 0) || a.id.localeCompare(b.id))
+      .map((item) => ({
+        id: item.id,
+        status: item.status,
+        round: item.rework?.round ?? 0,
+        target: item.rework?.target ?? null,
+        allowed:
+          isRunTerminal(item.status) &&
+          !this.active.has(item.id) &&
+          !Object.values(item.nodes).some((node) => node.status === 'uncertain'),
+      }))
+  }
+  deletePreview(ids: string[]) {
+    const records = [
+      ...new Map(ids.flatMap((id) => this.lineage(id)).map((item) => [item.id, item])).values(),
+    ]
+    return { records, allowed: records.every((item) => item.allowed) && records.length <= 1000 }
+  }
+  reworkPreview(id: string, target: string) {
+    try {
+      const run = createRework(
+        this.store,
+        this.read(id),
+        target,
+        '预览',
+        false,
+        3,
+        this.aiConfigured,
+        true,
+      )
+      const reused = run.rework?.reused ?? []
+      return {
+        allowed: true,
+        reason: null,
+        round: run.rework?.round ?? 0,
+        reused,
+        rerun: Object.keys(run.nodes).filter((key) => !reused.includes(key)),
+      }
+    } catch (error) {
+      return {
+        allowed: false,
+        reason: error instanceof StudioError ? error.message : '当前节点不能安全返工',
+        round: 0,
+        reused: [],
+        rerun: [],
+      }
+    }
+  }
   launch(id: string, resume = false): WorkflowRun {
     const run = this.read(id)
     if (this.active.has(id) || isRunTerminal(run.status) || run.status === 'uncertain') return run

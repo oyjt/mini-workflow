@@ -47,16 +47,12 @@ export function classifyTask(prompt: string, category: GenerationCategory = 'aut
   if (/软件开发|软件研发|全栈|前后端|研发流程|software development|full.?stack/i.test(prompt))
     return 'software'
   if (/代码审查|代码评审|安全审计|code review|review code|git diff/i.test(prompt)) return 'review'
-  if (
-    /知识收集|知识整理|网页分析|网页阅读|文章总结|公开文章|知识检索|article|research|https?:\/\//i.test(
-      prompt,
-    )
-  )
-    return 'knowledge'
+  if (/网页分析|网页阅读|网页正文|文章总结|公开文章|https?:\/\//i.test(prompt)) return 'knowledge'
   if (
     /内容生产|内容创作|写文章|公众号|文案|撰写|营销内容|copywriting|content writing/i.test(prompt)
   )
     return 'content'
+  if (/知识收集|知识整理|知识检索|研究|调研|research/i.test(prompt)) return 'research'
   if (/开发|编程|实现功能|build an app|implement/i.test(prompt)) return 'software'
   return 'custom'
 }

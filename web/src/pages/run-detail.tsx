@@ -39,7 +39,8 @@ import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workfl
 import { RunLogPanel } from '../components/workflow/run-log-panel.tsx'
 import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
 import { useRunStore } from '../stores/run-store.ts'
-import { runs } from '../api/runs.ts'
+import { runs, type LineageRecord, type ReworkPreview } from '../api/runs.ts'
+import { RunDeleteDialog } from '../components/workflow/run-delete-dialog.tsx'
 import { runDocument, runFlow, runLabels } from '../lib/run-view.ts'
 import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/run-present.ts'
 import {
@@ -248,10 +249,13 @@ function RunDetailContent() {
   const navigate = useNavigate()
   const [childResult, setChildren] = useState<{
     parent: string
-    children: { id: string; status: string }[]
+    children: LineageRecord[]
   }>({ parent: '', children: [] })
   const children = childResult.parent === id ? childResult.children : []
   const [feedback, setFeedback] = useState('')
+  const [targetPreview, setTargetPreview] = useState<{ key: string; value: ReworkPreview } | null>(
+    null,
+  )
   const [fallback, setFallback] = useState(false)
   const [confirm, setConfirm] = useState<'rerun' | 'delete' | null>(null)
   const [collapsed, setCollapsed] = useState<string[]>([])
@@ -268,6 +272,34 @@ function RunDetailContent() {
     [busy, setBusy] = useState(false),
     [reason, setReason] = useState(''),
     [result, setResult] = useState('null')
+  const currentStatus = run?.id === id ? run.status : undefined
+  useEffect(() => {
+    if (!currentStatus || !['succeeded', 'failed', 'cancelled'].includes(currentStatus)) return
+    let current = true
+    void runs
+      .lineage(id)
+      .then((value) => {
+        if (current) setChildren({ parent: id, children: value })
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [id, currentStatus])
+  useEffect(() => {
+    if (!selected || !currentStatus || !['succeeded', 'failed'].includes(currentStatus)) return
+    let current = true
+    void runs
+      .reworkPreview(id, selected)
+      .then((value) => {
+        if (current) setTargetPreview({ key: id + ':' + selected, value })
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [id, selected, currentStatus, children.length])
+  const reworkPlan = targetPreview?.key === id + ':' + selected ? targetPreview.value : null
   const flow = useMemo(() => (run ? runFlow(run, events) : undefined), [run, events])
   if (!run || run.id !== id || !flow)
     return (
@@ -311,10 +343,7 @@ function RunDetailContent() {
         definition.executor === 'read-webpage' && run.nodes[definition.id]?.status === 'failed',
     )
   const confirmAction = async () => {
-    if (confirm === 'delete') {
-      await runs.remove([id])
-      navigate('/runs')
-    } else if (confirm === 'rerun') {
+    if (confirm === 'rerun') {
       const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), run.input)
       navigate('/runs/' + next.id)
     }
@@ -687,21 +716,27 @@ function RunDetailContent() {
                 size="sm"
                 onClick={() =>
                   void action(async () =>
-                    setChildren({ parent: id, children: await runs.children(id) }),
+                    setChildren({ parent: id, children: await runs.lineage(id) }),
                   )
                 }
               >
                 查看返工记录
               </Button>
-              {children.map((child) => (
-                <Link
-                  key={child.id}
-                  className="block text-xs text-primary"
-                  to={'/runs/' + child.id}
-                >
-                  后续返工 · {runLabels[child.status as keyof typeof runLabels] ?? child.status}
-                </Link>
-              ))}
+              {children.length > 1 && (
+                <p className="text-xs text-muted-foreground">完整谱系 {children.length} 个版本</p>
+              )}
+              {children
+                .filter((child) => child.id !== id)
+                .map((child) => (
+                  <Link
+                    key={child.id}
+                    className="block text-xs text-primary"
+                    to={'/runs/' + child.id}
+                  >
+                    {child.round === 0 ? '原始运行' : '返工第 ' + child.round + ' 轮'} ·{' '}
+                    {runLabels[child.status as keyof typeof runLabels] ?? child.status}
+                  </Link>
+                ))}
             </div>
           )}
           {terminal &&
@@ -709,6 +744,25 @@ function RunDetailContent() {
             def?.executor &&
             ['agent', 'verify', 'task', 'script', 'condition'].includes(def.executor) && (
               <div className="mb-3 rounded border p-2 space-y-2">
+                {reworkPlan?.allowed ? (
+                  <>
+                    <p className="text-xs font-semibold">
+                      返工第 {reworkPlan.round} 轮 ·{' '}
+                      {def.executor === 'agent' ? '带反馈返工' : '按原配置重执行'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      复用：
+                      {reworkPlan.reused.map((key) => doc.meta[key]?.title ?? key).join('、') ||
+                        '无'}{' '}
+                      · 重新执行：
+                      {reworkPlan.rerun.map((key) => doc.meta[key]?.title ?? key).join('、')}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {reworkPlan?.reason ?? '正在检查可安全重执行的范围…'}
+                  </p>
+                )}
                 <label className="block text-xs">
                   人工反馈 / 重执行依据
                   <textarea
@@ -720,7 +774,7 @@ function RunDetailContent() {
                   />
                 </label>
                 <Button
-                  disabled={busy || !feedback.trim()}
+                  disabled={busy || !feedback.trim() || !reworkPlan?.allowed}
                   size="sm"
                   onClick={() =>
                     void action(async () => {
@@ -1033,29 +1087,31 @@ function RunDetailContent() {
           }}
         />
       )}
+      {confirm === 'delete' && (
+        <RunDeleteDialog
+          ids={[id]}
+          onClose={() => setConfirm(null)}
+          onError={useRunStore.getState().setError}
+          onDeleted={() => navigate('/runs')}
+        />
+      )}
       <Dialog
-        open={confirm !== null}
+        open={confirm === 'rerun'}
         onOpenChange={(open) => {
           if (!busy && !open) setConfirm(null)
         }}
       >
         <DialogContent showCloseButton={false}>
-          <DialogTitle>{confirm === 'delete' ? '删除运行记录？' : '重新运行工作流？'}</DialogTitle>
+          <DialogTitle>重新运行工作流？</DialogTitle>
           <DialogDescription>
-            {confirm === 'delete'
-              ? '仅删除当前终态运行记录，不影响工作流本身；返工谱系仍须完整选择。'
-              : '将用原始任务输入和冻结工作流创建一次新运行，模型调用可能产生费用。'}
+            将用原始任务输入和冻结工作流创建一次新运行，模型调用可能产生费用。
           </DialogDescription>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>
               取消
             </Button>
-            <Button
-              variant={confirm === 'delete' ? 'destructive' : 'default'}
-              disabled={busy}
-              onClick={() => void action(confirmAction)}
-            >
-              {confirm === 'delete' ? '确认删除' : '确认运行'}
+            <Button variant="default" disabled={busy} onClick={() => void action(confirmAction)}>
+              确认运行
             </Button>
           </DialogFooter>
         </DialogContent>

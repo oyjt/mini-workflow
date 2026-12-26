@@ -24,6 +24,12 @@ const reconcile = z.discriminatedUnion('action', [
 export function runRoutes(service: StudioService, searchEnabled = false) {
   const app = new Hono()
   app.get('/', (c) => c.json(service.store.list()))
+  app.post('/delete/preview', async (c) => {
+    const { ids } = z
+      .strictObject({ ids: z.array(runId).min(1).max(1000) })
+      .parse(await c.req.json())
+    return c.json(service.deletePreview(ids))
+  })
   app.post('/delete', async (c) => {
     const { ids } = z
       .strictObject({ ids: z.array(runId).min(1).max(1000) })
@@ -42,6 +48,12 @@ export function runRoutes(service: StudioService, searchEnabled = false) {
     return c.json(service.startSnapshot(document, input), 201)
   })
   app.get('/:id', (c) => c.json(service.read(runId.parse(c.req.param('id')))))
+  app.get('/:id/lineage', (c) => c.json(service.lineage(runId.parse(c.req.param('id')))))
+  app.get('/:id/rework/preview/:target', (c) =>
+    c.json(
+      service.reworkPreview(runId.parse(c.req.param('id')), idSchema.parse(c.req.param('target'))),
+    ),
+  )
   app.post('/:id/rework', async (c) => {
     const body = z
       .strictObject({ target: idSchema, feedback: z.string().trim().min(1).max(4000) })
