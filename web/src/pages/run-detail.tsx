@@ -127,7 +127,7 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
     <section className="space-y-2">
       <JsonView title={title} value={text ?? value} raw={value} />
       <ContentActions name={title} value={value} />
-      {value &&
+      {value !== null &&
         typeof value === 'object' &&
         'structured' in value &&
         value.structured !== undefined && <JsonView title="结构化字段" value={value.structured} />}
