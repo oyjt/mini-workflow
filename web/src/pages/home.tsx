@@ -20,8 +20,7 @@ import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { RunStatusLabel } from '../components/workflow/run-summary.tsx'
 import { RunActions } from '../components/workflow/run-actions.tsx'
-import { durationLabel, relativeStartLabel, startedAtLabel, taskTitle } from '../lib/run-present.ts'
-import { runDocument } from '../lib/run-view.ts'
+import { durationLabel, relativeStartLabel, startedAtLabel } from '../lib/run-present.ts'
 import {
   classifyTask,
   categoryLabels,
@@ -29,7 +28,7 @@ import {
   type GenerationCategory,
 } from '../../../studio/templates.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
-import type { WorkflowRun } from '../../../src/types.ts'
+import type { RunSummary } from '../../../studio/run-summary.ts'
 
 const cards = [
   {
@@ -74,7 +73,7 @@ type Template = Awaited<ReturnType<typeof workflows.templates>>[number]
 export function Home() {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState<Template[]>([])
-  const [history, setHistory] = useState<WorkflowRun[]>([])
+  const [history, setHistory] = useState<RunSummary[]>([])
   const [prompt, setPrompt] = useState('')
   const [category, setCategory] = useState<GenerationCategory>('auto')
   const [configured, setConfigured] = useState<boolean | null>(null)
@@ -96,8 +95,8 @@ export function Home() {
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
     void runs
-      .list()
-      .then((value) => setHistory([...value].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5)))
+      .summary({ pageSize: 5 })
+      .then((value) => setHistory(value.items))
       .catch((e) => setError(String(e)))
   }, [])
   const generate = async () => {
@@ -259,10 +258,10 @@ export function Home() {
                   to={'/runs/' + item.id}
                   className="min-w-0 flex-1 truncate text-sm font-medium hover:underline"
                 >
-                  {taskTitle(item)}
+                  {item.title}
                 </Link>
                 <span className="hidden max-w-32 truncate rounded bg-muted px-2 py-1 text-xs md:inline">
-                  {runDocument(item).name}
+                  {item.workflowName}
                 </span>
                 <RunStatusLabel status={item.status} />
                 <span

@@ -1,3 +1,4 @@
+import { summarizeRun, taskTitleFromInput, type RunSummaryQuery } from '../studio/run-summary.ts'
 import { isRunTerminal } from '../src/state.ts'
 import type { WorkflowRun } from '../src/types.ts'
 import { SQLiteStore } from '../src/storage/sqlite.ts'
@@ -45,9 +46,95 @@ export class StudioStore extends SQLiteStore {
 
   constructor(path: string) {
     super(path)
+    this.db.function('studio_task_title', { deterministic: true }, (input, name) => {
+      return taskTitleFromInput(input === null ? null : JSON.parse(String(input)), String(name))
+    })
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS studio_workflows(id TEXT PRIMARY KEY, version INTEGER NOT NULL, document_json TEXT NOT NULL)',
     )
+  }
+  /** SQL 限定当前页 ID 后才读取节点记录计算真实用量；不加载全历史产物。 */
+  private summaryRows = `WITH base AS (
+    SELECT id,status,json_extract(definition_json,'$.id') AS workflow_id,
+      COALESCE(NULLIF(json_extract(header_json,'$.metadata.name'),''),json_extract(definition_json,'$.id')) AS workflow_name,
+      json_extract(header_json,'$.createdAt') AS created_at,header_json -> '$.input' AS input_json
+    FROM workflow_runs
+  ), summary AS (
+    SELECT id,status,workflow_id,workflow_name,created_at,studio_task_title(input_json,workflow_name) AS title FROM base
+  )`
+  private summarizeRows(rows: Record<string, unknown>[]) {
+    return rows.map((row) =>
+      summarizeRun(this.read(String(row.id)), String(row.workflow_name), String(row.title)),
+    )
+  }
+  runSummaryPage(query: RunSummaryQuery) {
+    const where: string[] = []
+    const params: (string | number)[] = []
+    const add = (clause: string, value: string | number | undefined) => {
+      if (value !== undefined && value !== '') {
+        where.push(clause)
+        params.push(value)
+      }
+    }
+    add("instr(lower(title || ' ' || workflow_name || ' ' || id),lower(?)) > 0", query.q)
+    add('workflow_id=?', query.workflowId)
+    add('workflow_name=?', query.workflowName)
+    add('status=?', query.status)
+    add('created_at >= ?', query.from)
+    add('created_at <= ?', query.to)
+    const filter = where.length ? ' WHERE ' + where.join(' AND ') : ''
+    const from = this.summaryRows + ' SELECT * FROM summary' + filter
+    const total = Number(
+      this.db
+        .prepare(this.summaryRows + ' SELECT count(*) AS total FROM summary' + filter)
+        .get(...params)?.total,
+    )
+    const rows = this.db
+      .prepare(from + ' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?')
+      .all(...params, query.pageSize, (query.page - 1) * query.pageSize)
+    const workflowOptions = this.db
+      .prepare(this.summaryRows + ' SELECT DISTINCT workflow_name FROM summary')
+      .all()
+      .map((row) => String(row.workflow_name))
+      .sort((a, b) => a.localeCompare(b, 'zh-CN'))
+    return { items: this.summarizeRows(rows), total, workflowOptions }
+  }
+  latestRunSummaries() {
+    const rows = this.db
+      .prepare(
+        this.summaryRows +
+          `, ranked AS (
+      SELECT summary.*,row_number() OVER (PARTITION BY workflow_id ORDER BY created_at DESC,id DESC) AS rank
+      FROM summary WHERE EXISTS(SELECT 1 FROM studio_workflows WHERE studio_workflows.id=summary.workflow_id)
+    ) SELECT * FROM ranked WHERE rank=1`,
+      )
+      .all()
+    return this.summarizeRows(rows)
+  }
+  findReworkChildId(parentId: string): string | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT id FROM workflow_runs WHERE json_extract(header_json,'$.rework.parentId')=? ORDER BY rowid DESC LIMIT 1",
+      )
+      .get(parentId)
+    return row ? String(row.id) : undefined
+  }
+  lineageRows(root: string) {
+    return this.db
+      .prepare(`SELECT id,status,
+      COALESCE(json_extract(header_json,'$.rework.round'),0) AS round,
+      json_extract(header_json,'$.rework.target') AS target,
+      EXISTS(SELECT 1 FROM node_runs WHERE run_id=workflow_runs.id AND status='uncertain') AS uncertain
+      FROM workflow_runs WHERE id=? OR json_extract(header_json,'$.rework.rootId')=?
+      ORDER BY round,id`)
+      .all(root, root)
+      .map((row) => ({
+        id: String(row.id),
+        status: String(row.status) as WorkflowRun['status'],
+        round: Number(row.round),
+        target: row.target === null ? null : String(row.target),
+        uncertain: Boolean(row.uncertain),
+      }))
   }
   /** 终态历史清理：事件、尝试和节点记录由外键级联；返工谱系不能悬空。 */
   deleteRuns(ids: string[], assertInactive: (id: string) => void): number {

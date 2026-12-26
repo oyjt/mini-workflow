@@ -1,25 +1,10 @@
 import type { WorkflowRun } from '../../../src/types.ts'
 import { runDocument, elapsed } from './run-view.ts'
+import { taskTitleFromInput } from '../../../studio/run-summary.ts'
 
 /** 任务标题只提取真实输入中的简短文本，结构化输入回退到冻结工作流名。 */
 export function taskTitle(run: WorkflowRun) {
-  const raw = run.input
-  let title = typeof raw === 'string' ? raw : ''
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const key of ['task', 'title', 'prompt', 'input', 'url', 'requirement']) {
-      const value = raw[key]
-      if (typeof value === 'string' && value.trim()) {
-        title = value
-        break
-      }
-    }
-  }
-  title = title
-    .trim()
-    .split(/\r?\n/)[0]!
-    .replace(/^#{1,6}\s+/, '')
-    .replace(/\s+/g, ' ')
-  return title.length > 100 ? title.slice(0, 100) + '…' : title || runDocument(run).name
+  return taskTitleFromInput(run.input, runDocument(run).name)
 }
 
 export function canDeleteRun(run: WorkflowRun) {
@@ -29,7 +14,7 @@ export function canDeleteRun(run: WorkflowRun) {
   )
 }
 
-export function durationLabel(run: WorkflowRun) {
+export function durationLabel(run: Pick<WorkflowRun, 'createdAt' | 'updatedAt'>) {
   const seconds = elapsed(run) / 1000
   if (seconds < 60) return seconds.toFixed(1) + 's'
   const minutes = Math.floor(seconds / 60)

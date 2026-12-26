@@ -1,3 +1,4 @@
+import { StudioStore } from '../../server/storage.ts'
 import { describe, it, expect } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -418,4 +419,13 @@ it('Agent 后续模型请求失败仍保留已完成 step 的真实用量，并�
     detail: { usagePartial: true, usage: { totalTokens: 12 } },
   })
   expect(runUsage(run)).toMatchObject({ totalTokens: 12, partial: true })
+  const summaryStore = new StudioStore(':memory:')
+  try {
+    summaryStore.create(run)
+    expect(summaryStore.runSummaryPage({ page: 1, pageSize: 5 }).items[0]?.usage).toEqual(
+      runUsage(run),
+    )
+  } finally {
+    summaryStore.close()
+  }
 })

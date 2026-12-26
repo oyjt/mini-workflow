@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { idSchema } from '../../src/schema.ts'
+import { runSummaryQuerySchema } from '../../studio/run-summary.ts'
 import { categorySchema } from '../../studio/templates.ts'
 import { documentSchema } from '../../studio/document.ts'
 import { buildBuiltinDocument } from '../ai.ts'
@@ -24,6 +25,10 @@ const reconcile = z.discriminatedUnion('action', [
 export function runRoutes(service: StudioService, searchEnabled = false) {
   const app = new Hono()
   app.get('/', (c) => c.json(service.store.list()))
+  app.get('/summary', (c) =>
+    c.json(service.runSummaryPage(runSummaryQuerySchema.parse(c.req.query()))),
+  )
+  app.get('/latest', (c) => c.json(service.latestRunSummaries()))
   app.post('/delete/preview', async (c) => {
     const { ids } = z
       .strictObject({ ids: z.array(runId).min(1).max(1000) })

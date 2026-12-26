@@ -67,20 +67,28 @@ export class StudioService {
   lineage(id: string) {
     const run = this.read(id)
     const root = run.rework?.rootId ?? run.id
+    return this.store.lineageRows(root).map((item) => ({
+      id: item.id,
+      status: item.status,
+      round: item.round,
+      target: item.target,
+      allowed: isRunTerminal(item.status) && !this.active.has(item.id) && !item.uncertain,
+    }))
+  }
+  runSummaryPage(query: Parameters<StudioStore['runSummaryPage']>[0]) {
+    const result = this.store.runSummaryPage(query)
+    return {
+      ...result,
+      items: result.items.map((item) => ({
+        ...item,
+        canDelete: item.canDelete && !this.active.has(item.id),
+      })),
+    }
+  }
+  latestRunSummaries() {
     return this.store
-      .list()
-      .filter((item) => item.id === root || item.rework?.rootId === root)
-      .sort((a, b) => (a.rework?.round ?? 0) - (b.rework?.round ?? 0) || a.id.localeCompare(b.id))
-      .map((item) => ({
-        id: item.id,
-        status: item.status,
-        round: item.rework?.round ?? 0,
-        target: item.rework?.target ?? null,
-        allowed:
-          isRunTerminal(item.status) &&
-          !this.active.has(item.id) &&
-          !Object.values(item.nodes).some((node) => node.status === 'uncertain'),
-      }))
+      .latestRunSummaries()
+      .map((item) => ({ ...item, canDelete: item.canDelete && !this.active.has(item.id) }))
   }
   deletePreview(ids: string[]) {
     const records = [
@@ -159,7 +167,7 @@ export class StudioService {
       if (
         !policy ||
         (run.rework?.round ?? 0) >= policy.maxRounds ||
-        this.store.list().some((child) => child.rework?.parentId === run.id)
+        this.store.findReworkChildId(run.id)
       )
         continue
       const detail = run.nodes[node.id]?.failure?.detail

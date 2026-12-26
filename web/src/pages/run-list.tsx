@@ -11,19 +11,21 @@ import {
   Trash2,
 } from 'lucide-react'
 import { runs } from '../api/runs.ts'
-import { runDocument, runLabels } from '../lib/run-view.ts'
-import { runUsage } from '../lib/run-metrics.ts'
-import { canDeleteRun, durationLabel, startedAtLabel, taskTitle } from '../lib/run-present.ts'
+import { runLabels } from '../lib/run-view.ts'
+import { durationLabel, startedAtLabel } from '../lib/run-present.ts'
 import { RunStatusLabel } from '../components/workflow/run-summary.tsx'
 import { RunActions } from '../components/workflow/run-actions.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { RunDeleteDialog } from '../components/workflow/run-delete-dialog.tsx'
-import type { WorkflowRun } from '../../../src/types.ts'
+import { runStatusSchema, type RunSummary } from '../../../studio/run-summary.ts'
 
 const control = 'h-9 min-w-0 rounded-md border bg-card px-2.5 text-sm text-foreground'
 
 export function RunList() {
-  const [list, setList] = useState<WorkflowRun[]>([])
+  const [rows, setRows] = useState<RunSummary[]>([])
+  const [total, setTotal] = useState(0)
+  const [names, setNames] = useState<string[]>([])
+  const [revision, setRevision] = useState(0)
   const [query, setQuery] = useState('')
   const [workflow, setWorkflow] = useState('')
   const [filter, setFilter] = useState('')
@@ -35,50 +37,57 @@ export function RunList() {
   const [selected, setSelected] = useState<string[]>([])
   const [deleting, setDeleting] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
-  const refresh = async () => {
-    setLoading(true)
-    try {
-      const history = await runs.list()
-      setList(history.sort((a, b) => b.createdAt - a.createdAt))
-      setSelected((ids) =>
-        ids.filter((id) => history.some((run) => run.id === id && canDeleteRun(run))),
-      )
-      setError('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }
-  useEffect(() => {
-    void refresh()
-  }, [])
+  const refresh = () => setRevision((value) => value + 1)
   const toggle = (id: string) =>
     setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
-  const names = [...new Set(list.map((run) => runDocument(run).name))].sort((a, b) =>
-    a.localeCompare(b, 'zh-CN'),
-  )
-  const startBoundary = start ? new Date(start + 'T00:00:00').getTime() : -Infinity
-  const endBoundary = end ? new Date(end + 'T23:59:59.999').getTime() : Infinity
-  const invalidRange = startBoundary > endBoundary
-  const filtered = list.filter((run) => {
-    const name = runDocument(run).name
-    return (
-      (!query ||
-        (taskTitle(run) + ' ' + name + ' ' + run.id)
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())) &&
-      (!workflow || name === workflow) &&
-      (!filter || run.status === filter) &&
-      run.createdAt >= startBoundary &&
-      run.createdAt <= endBoundary
-    )
-  })
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const from = start ? new Date(start + 'T00:00:00').getTime() : undefined
+  const to = end ? new Date(end + 'T23:59:59.999').getTime() : undefined
+  const invalidRange = from !== undefined && to !== undefined && from > to
+  useEffect(() => {
+    if (invalidRange) {
+      setRows([])
+      setTotal(0)
+      setLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setLoading(true)
+    void runs
+      .summary(
+        {
+          q: query,
+          workflowName: workflow,
+          status: runStatusSchema.safeParse(filter).data,
+          from,
+          to,
+          page,
+          pageSize,
+        },
+        controller.signal,
+      )
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setRows(result.items)
+        setNames(result.workflowOptions)
+        setTotal(result.total)
+        setError('')
+        const last = Math.max(1, Math.ceil(result.total / pageSize))
+        if (page > last) setPage(last)
+        setLoading(false)
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setError(error instanceof Error ? error.message : '加载失败')
+          setLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [query, workflow, filter, from, to, page, pageSize, revision, invalidRange])
+  const pages = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(page, pages)
-  const rows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-  const visibleIds = rows.filter(canDeleteRun).map((run) => run.id)
-  const picked = selected.filter((id) => list.some((run) => run.id === id && canDeleteRun(run)))
+  const visibleIds = rows.filter((run) => run.canDelete).map((run) => run.id)
+  // 选择与分页/筛选独立；删除预检和事务从服务器核对全局谱系。
+  const picked = selected
   const allChecked = visibleIds.length > 0 && visibleIds.every((id) => picked.includes(id))
 
   return (
@@ -106,6 +115,7 @@ export function RunList() {
             <Search size={16} className="shrink-0 text-muted-foreground" />
             <input
               aria-label="搜索任务名称或工作流"
+              maxLength={200}
               placeholder="搜索任务名称或工作流…"
               className="min-w-0 flex-1 bg-transparent! text-sm outline-none"
               value={query}
@@ -183,12 +193,14 @@ export function RunList() {
           </p>
         )}
         <div className="min-h-60 min-w-0 flex-1 overflow-auto rounded-md border bg-card">
-          {loading && !list.length ? (
+          {loading ? (
             <p className="p-10 text-center text-sm text-muted-foreground">加载运行记录…</p>
           ) : rows.length === 0 ? (
             <div className="p-12 text-center text-sm text-muted-foreground">
               <History className="mx-auto mb-3" size={26} />
-              {list.length ? '没有符合筛选条件的运行记录' : '暂无运行记录'}
+              {query || workflow || filter || start || end
+                ? '没有符合筛选条件的运行记录'
+                : '暂无运行记录'}
             </div>
           ) : (
             <table className="w-full min-w-[760px] text-left text-sm">
@@ -220,14 +232,14 @@ export function RunList() {
               </thead>
               <tbody>
                 {rows.map((run) => {
-                  const usage = runUsage(run)
+                  const usage = run.usage
                   return (
                     <tr key={run.id} className="border-t hover:bg-muted/30">
                       <td className="px-3">
                         <input
                           type="checkbox"
                           aria-label={'选择 ' + run.id.slice(0, 8)}
-                          disabled={!canDeleteRun(run)}
+                          disabled={!run.canDelete}
                           checked={picked.includes(run.id)}
                           onChange={() => toggle(run.id)}
                         />
@@ -236,18 +248,18 @@ export function RunList() {
                         <Link
                           to={'/runs/' + run.id}
                           className="flex items-center gap-2 font-medium hover:underline"
-                          title={taskTitle(run)}
+                          title={run.title}
                         >
                           <FileText size={15} className="shrink-0 text-muted-foreground" />
-                          <span className="truncate">{taskTitle(run)}</span>
+                          <span className="truncate">{run.title}</span>
                         </Link>
                       </td>
                       <td className="max-w-40 px-3 py-3">
                         <span
                           className="inline-block max-w-full truncate rounded-md bg-muted px-2 py-1 text-xs"
-                          title={runDocument(run).name}
+                          title={run.workflowName}
                         >
-                          {runDocument(run).name}
+                          {run.workflowName}
                         </span>
                       </td>
                       <td className="px-3 py-3">
@@ -309,7 +321,7 @@ export function RunList() {
             </Button>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>共 {filtered.length} 条</span>
+            <span>共 {total} 条</span>
             <select
               aria-label="每页条数"
               value={pageSize}

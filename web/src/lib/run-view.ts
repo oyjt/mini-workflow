@@ -74,7 +74,7 @@ export const runLabels: Record<WorkflowRun['status'], string> = {
   uncertain: '需核实',
   cancelled: '已取消',
 }
-export function elapsed(run: WorkflowRun) {
+export function elapsed(run: Pick<WorkflowRun, 'createdAt' | 'updatedAt'>) {
   return Math.max(0, run.updatedAt - run.createdAt)
 }
 

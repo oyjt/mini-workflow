@@ -7,7 +7,7 @@ import {
 } from '../components/ui/dialog.tsx'
 import { runs } from '../api/runs.ts'
 import { runLabels } from '../lib/run-view.ts'
-import type { WorkflowRun } from '../../../src/types.ts'
+import type { RunSummary } from '../../../studio/run-summary.ts'
 import {
   Workflow,
   Search,
@@ -30,7 +30,7 @@ import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import type { ParsedDocument } from '../../../studio/document.ts'
 
 export function WorkflowList() {
-  const [recent, setRecent] = useState<WorkflowRun[]>([])
+  const [recent, setRecent] = useState<RunSummary[]>([])
   const [docs, setDocs] = useState<ParsedDocument[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
@@ -43,7 +43,7 @@ export function WorkflowList() {
   const navigate = useNavigate()
   const refresh = async () => {
     try {
-      const [docs, history] = await Promise.all([workflows.list(), runs.list()])
+      const [docs, history] = await Promise.all([workflows.list(), runs.latest()])
       setDocs(docs)
       setRecent(history)
       setError('')
@@ -162,10 +162,8 @@ export function WorkflowList() {
                     <h2 className="truncate font-semibold">{doc.name}</h2>
                     <div className="mt-1 text-xs text-muted-foreground">
                       v{doc.version} ·{' '}
-                      {recent.find((r) => r.definition.id === doc.definition.id)
-                        ? runLabels[
-                            recent.find((r) => r.definition.id === doc.definition.id)!.status
-                          ]
+                      {recent.find((r) => r.workflowId === doc.definition.id)
+                        ? runLabels[recent.find((r) => r.workflowId === doc.definition.id)!.status]
                         : '未运行'}{' '}
                       · {doc.definition.nodes.length} 节点 · {doc.definition.edges.length} 连线
                     </div>

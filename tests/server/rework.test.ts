@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { createApp } from '../../server/app.ts'
@@ -89,11 +89,21 @@ it('验收失败触发有界新运行，历史不可修改、复用上游、人�
     ).json()
     expect(blocked.records.map((x: { id: string }) => x.id)).toEqual([parent.id, child.id])
     expect(blocked.allowed).toBe(false)
+    const listSpy = vi.spyOn(store, 'list')
     const preview = await app.request(
       'http://localhost/api/runs/' + parent.id + '/rework/preview/agent',
     )
     expect((await preview.json()).allowed).toBe(false)
+    expect(listSpy).not.toHaveBeenCalled()
+    listSpy.mockRestore()
     expect(store.list()).toHaveLength(2)
+    const summaries = await (await app.request('http://localhost/api/runs/summary')).json()
+    expect(summaries.items.find((item: { id: string }) => item.id === child.id).usage).toEqual(
+      runUsage(child),
+    )
+    expect(summaries.items.find((item: { id: string }) => item.id === parent.id).usage).toEqual(
+      runUsage(parent),
+    )
     expect(model.doGenerateCalls).toHaveLength(2)
     expect(JSON.stringify(model.doGenerateCalls[1])).toContain('revision')
     engine.approve(child.id, 'approval', { approved: true })
