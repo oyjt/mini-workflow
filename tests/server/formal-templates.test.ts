@@ -10,6 +10,7 @@ import { documentSchema, validateDocument } from '../../studio/document.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { createRegistry } from '../../server/executors.ts'
+import { finalArtifacts } from '../../web/src/lib/run-view.ts'
 import { runUsage } from '../../web/src/lib/run-metrics.ts'
 const model = new MockLanguageModelV4({
   provider: 'mini-workflow.chat',
@@ -76,6 +77,10 @@ for (const category of categorySchema.exclude(['custom']).options)
         run = await engine.resume(id)
       }
       expect(run.status).toBe('succeeded')
+      if (category === 'software')
+        expect(finalArtifacts(run).primary.map((item) => item.nodeId)).toEqual(['testing'])
+      if (category === 'content')
+        expect(finalArtifacts(run).primary.map((item) => item.nodeId)).toEqual(['revision'])
       expect(runUsage(run).totalTokens).toBeGreaterThan(0)
     } finally {
       store.close()

@@ -17,7 +17,7 @@ function safeLink(url: string) {
 /** 外部模型内容为不可信资料：禁用 HTML、远程图片和非 HTTP(S) 链接。 */
 function Article({ text }: { text: string }) {
   return (
-    <div className="run-markdown min-w-0 break-words text-sm leading-7">
+    <div className="run-markdown min-w-0 max-w-full [overflow-wrap:anywhere] text-sm leading-7">
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
@@ -116,13 +116,22 @@ function DataValue({ value }: { value: unknown }) {
   )
 }
 export function RawJson({ value }: { value: unknown }) {
+  const [open, setOpen] = useState(false)
   if (value === undefined) return null
   return (
-    <details className="rounded-md border bg-muted/20 p-2">
+    <details
+      className="rounded-md border bg-muted/20 p-2"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary className="cursor-pointer text-xs text-muted-foreground">原始 JSON（调试）</summary>
-      <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
-        {JSON.stringify(value, null, 2)}
-      </pre>
+      {open && (
+        <>
+          <ContentActions name="原始数据" value={value} format="json" icons />
+          <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
+            {JSON.stringify(value, null, 2)}
+          </pre>
+        </>
+      )}
     </details>
   )
 }
@@ -137,15 +146,16 @@ export function ContentView({
   value: unknown
   raw?: unknown
   previewTabs?: boolean
-  actions?: ReactNode
+  actions?: ReactNode | ((format: 'preview' | 'json') => ReactNode)
 }) {
   const [tab, setTab] = useState<'preview' | 'json'>('preview')
+  const [expanded, setExpanded] = useState(false)
   if (previewTabs)
     return (
       <section className="min-w-0 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-semibold">{title}</h3>
-          {actions}
+          {typeof actions === 'function' ? actions(tab) : actions}
         </div>
         <div className="flex border-b text-xs" aria-label="输出格式">
           {(['preview', 'json'] as const).map((item) => (
@@ -176,9 +186,25 @@ export function ContentView({
         </div>
       </section>
     )
+  const long = (JSON.stringify(value)?.length ?? 0) > 4000
+  if (long && !expanded)
+    return (
+      <section className="min-w-0 space-y-2">
+        <h3 className="text-xs font-semibold">{title}</h3>
+        <Button variant="outline" size="sm" onClick={() => setExpanded(true)}>
+          展开长内容 · {title}
+        </Button>
+        <ContentActions name={title} value={raw} format="json" icons />
+      </section>
+    )
   return (
     <section className="min-w-0 space-y-2">
       <h3 className="text-xs font-semibold">{title}</h3>
+      {long && (
+        <Button variant="ghost" size="sm" onClick={() => setExpanded(false)}>
+          折叠长内容 · {title}
+        </Button>
+      )}
       <div className="min-w-0 rounded-lg border bg-background p-3">
         <DataValue value={value} />
       </div>
@@ -192,42 +218,69 @@ export function artifactText(value: unknown): string {
     return value.text
   return JSON.stringify(value, null, 2) ?? ''
 }
-export function downloadArtifact(name: string, value: unknown) {
+type ArtifactFormat = 'preview' | 'json'
+function exportedArtifact(value: unknown, format: ArtifactFormat) {
   const isText =
-    typeof value === 'string' ||
-    (value && typeof value === 'object' && 'text' in value && typeof value.text === 'string')
-  const url = URL.createObjectURL(
-    new Blob([artifactText(value)], {
-      type: isText ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8',
-    }),
-  )
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name.replace(/[^a-zA-Z0-9_\-一-龥]/g, '_') + (isText ? '.md' : '.json')
-  a.click()
+    format === 'preview' &&
+    (typeof value === 'string' ||
+      (value !== null &&
+        typeof value === 'object' &&
+        'text' in value &&
+        typeof value.text === 'string'))
+  return {
+    text: isText ? artifactText(value) : (JSON.stringify(value, null, 2) ?? ''),
+    extension: isText ? '.md' : '.json',
+    mime: isText ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8',
+  }
+}
+/** 原始输出导出完整冻结 JSON；Markdown 预览导出只在明确选择预览时生效。 */
+export function downloadArtifact(
+  name: string,
+  value: unknown,
+  format: ArtifactFormat = typeof value === 'string' ? 'preview' : 'json',
+) {
+  const artifact = exportedArtifact(value, format)
+  const url = URL.createObjectURL(new Blob([artifact.text], { type: artifact.mime }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name.replace(/[^a-zA-Z0-9_\-一-龥]/g, '_') + artifact.extension
+  link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 export function ContentActions({
   name,
   value,
   icons = false,
+  format = 'preview',
 }: {
   name: string
   value: unknown
   icons?: boolean
+  format?: ArtifactFormat
 }) {
   const [hint, setHint] = useState('')
   if (value === undefined) return null
+  const label =
+    format === 'json' ||
+    !(
+      typeof value === 'string' ||
+      (value !== null &&
+        typeof value === 'object' &&
+        'text' in value &&
+        typeof value.text === 'string')
+    )
+      ? 'JSON'
+      : 'Markdown'
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
         variant="ghost"
         size={icons ? 'icon-sm' : 'sm'}
-        aria-label="复制"
-        title="复制"
+        aria-label={'复制 ' + label}
+        title={'复制 ' + label}
         onClick={async () => {
           try {
-            await navigator.clipboard.writeText(artifactText(value))
+            await navigator.clipboard.writeText(exportedArtifact(value, format).text)
             setHint('已复制')
           } catch {
             setHint('复制失败，请手动选择内容')
@@ -235,17 +288,17 @@ export function ContentActions({
         }}
       >
         <Copy />
-        {!icons && '复制'}
+        {!icons && '复制 ' + label}
       </Button>
       <Button
         variant="outline"
         size={icons ? 'icon-sm' : 'sm'}
-        aria-label="导出"
-        title="导出"
-        onClick={() => downloadArtifact(name, value)}
+        aria-label={'导出 ' + label}
+        title={'导出 ' + label}
+        onClick={() => downloadArtifact(name, value, format)}
       >
         <Download />
-        {!icons && '导出'}
+        {!icons && '导出 ' + label}
       </Button>
       {hint && (
         <span role="status" className="text-xs text-muted-foreground">
