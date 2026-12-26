@@ -89,7 +89,13 @@ export function createApp(deps?: {
       const { prompt, category } = generationSchema.parse(await c.req.json())
       if (!model) return c.json({ error: '请先在服务端配置 AI 模型' }, 400)
       try {
-        const draft = await generateWorkflow(model, prompt, c.req.raw.signal, category, searchEnabled)
+        const draft = await generateWorkflow(
+          model,
+          prompt,
+          c.req.raw.signal,
+          category,
+          searchEnabled,
+        )
         return c.json(draft)
       } catch (error) {
         // 只记录异常类型，避免模型凭据或请求体进入日志。
