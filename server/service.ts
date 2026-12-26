@@ -89,7 +89,7 @@ export class StudioService {
     for (const node of run.definition.nodes) {
       if (node.executor !== 'verify' || run.nodes[node.id]?.failure?.code !== 'acceptance_failed')
         continue
-      const policy = verifyConfigSchema.parse(node.config).rework
+      const policy = verifyConfigSchema.safeParse(node.config).data?.rework
       if (
         !policy ||
         (run.rework?.round ?? 0) >= policy.maxRounds ||

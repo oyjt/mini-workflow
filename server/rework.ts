@@ -38,6 +38,8 @@ export function createRework(
     if (graph.incoming.get(id)!.some((e) => rerun.has(e.from))) rerun.add(id)
   const safeExecutors = ['agent', 'verify', 'end', 'start', 'task', 'script', 'condition']
   for (const id of rerun) {
+    if (previous.nodes[id]?.attemptHistory?.some((attempt) => attempt.status === 'uncertain'))
+      throw new StudioError('下游存在曾不确定的执行尝试，拒绝重放：' + id)
     const node = graph.nodes.get(id)!
     if (node.kind === 'approval') continue
     if (

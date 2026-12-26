@@ -106,3 +106,34 @@ it('持续验收失败达到自动上限，人工反馈仍需明确请求', asyn
     store.close()
   }
 })
+
+it('SQLite 重启恢复已创建 pending 子运行，不重复生成返工记录', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRework } = await import('../../server/rework.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'mw-rework-restart-')),
+    path = join(dir, 'db.sqlite')
+  let store = new StudioStore(path)
+  try {
+    const doc = store.createDocument(definition())
+    let engine = new WorkflowEngine(createRegistry(fixture(['不足'])), { store })
+    const parentId = engine.createRun(doc.definition, null)
+    const parent = await engine.execute(parentId)
+    const child = createRework(store, parent, 'agent', '确定反馈', true, 1)
+    expect(child.status).toBe('pending')
+    store.close()
+    store = new StudioStore(path)
+    const model = fixture(['完成'])
+    engine = new WorkflowEngine(createRegistry(model), { store })
+    const service = new StudioService(store, engine, true)
+    service.recover()
+    await wait(() => store.read(child.id).status === 'waiting_approval')
+    expect(store.list()).toHaveLength(2)
+    expect(model.doGenerateCalls).toHaveLength(1)
+    engine.cancel(child.id)
+  } finally {
+    store.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
