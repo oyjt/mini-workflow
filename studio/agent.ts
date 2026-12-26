@@ -69,6 +69,8 @@ export const outputFieldSchema = z.strictObject({
   name: idSchema,
   description: z.string().trim().min(1).max(500),
 })
+// undefined 继承模型/全局预算，null 显式使用 SDK/Provider 默认。
+export const outputTokenBudgetSchema = z.int().min(128).max(1_000_000).nullable()
 export const agentConfigSchema = z
   .strictObject({
     prompt: z.string().max(20000).default(''),
@@ -78,7 +80,7 @@ export const agentConfigSchema = z
     bindings: z.array(bindingSchema).max(32).default([]),
     outputFields: z.array(outputFieldSchema).max(12).default([]),
     revision: z.strictObject({ feedback: z.string().max(4000), previous: z.json() }).optional(),
-    maxOutputTokens: z.int().min(128).max(32000).optional(),
+    maxOutputTokens: outputTokenBudgetSchema.optional(),
     systemPrompt: z.string().max(8000).default(''),
     model: modelIdSchema.optional(),
     maxSteps: z.int().min(1).max(8).default(4),
@@ -139,7 +141,7 @@ export const verifyConfigSchema = z.discriminatedUnion('mode', [
   }),
   z.strictObject({
     mode: z.literal('judge'),
-    maxOutputTokens: z.int().min(128).max(32000).optional(),
+    maxOutputTokens: outputTokenBudgetSchema.optional(),
     source: idSchema.optional(),
     rework: reworkPolicySchema.optional(),
     model: modelIdSchema.optional(),

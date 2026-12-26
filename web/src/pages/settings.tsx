@@ -44,13 +44,22 @@ export function Settings() {
             </h2>
             <p className="text-sm">{status.configured ? '已配置 AI 模型' : '尚未配置 AI 模型'}</p>
             <ul className="space-y-1 text-sm text-muted-foreground">
-              {status.models.map((model) => (
-                <li key={model}>{model}</li>
-              ))}
+              {status.models.map((model) => {
+                const budget = status.outputBudgets.find((entry) => entry.model === model)
+                return (
+                  <li key={model} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{model}</span>
+                    {budget && (
+                      <span>每次输出：{budget.maxOutputTokens ?? 'SDK / 供应商默认'}</span>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
             <p className="text-xs text-muted-foreground">
               在服务端 .env 配置 AI_MODEL、AI_BASE_URL 与 AI_API_KEY（或
-              AI_GATEWAY_API_KEY），重启后生效。
+              AI_GATEWAY_API_KEY）；输出预算由 AI_MAX_OUTPUT_TOKENS 和 AI_MODEL_OUTPUT_TOKENS
+              设置，重启后生效。节点可单独覆盖。
             </p>
           </section>
           <section className="space-y-3 rounded-xl border bg-card p-5">

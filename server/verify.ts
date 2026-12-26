@@ -118,13 +118,24 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
     throw new ExecutorFailure('任务与产物超过 Judge 核验上限，请拆分后验收', {
       code: 'input_error',
     })
+  const maxOutputTokens = modelMaxOutputTokens(model, config.maxOutputTokens)
   let usage = measuredUsage()
+  const outputLimitFailure = () =>
+    new ExecutorFailure('验收模型输出达到单次长度限制，请提高输出 Token 预算后重新运行。', {
+      code: 'invalid_output',
+      detail: {
+        model: modelName(model),
+        usage,
+        finishReason: 'length',
+        maxOutputTokens: maxOutputTokens ?? null,
+      },
+    })
   let verdict: z.infer<typeof judgeSchema> | undefined
   try {
     const result = await generateText({
       model,
       maxRetries: 0,
-      maxOutputTokens: Math.min(modelMaxOutputTokens(), config.maxOutputTokens ?? Infinity),
+      maxOutputTokens,
       abortSignal: ctx.signal,
       ...reasoningOptions(),
       system: [
@@ -139,6 +150,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       output: Output.object({ schema: judgeSchema }),
     })
     usage = measuredUsage(result.totalUsage)
+    if (result.finishReason === 'length') throw outputLimitFailure()
     if (result.finishReason !== 'stop')
       throw new ExecutorFailure('验收模型未正常结束：' + result.finishReason, {
         code: result.finishReason === 'error' ? 'model_error' : 'invalid_output',
@@ -150,6 +162,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
     if (error instanceof ExecutorFailure) throw error
     if (NoObjectGeneratedError.isInstance(error)) {
       usage = measuredUsage(error.usage)
+      if (error.finishReason === 'length') throw outputLimitFailure()
       // 兼容忽略 response_format 的模型：兼容解析后仍须通过 Schema 与证据校验。
       try {
         if (error.finishReason !== 'stop') throw Error('验收未正常结束')
