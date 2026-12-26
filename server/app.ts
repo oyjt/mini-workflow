@@ -1,3 +1,4 @@
+import { ExecutorFailure } from '../src/executor.ts'
 import { StudioService } from './service.ts'
 import { runRoutes, startRunRoute } from './routes/runs.ts'
 import { bodyLimit } from 'hono/body-limit'
@@ -43,6 +44,8 @@ export function createApp(deps?: {
     bodyLimit({ maxSize: 2 * 1024 * 1024, onError: (c) => c.json({ error: '请求过大' }, 413) }),
   )
   app.onError((error, c) => {
+    if (error instanceof ExecutorFailure)
+      return c.json({ error: error.message, ...error.failure }, 400)
     if (error instanceof StudioError) return c.json({ error: error.message }, error.status)
     if (error instanceof ZodError || error instanceof SyntaxError || error instanceof Error)
       return c.json({ error: error.message }, 400)
@@ -92,8 +95,12 @@ export function createApp(deps?: {
       ),
     )
     app.post('/api/workflows/generate', async (c) => {
-      const { prompt, category } = generationSchema.parse(await c.req.json())
-      if (!model) return c.json({ error: '请先在服务端配置 AI 模型' }, 400)
+      const parsed = generationSchema.safeParse(await c.req.json().catch(() => null))
+      if (!parsed.success)
+        return c.json({ error: '工作流描述或类别不合法，请检查输入', code: 'input_error' }, 400)
+      const { prompt, category } = parsed.data
+      if (!model)
+        return c.json({ error: '请先在服务端配置 AI 模型', code: 'model_configuration' }, 400)
       try {
         const draft = await generateWorkflow(
           model,
@@ -104,14 +111,13 @@ export function createApp(deps?: {
         )
         return c.json(draft)
       } catch (error) {
-        // 只记录异常类型，避免模型凭据或请求体进入日志。
-        console.error('AI 生成失败：' + (error instanceof Error ? error.name : typeof error))
-        return c.json(
-          {
-            error: 'AI 生成失败：检查模型是否支持结构化输出，或简化工作流描述。未保存任何工作流。',
-          },
-          422,
-        )
+        const failure =
+          error instanceof ExecutorFailure
+            ? error
+            : new ExecutorFailure('模型服务调用失败，请检查服务端配置和服务状态', {
+                code: 'model_error',
+              })
+        return c.json({ error: failure.message + '。未保存任何工作流。', ...failure.failure }, 422)
       }
     })
     service.recover()

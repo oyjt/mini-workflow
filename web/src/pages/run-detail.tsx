@@ -42,7 +42,8 @@ import { runs } from '../api/runs.ts'
 import { runDocument, runFlow, runLabels } from '../lib/run-view.ts'
 import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/run-present.ts'
 import {
-  failureLabels,
+  failureLabel,
+  failureAdvice,
   nodeDuration,
   reportUsage,
   runUsage,
@@ -598,9 +599,7 @@ function RunDetailContent() {
                             : briefValue(node.output)}
                         </p>
                         {node.failure && (
-                          <p className="text-destructive">
-                            {failureLabels[node.failure.code] ?? node.failure.code}
-                          </p>
+                          <p className="text-destructive">{failureLabel(node.failure)}</p>
                         )}
                       </div>
                     )}
@@ -725,12 +724,11 @@ function RunDetailContent() {
               </p>
               {node.error && (
                 <p className="rounded-md border border-destructive/50 p-2 text-sm text-destructive">
-                  {node.failure && (
-                    <strong className="block">
-                      {failureLabels[node.failure.code] ?? node.failure.code}
-                    </strong>
-                  )}
+                  {node.failure && <strong className="block">{failureLabel(node.failure)}</strong>}
                   {node.error}
+                  {failureAdvice(node.failure) && (
+                    <span className="mt-1 block text-xs">{failureAdvice(node.failure)}</span>
+                  )}
                 </p>
               )}
               {node.failure?.detail !== undefined && (
@@ -947,8 +945,7 @@ function RunDetailContent() {
                     }}
                   >
                     <strong className="text-destructive">
-                      {doc.meta[n.id]?.title ?? n.id} ·{' '}
-                      {n.failure ? (failureLabels[n.failure.code] ?? n.failure.code) : '执行失败'}
+                      {doc.meta[n.id]?.title ?? n.id} · {failureLabel(n.failure)}
                     </strong>
                     <p className="mt-1 text-muted-foreground">{n.error}</p>
                   </button>

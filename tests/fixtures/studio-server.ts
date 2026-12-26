@@ -16,15 +16,18 @@ const model = new MockLanguageModelV4({
     content: [
       {
         type: 'text',
-        text:
-          options.responseFormat?.type === 'json'
+        text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+          ? 'P0_TEST_SECRET_AUTHORIZATION'
+          : options.responseFormat?.type === 'json'
             ? JSON.stringify(refinement)
             : JSON.stringify(options.prompt).includes('明确修改为完成')
               ? '完成'
               : '示例文章总结：DAG 节点在依赖满足时运行。',
       },
     ],
-    finishReason: { unified: 'stop', raw: 'stop' },
+    finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+      ? { unified: 'length', raw: 'length' }
+      : { unified: 'stop', raw: 'stop' },
     usage: {
       inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
       outputTokens: { total: 3, text: 3, reasoning: undefined },

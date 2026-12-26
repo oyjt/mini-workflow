@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { NodeRun, WorkflowRun } from '../../../src/types.ts'
+import type { NodeFailure, NodeRun, WorkflowRun } from '../../../src/types.ts'
 import { verifyConfigSchema } from '../../../studio/agent.ts'
 
 const token = z.int().nonnegative().nullable()
@@ -24,6 +24,40 @@ export const failureLabels: Record<string, string> = {
   model_configuration: '模型配置错误',
   input_error: '输入或变量错误',
   legacy_demo: '旧演示已停用',
+  tool_configuration: '工具配置错误',
+  tool_error: '工具执行失败',
+  timeout: '节点超时',
+  cancelled: '执行已取消',
+}
+export function failureLabel(failure?: NodeFailure) {
+  if (!failure) return '执行失败'
+  if (z.object({ finishReason: z.literal('length') }).safeParse(failure.detail).success)
+    return '输出长度限制'
+  return failureLabels[failure.code] ?? '执行失败'
+}
+export function failureAdvice(failure?: NodeFailure) {
+  if (!failure) return ''
+  const budget = z
+    .object({ finishReason: z.literal('length'), maxOutputTokens: z.int().nullable().optional() })
+    .safeParse(failure.detail).data
+  if (budget)
+    return (
+      '请拆分任务或调整节点/模型输出 Token 预算；当前预算：' +
+      (budget.maxOutputTokens?.toLocaleString() ?? 'Provider 默认或未知') +
+      '。'
+    )
+  const advice: Record<string, string> = {
+    model_configuration: '请检查服务端模型 ID、白名单与输出预算设置。',
+    model_error: '请检查服务端模型连接和服务状态，确认后手动重新运行。',
+    invalid_output: '请检查结构化输出支持、字段配置与提示词。',
+    input_error: '请检查任务输入、直接上游和字段绑定配置。',
+    acceptance_failed: '请依据逐项验收报告改进产物。',
+    timeout: '请检查节点超时配置；非幂等调用结果需人工核实。',
+    cancelled: '取消后的不确定结果需人工核实，不会自动重放。',
+    tool_configuration: '请检查模型工具授权和兼容能力。',
+    tool_error: '请检查工具输入、权限或网络连接。',
+  }
+  return advice[failure.code] ?? ''
 }
 export function reportUsage(value: unknown): Usage | undefined {
   if (value && typeof value === 'object' && 'usage' in value)

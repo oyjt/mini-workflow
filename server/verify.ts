@@ -178,7 +178,14 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         invalid ? '验收模型输出不符合结构化协议' : '验收模型调用失败，请检查服务端配置和服务状态',
         {
           code: invalid ? 'invalid_output' : 'model_error',
-          detail: { model: modelName(model), usage },
+          detail: {
+            model: modelName(model),
+            usage,
+            ...(NoObjectGeneratedError.isInstance(error) && error.finishReason
+              ? { finishReason: error.finishReason }
+              : {}),
+            ...(invalid ? {} : { usagePartial: true }),
+          },
         },
       )
     }
