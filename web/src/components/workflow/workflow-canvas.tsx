@@ -1,5 +1,6 @@
 import { useRef, useMemo } from 'react'
-import { Controls, MiniMap, ReactFlowProvider, useReactFlow, SelectionMode } from '@xyflow/react'
+import { MarkerType, MiniMap, Panel, ReactFlowProvider, useReactFlow, useViewport, SelectionMode } from '@xyflow/react'
+import { Maximize, Minus, Plus } from 'lucide-react'
 import type { Connection } from '@xyflow/react'
 import { Canvas } from '../ai-elements/canvas.tsx'
 import { editorEdgeTypes } from './insert-edge.tsx'
@@ -32,6 +33,7 @@ export function WorkflowCanvas({
   )
   const reconnecting = useRef<string | undefined>(undefined)
   const instance = useReactFlow<StudioNode, StudioEdge>()
+  const zoom = useViewport().zoom
   return (
     <div
       className="h-full min-h-0 w-full"
@@ -56,6 +58,7 @@ export function WorkflowCanvas({
         edges={readonly ? (flow?.edges ?? edges) : editingEdges}
         edgeTypes={editorEdgeTypes}
         nodeTypes={nodeTypes}
+        defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } }}
         {...(readonly
           ? { defaultViewport: flow?.viewport ?? viewport }
           : {
@@ -90,13 +93,28 @@ export function WorkflowCanvas({
         selectionMode={SelectionMode.Partial}
         proOptions={{ hideAttribution: true }}
       >
-        <Controls showInteractive={!readonly} />
-        <MiniMap
-          pannable
-          zoomable
-          nodeColor="var(--primary)"
-          maskColor="color-mix(in srgb, var(--background) 75%, transparent)"
-        />
+        <Panel position="bottom-left">
+          <div className="flex items-center gap-1 rounded-lg border bg-card p-1 text-xs shadow-sm">
+            <button type="button" title="适应画布" aria-label="适应画布" className="rounded p-1.5 hover:bg-muted" onClick={() => void instance.fitView({ padding: 0.15, duration: 200 })}>
+              <Maximize size={15} />
+            </button>
+            <button type="button" aria-label="缩小画布" className="rounded p-1.5 hover:bg-muted" onClick={() => void instance.zoomOut({ duration: 150 })}>
+              <Minus size={15} />
+            </button>
+            <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+            <button type="button" aria-label="放大画布" className="rounded p-1.5 hover:bg-muted" onClick={() => void instance.zoomIn({ duration: 150 })}>
+              <Plus size={15} />
+            </button>
+          </div>
+        </Panel>
+        {(flow?.nodes ?? nodes).length > 10 && (
+          <MiniMap
+            pannable
+            zoomable
+            nodeColor="var(--primary)"
+            maskColor="color-mix(in srgb, var(--background) 75%, transparent)"
+          />
+        )}
       </Canvas>
     </div>
   )

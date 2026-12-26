@@ -3,15 +3,15 @@ import { Handle, Position } from '@xyflow/react'
 import type { NodeProps, NodeTypes } from '@xyflow/react'
 import {
   Play,
-  Flag,
+  Square,
   ListTodo,
   Code2,
-  Bot,
+  Sparkles,
   Globe,
   FlaskConical,
   GitFork,
   ShieldCheck,
-  ListChecks,
+  Shield,
   Circle,
   CheckCircle2,
   XCircle,
@@ -24,11 +24,11 @@ import type { NodeStatus } from '../../../src/types.ts'
 import type { StudioNode } from '../lib/adapter.ts'
 export const icons = {
   start: Play,
-  end: Flag,
+  end: Square,
   task: ListTodo,
   script: Code2,
-  agent: Bot,
-  verify: ListChecks,
+  agent: Sparkles,
+  verify: Shield,
   'demo-agent': FlaskConical,
   'read-webpage': Globe,
   condition: GitFork,
@@ -50,10 +50,22 @@ export const statusInfo: Record<
   cancelled: { label: '已取消', className: 'text-muted-foreground', icon: MinusCircle },
 }
 const portStyle = {
-  width: 12,
-  height: 12,
+  width: 10,
+  height: 10,
   border: '2px solid var(--card)',
-  background: 'var(--primary)',
+  background: 'var(--muted-foreground)',
+}
+const nodeAccent = {
+  start: 'border-emerald-500/70 bg-emerald-500/5 text-emerald-600',
+  end: 'border-slate-400 bg-card text-red-500',
+  task: 'border-slate-300 bg-card text-slate-600',
+  script: 'border-slate-300 bg-card text-slate-600',
+  agent: 'border-violet-500/70 bg-violet-500/5 text-violet-600',
+  verify: 'border-slate-400 bg-card text-emerald-600',
+  'demo-agent': 'border-slate-300 bg-card text-muted-foreground',
+  'read-webpage': 'border-blue-500/70 bg-blue-500/5 text-blue-600',
+  condition: 'border-cyan-500/70 bg-cyan-500/5 text-cyan-600',
+  approval: 'border-amber-500/70 bg-amber-500/5 text-amber-600',
 }
 const WorkflowNode = memo(function WorkflowNode({ data, selected }: NodeProps<StudioNode>) {
   const { meta, direction, status } = data
@@ -64,44 +76,28 @@ const WorkflowNode = memo(function WorkflowNode({ data, selected }: NodeProps<St
   const tgt = direction === 'TB' ? Position.Top : Position.Left
   return (
     <div
-      className={
-        'relative w-54 rounded-xl border bg-card shadow-sm transition-shadow ' +
-        (selected ? 'ring-2 ring-primary shadow-md' : '')
-      }
+      className="relative w-54"
       aria-label={meta.title}
     >
       {meta.type !== 'start' && <Handle id="in" type="target" position={tgt} style={portStyle} />}
-      <div className="flex items-center gap-3 px-3.5 py-3">
-        <span
-          className={
-            'grid size-9 shrink-0 place-items-center rounded-lg ' +
-            (meta.type === 'agent'
-              ? 'bg-violet-500/15 text-violet-600'
-              : meta.type === 'approval'
-                ? 'bg-amber-500/15 text-amber-600'
-                : meta.type === 'condition'
-                  ? 'bg-cyan-500/15 text-cyan-600'
-                  : 'bg-primary/10 text-primary')
-          }
-        >
-          <Icon size={18} />
-        </span>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">{meta.title}</div>
-          <div className="text-[11px] text-muted-foreground">{palette[meta.type].label}</div>
+      <div className={
+        'mx-auto flex items-center gap-2.5 border px-3 py-2.5 shadow-sm transition-shadow ' +
+        (meta.type === 'start' || meta.type === 'end' ? 'w-36 justify-center rounded-full ' : 'w-full rounded-lg ') +
+        nodeAccent[meta.type] +
+        (selected ? ' ring-2 ring-violet-500/50 shadow-md' : '')
+      }>
+        <Icon size={19} className="shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold text-foreground">{meta.title}</div>
+          {!['start', 'end'].includes(meta.type) && (
+            <div className="truncate text-[11px] text-muted-foreground">{palette[meta.type].description}</div>
+          )}
         </div>
-      </div>
-      <div className="flex items-center justify-between border-t px-3.5 py-2 text-[11px] text-muted-foreground">
-        <span className="truncate">
-          {meta.type === 'approval' ? '需要人工决定' : data.definition.executor}
-        </span>
-        {s && StatusIcon ? (
-          <span className={'flex items-center gap-1 ' + s.className}>
-            <StatusIcon size={12} className={status === 'running' ? 'animate-spin' : ''} />
-            {s.label}
+        {s && StatusIcon && (
+          <span title={s.label} className={'flex shrink-0 items-center gap-1 text-[11px] ' + s.className}>
+            <StatusIcon size={14} className={status === 'running' ? 'animate-spin' : ''} />
+            <span className="sr-only">{s.label}</span>
           </span>
-        ) : (
-          <span>DAG</span>
         )}
       </div>
       {meta.type === 'condition' ? (

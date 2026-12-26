@@ -130,11 +130,45 @@ export function ContentView({
   title,
   value,
   raw = value,
+  previewTabs = false,
 }: {
   title: string
   value: unknown
   raw?: unknown
+  previewTabs?: boolean
 }) {
+  const [tab, setTab] = useState<'preview' | 'json'>('preview')
+  if (previewTabs)
+    return (
+      <section className="min-w-0 space-y-2">
+        <h3 className="text-xs font-semibold">{title}</h3>
+        <div className="flex border-b text-xs" aria-label="输出格式">
+          {(['preview', 'json'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={tab === item}
+              className={
+                'border-b-2 px-3 py-2 font-medium ' +
+                (tab === item ? 'border-foreground bg-muted' : 'border-transparent text-muted-foreground')
+              }
+              onClick={() => setTab(item)}
+            >
+              {item === 'preview' ? '预览 (Markdown)' : '原始输出 (JSON)'}
+            </button>
+          ))}
+        </div>
+        <div className="min-w-0 rounded-md border bg-background p-3">
+          {tab === 'preview' ? (
+            <DataValue value={value} />
+          ) : (
+            <pre className="max-h-[36rem] overflow-auto whitespace-pre-wrap break-all text-xs">
+              {JSON.stringify(raw, null, 2) ?? '暂无数据'}
+            </pre>
+          )}
+        </div>
+      </section>
+    )
   return (
     <section className="min-w-0 space-y-2">
       <h3 className="text-xs font-semibold">{title}</h3>

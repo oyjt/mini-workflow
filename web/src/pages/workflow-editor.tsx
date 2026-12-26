@@ -17,6 +17,7 @@ import {
   PanelLeftClose,
   PanelRightClose,
   LayoutGrid,
+  MoreHorizontal,
 } from 'lucide-react'
 import type { JsonValue } from '../../../src/types.ts'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
@@ -35,13 +36,14 @@ import { useEditorStore } from '../stores/editor-store.ts'
 
 function EditorContent() {
   const canvasRef = useRef<HTMLDivElement>(null)
-  const [left, setLeft] = useState(true),
-    [right, setRight] = useState(true),
+  const [left, setLeft] = useState(() => window.innerWidth >= 768),
+    [right, setRight] = useState(() => window.innerWidth >= 1024),
     [runInput, setRunInput] = useState(false)
   const undoCount = useEditorStore((s) => s.past.length),
     redoCount = useEditorStore((s) => s.future.length)
   const [navConfirm, setNavConfirm] = useState(false)
-  const [showLogs, setShowLogs] = useState(false)
+  const [activeTab, setActiveTab] = useState<'edit' | 'runs'>('edit')
+  const [moreOpen, setMoreOpen] = useState(false)
   const [spacing, setSpacing] = useState('compact')
   const editingId = useEditorStore((s) => s.id)
   const { id } = useParams()
@@ -160,135 +162,107 @@ function EditorContent() {
     )
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4">
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-4 py-2">
         <button
           type="button"
           onClick={() => (dirty ? setNavConfirm(true) : navigate('/workflows'))}
           aria-label="返回工作流"
+          className="rounded-md border p-1.5"
         >
-          <ArrowLeft size={19} />
+          <ArrowLeft size={16} />
         </button>
         <input
           aria-label="工作流名称"
           value={name}
           onChange={(e) => useEditorStore.getState().rename(e.target.value)}
-          className="w-52 rounded-md border px-2 py-1.5 text-sm font-medium"
+          className="min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 py-1.5 text-base font-semibold hover:border-border focus:border-border sm:max-w-lg"
         />
-        {dirty && <span className="text-xs text-amber-600">未保存</span>}
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button
-            title="撤销 (Ctrl+Z)"
-            aria-label="撤销"
-            variant="ghost"
-            size="icon-sm"
-            disabled={!undoCount}
-            onClick={() => useEditorStore.getState().undo()}
-          >
-            <Undo2 size={16} />
+        <span className="ml-auto hidden text-xs text-muted-foreground sm:block">
+          {saving ? '保存中…' : dirty ? '未保存' : '已保存'}
+        </span>
+        <Button size="sm" variant="outline" disabled={saving} onClick={() => setRunInput(true)}>
+          <Play size={15} /> 运行
+        </Button>
+        <Button size="sm" disabled={saving} onClick={() => void save()}>
+          <Save size={15} /> 保存
+        </Button>
+        <div className="relative">
+          <Button size="icon-sm" variant="outline" aria-label="更多操作" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+            <MoreHorizontal size={18} />
           </Button>
-          <Button
-            title="重做 (Ctrl+Shift+Z)"
-            aria-label="重做"
-            variant="ghost"
-            size="icon-sm"
-            disabled={!redoCount}
-            onClick={() => useEditorStore.getState().redo()}
-          >
-            <Redo2 size={16} />
-          </Button>
-          <Button
-            title="复制选中节点"
-            aria-label="复制节点"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => useEditorStore.getState().copy()}
-          >
-            <Copy size={16} />
-          </Button>
-          <Button
-            title="粘贴节点"
-            aria-label="粘贴节点"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => useEditorStore.getState().paste()}
-          >
-            <Clipboard size={16} />
-          </Button>
-          <label className="flex items-center gap-1 text-xs">
-            <LayoutGrid size={14} />
-            <select
-              aria-label="自动布局"
-              className="rounded-md border p-1.5 text-xs"
-              value=""
-              onChange={(e) => {
-                if (e.target.value === 'LR' || e.target.value === 'TB') autoLayout(e.target.value)
-              }}
-            >
-              <option value="">自动布局</option>
-              <option value="LR">从左向右</option>
-              <option value="TB">从上向下</option>
-            </select>
-          </label>
-          <select
-            aria-label="布局间距"
-            title="布局间距"
-            value={spacing}
-            onChange={(e) => setSpacing(e.target.value)}
-            className="rounded-md border p-1.5 text-xs"
-          >
-            <option value="compact">紧凑</option>
-            <option value="normal">标准</option>
-            <option value="wide">宽松</option>
-          </select>
-          <Button
-            aria-label="切换节点面板"
-            title="切换节点面板"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setLeft((v) => !v)}
-          >
-            <PanelLeftClose size={16} />
-          </Button>
-          <Button
-            aria-label="切换属性面板"
-            title="切换属性面板"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setRight((v) => !v)}
-          >
-            <PanelRightClose size={16} />
-          </Button>
-          <Button size="sm" variant="outline" onClick={validate}>
-            <CheckCircle2 size={15} />
-            校验
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => exportDocument(useEditorStore.getState().document())}
-          >
-            导出
-          </Button>
-          <Button size="sm" variant="outline" disabled={saving} onClick={() => void save()}>
-            <Save size={15} />
-            保存
-          </Button>
-          <Button size="sm" disabled={saving} onClick={() => setRunInput(true)}>
-            <Play size={15} />
-            运行
-          </Button>
+          {moreOpen && (
+            <div className="absolute top-10 right-0 z-50 w-40 space-y-1 rounded-lg border bg-card p-1.5 shadow-lg">
+              <Button size="sm" variant="ghost" className="w-full justify-start" onClick={() => { validate(); setMoreOpen(false) }}>
+                <CheckCircle2 size={15} /> 校验
+              </Button>
+              <Button size="sm" variant="ghost" className="w-full justify-start" onClick={() => { exportDocument(useEditorStore.getState().document()); setMoreOpen(false) }}>
+                导出
+              </Button>
+              <Button size="sm" variant="ghost" aria-label="复制节点" className="w-full justify-start" onClick={() => { useEditorStore.getState().copy(); setMoreOpen(false) }}>
+                <Copy size={16} /> 复制节点
+              </Button>
+              <Button size="sm" variant="ghost" aria-label="粘贴节点" className="w-full justify-start" onClick={() => { useEditorStore.getState().paste(); setMoreOpen(false) }}>
+                <Clipboard size={16} /> 粘贴节点
+              </Button>
+            </div>
+          )}
         </div>
       </div>
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1 border-b bg-card px-3">
+        <div className="flex self-stretch text-xs">
+          {(['edit', 'runs'] as const).map((tab) => (
+            <button
+              type="button"
+              key={tab}
+              aria-pressed={activeTab === tab}
+              onClick={() => setActiveTab(tab)}
+              className={'border-b-2 px-4 py-2 font-medium ' + (activeTab === tab ? 'border-foreground' : 'border-transparent text-muted-foreground')}
+            >
+              {tab === 'edit' ? '编辑' : '运行记录'}
+            </button>
+          ))}
+        </div>
+        {activeTab === 'edit' && (
+          <div className="flex flex-wrap items-center gap-1 py-1">
+            <Button title="撤销 (Ctrl+Z)" aria-label="撤销" variant="ghost" size="icon-sm" disabled={!undoCount} onClick={() => useEditorStore.getState().undo()}>
+              <Undo2 size={15} />
+            </Button>
+            <Button title="重做 (Ctrl+Shift+Z)" aria-label="重做" variant="ghost" size="icon-sm" disabled={!redoCount} onClick={() => useEditorStore.getState().redo()}>
+              <Redo2 size={15} />
+            </Button>
+            <label className="flex items-center gap-1 text-xs">
+              <LayoutGrid size={14} />
+              <select aria-label="自动布局" className="rounded-md border px-1.5 py-1 text-xs" value="" onChange={(e) => { if (e.target.value === 'LR' || e.target.value === 'TB') autoLayout(e.target.value) }}>
+                <option value="">自动布局</option>
+                <option value="LR">从左向右</option>
+                <option value="TB">从上向下</option>
+              </select>
+            </label>
+            <select aria-label="布局间距" title="布局间距" value={spacing} onChange={(e) => setSpacing(e.target.value)} className="rounded-md border px-1.5 py-1 text-xs">
+              <option value="compact">紧凑</option>
+              <option value="normal">标准</option>
+              <option value="wide">宽松</option>
+            </select>
+            <Button aria-label="切换节点面板" title="切换节点面板" variant="ghost" size="icon-sm" onClick={() => setLeft((v) => !v)}>
+              <PanelLeftClose size={15} />
+            </Button>
+            <Button aria-label="切换属性面板" title="切换属性面板" variant="ghost" size="icon-sm" onClick={() => setRight((v) => !v)}>
+              <PanelRightClose size={15} />
+            </Button>
+          </div>
+        )}
+      </div>
+      {activeTab === 'edit' ? (
       <div className="min-h-0 flex-1">
         <Group orientation="horizontal">
           {left && (
             <>
-              <Panel id="palette" defaultSize="220px" minSize="160px" maxSize="360px">
+              <Panel id="palette" defaultSize="180px" minSize="145px" maxSize="300px">
                 <div className="h-full overflow-hidden bg-card">
                   <NodePalette />
                 </div>
               </Panel>
-              <Separator className="w-1 bg-border hover:bg-primary/40" />
+              <Separator className="w-px bg-border hover:bg-primary/40" />
             </>
           )}
           <Panel id="canvas" minSize="240px">
@@ -306,29 +280,21 @@ function EditorContent() {
           </Panel>
           {right && (
             <>
-              <Separator className="w-1 bg-border hover:bg-primary/40" />
-              <Panel id="properties" defaultSize="300px" minSize="220px" maxSize="480px">
+              <Separator className="w-px bg-border hover:bg-primary/40" />
+              <Panel id="properties" defaultSize="330px" minSize="240px" maxSize="480px">
                 <div className="h-full overflow-hidden bg-card">
-                  <PropertyPanel />
+                  <PropertyPanel onClose={() => setRight(false)} />
                 </div>
               </Panel>
             </>
           )}
         </Group>
       </div>
-      <div className="shrink-0 border-t bg-card">
-        <div className="flex h-9 items-center justify-between px-3 text-xs">
-          <span className="font-medium">执行日志 / 输出</span>
-          <Button variant="ghost" size="sm" onClick={() => setShowLogs((v) => !v)}>
-            {showLogs ? '折叠' : '展开'}
-          </Button>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto bg-card">
+          <EditorRecentRun workflowId={editingId} />
         </div>
-        {showLogs && (
-          <div className="h-40 border-t">
-            <EditorRecentRun workflowId={editingId} />
-          </div>
-        )}
-      </div>
+      )}
       {runInput && (
         <TaskInputDialog
           title={name}
