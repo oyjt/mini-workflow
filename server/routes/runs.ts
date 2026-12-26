@@ -21,7 +21,7 @@ const reconcile = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('retry'), reason: z.string().trim().min(1).max(4000) }),
 ])
-export function runRoutes(service: StudioService) {
+export function runRoutes(service: StudioService, searchEnabled = false) {
   const app = new Hono()
   app.get('/', (c) => c.json(service.store.list()))
   app.post('/delete', async (c) => {
@@ -33,7 +33,7 @@ export function runRoutes(service: StudioService) {
   app.post('/template/:category', async (c) => {
     const category = categorySchema.exclude(['custom']).parse(c.req.param('category'))
     const { input } = z.strictObject({ input: z.json().default(null) }).parse(await c.req.json())
-    return c.json(service.startSnapshot(buildBuiltinDocument(category), input), 201)
+    return c.json(service.startSnapshot(buildBuiltinDocument(category, searchEnabled), input), 201)
   })
   app.post('/draft', async (c) => {
     const { document, input } = z

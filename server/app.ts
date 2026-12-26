@@ -112,7 +112,7 @@ export function createApp(deps?: {
     service.recover()
     app.route('/api/workflows', workflowRoutes(deps.store))
     app.route('/api/workflows', startRunRoute(service))
-    app.route('/api/runs', runRoutes(service))
+    app.route('/api/runs', runRoutes(service, webTools.search))
   }
   app.get('/api/health', (c) => c.json({ status: 'ok' }))
   return app

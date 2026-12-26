@@ -157,6 +157,7 @@ function BusinessConfig({
                 ...config,
                 role,
                 allowReadWebpage: role === 'reviewer' ? false : config.allowReadWebpage,
+                allowWebSearch: role === 'reviewer' ? false : config.allowWebSearch,
               })
             }}
           >
@@ -286,6 +287,15 @@ function BusinessConfig({
             onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
           />{' '}
           允许读取用户输入的公开网页（只读）
+        </label>
+        <label className="flex items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={config.allowWebSearch}
+            disabled={config.role === 'reviewer'}
+            onChange={(e) => setConfig({ ...config, allowWebSearch: e.target.checked })}
+          />
+          允许联网搜索并读取实际来源（DeepSeek Search）
         </label>
         <p className="text-[11px] text-muted-foreground">
           使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。
