@@ -7,6 +7,7 @@ import {
   isStepCount,
   tool,
   type LanguageModel,
+  type ToolSet,
 } from 'ai'
 import { ExecutorFailure } from '../src/executor.ts'
 import { roles, skills } from '../studio/agent.ts'
@@ -340,18 +341,18 @@ export async function executeAgent(
   }
   // 本地网页工具仅可读取任务指定的 URL；同一节点重复请求复用结果。
   let page: ReturnType<ReadArticle> | undefined
-  const tools = allowedUrl
-    ? {
-        read_webpage: tool({
-          description: '读取用户任务明确指定的公开网页，不允许访问其他 URL',
-          inputSchema: z.strictObject({}),
-          execute: async () => {
-            ctx.signal.throwIfAborted()
-            return (page ??= reader(allowedUrl!, ctx.signal))
-          },
-        }),
-      }
-    : {}
+  const tools: ToolSet = {}
+  if (allowedUrl) {
+    const url = allowedUrl
+    tools.read_webpage = tool({
+      description: '读取用户任务明确指定的公开网页，不允许访问其他 URL',
+      inputSchema: z.strictObject({}),
+      execute: async () => {
+        ctx.signal.throwIfAborted()
+        return (page ??= reader(url, ctx.signal))
+      },
+    })
+  }
   const observed: ReturnType<typeof measuredUsage>[] = []
   const toolResults: JsonValue[] = []
   const searchCounts: number[] = []
