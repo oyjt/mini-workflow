@@ -45,7 +45,7 @@ export function WorkflowCanvas({
         if (readonly) return
         e.preventDefault()
         const type = nodeTypeSchema.safeParse(e.dataTransfer.getData('application/workflow-node'))
-        if (type.success)
+        if (type.success && type.data !== 'demo-agent')
           useEditorStore
             .getState()
             .add(type.data, instance.screenToFlowPosition({ x: e.clientX, y: e.clientY }))

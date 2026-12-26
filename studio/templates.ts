@@ -3,19 +3,31 @@ import type { EdgeDefinition, NodeDefinition } from '../src/types.ts'
 import { defaultNode, type NodeMeta } from './document.ts'
 import { agentConfigSchema, type VerifyConfig, type roles, type skills } from './agent.ts'
 
-export const categorySchema = z.enum(['software', 'knowledge', 'review', 'content', 'custom'])
+export const categorySchema = z.enum([
+  'software',
+  'knowledge',
+  'review',
+  'content',
+  'research',
+  'evaluation',
+  'custom',
+])
 export const generationCategorySchema = z.enum(['auto', ...categorySchema.options])
 export type TaskCategory = z.infer<typeof categorySchema>
 export type GenerationCategory = z.infer<typeof generationCategorySchema>
 
 export const categoryLabels: Record<TaskCategory, string> = {
   software: '软件开发',
-  knowledge: '知识收集（公开网页）',
+  knowledge: '网页分析',
+  research: '深度研究',
+  evaluation: '技术方案评估',
   review: '代码审查',
   content: '内容生产',
   custom: '自由编排',
 }
 export const categoryExamples: Record<Exclude<TaskCategory, 'custom'>, string> = {
+  research: '对给定材料开展多视角深度研究，核查证据并综合报告。',
+  evaluation: '对输入的技术方案进行架构、风险和成本评估，生成带取舍建议的报告。',
   software: '设计软件研发流程：需求分析、架构、前后端并行、独立审查、验收和审批。',
   knowledge: '输入公开文章链接，提取正文、总结事实及来源，检查产物后交付。',
   review: '针对输入的代码或 diff，独立检查缺陷，归纳风险、定位和修复建议。',
@@ -25,11 +37,18 @@ export const categoryExamples: Record<Exclude<TaskCategory, 'custom'>, string> =
 /** 优先明确类别；自动模式只做透明的关键词路由，未命中仍允许自由生成。 */
 export function classifyTask(prompt: string, category: GenerationCategory = 'auto'): TaskCategory {
   if (category !== 'auto') return category
+  if (
+    /技术方案评估|架构评估|方案对比|技术选型|technical evaluation|technology assessment/i.test(
+      prompt,
+    )
+  )
+    return 'evaluation'
+  if (/深度研究|深度调研|deep research|research report/i.test(prompt)) return 'research'
   if (/软件开发|软件研发|全栈|前后端|研发流程|software development|full.?stack/i.test(prompt))
     return 'software'
   if (/代码审查|代码评审|安全审计|code review|review code|git diff/i.test(prompt)) return 'review'
   if (
-    /知识收集|知识整理|网页阅读|文章总结|公开文章|知识检索|article|research|https?:\/\//i.test(
+    /知识收集|知识整理|网页分析|网页阅读|文章总结|公开文章|知识检索|article|research|https?:\/\//i.test(
       prompt,
     )
   )
@@ -76,6 +95,69 @@ export function workflowTemplate(category: Exclude<TaskCategory, 'custom'>): Wor
   const start = plain('start', 'start', '开始'),
     end = plain('end', 'end', '结束')
   switch (category) {
+    case 'research':
+    case 'evaluation': {
+      const research = category === 'research'
+      const first = agent(
+        'facts',
+        research ? '材料证据分析' : '可行性分析',
+        'researcher',
+        ['source-check'],
+        research
+          ? '逐项分析用户提供的材料、原文依据和缺口。不得编造搜索结果，当前没有通用搜索工具。'
+          : '核对输入的需求、约束、架构选项及可行性。',
+      )
+      const second = agent(
+        'risk',
+        research ? '独立反证与限制' : '风险与成本分析',
+        'reviewer',
+        ['source-check', 'architecture'],
+        '独立识别反证、风险、未经核实的假设与成本；不得虚构实测或联网。',
+      )
+      const report = agent(
+        'report',
+        research ? '综合研究报告' : '技术评估报告',
+        'analyst',
+        ['requirements', 'source-check'],
+        '综合两个视角，明确依据、冲突、结论、限制与下一步。',
+      )
+      report.definition.config = {
+        ...agentConfigSchema.parse(report.definition.config),
+        outputFields: [
+          { name: 'summary', description: '综合结论' },
+          { name: 'evidence', description: '实际依据与限制' },
+          { name: 'recommendation', description: '建议与待确认事项' },
+        ],
+      }
+      return {
+        name: categoryLabels[category],
+        nodes: [
+          start,
+          first,
+          second,
+          report,
+          verify('verify', '质量验收', {
+            mode: 'judge',
+            source: 'report',
+            criteria: ['结论有依据并明确缺失信息', '建议和风险区分事实与推断'],
+          }),
+          plain('approval', 'approval', '人工审批'),
+          end,
+        ],
+        edges: edges(
+          ['start', 'facts'],
+          ['start', 'risk'],
+          ['facts', 'report'],
+          ['risk', 'report'],
+          ['report', 'verify'],
+          ['verify', 'approval'],
+          ['approval', 'end'],
+          ['report', 'end'],
+          ['verify', 'end'],
+        ),
+      }
+    }
+
     case 'software':
       return {
         name: categoryLabels.software,

@@ -15,7 +15,6 @@
   "include": [
     "src/**/*.ts",
     "tests/**/*.ts",
-    "examples/**/*.ts",
     "server/**/*.ts",
     "scripts/**/*.ts",
     "playwright.config.ts",

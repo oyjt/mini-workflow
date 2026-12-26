@@ -1,6 +1,5 @@
 import {
   agentConfigSchema,
-  demoAgentConfigSchema,
   conditionConfigSchema,
   scriptConfigSchema,
   taskConfigSchema,
@@ -93,6 +92,42 @@ function ModelPicker({
     </label>
   )
 }
+function LocalSkillPicker({
+  value,
+  onChange,
+}: {
+  value: string[]
+  onChange: (value: string[]) => void
+}) {
+  const [ids, setIds] = useState<string[]>([])
+  useEffect(() => {
+    void workflows
+      .aiStatus()
+      .then((r) => setIds(r.skills))
+      .catch(() => setIds([]))
+  }, [])
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-medium">本地 Markdown Skills</p>
+      {[...new Set([...ids, ...value])].map((id) => (
+        <label key={id} className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={value.includes(id)}
+            onChange={(e) =>
+              onChange(e.target.checked ? [...value, id] : value.filter((v) => v !== id))
+            }
+          />
+          {id}
+          {!ids.includes(id) && '（未登记）'}
+        </label>
+      ))}
+      {ids.length === 0 && (
+        <p className="text-xs text-muted-foreground">服务端未配置本地技能目录。</p>
+      )}
+    </div>
+  )
+}
 function BusinessConfig({
   node,
   setConfig,
@@ -157,6 +192,47 @@ function BusinessConfig({
           })}
           <p className="text-[11px] text-muted-foreground">技能只提供指令，不新增工具权限。</p>
         </div>
+        <LocalSkillPicker
+          value={config.localSkills}
+          onChange={(localSkills) => setConfig({ ...config, localSkills })}
+        />
+        <JsonField
+          label="字段绑定 (JSON)"
+          value={config.bindings}
+          onCommit={(bindings) => setConfig(agentConfigSchema.parse({ ...config, bindings }))}
+        />
+        <p className="text-xs text-muted-foreground">
+          例：[
+          {JSON.stringify({ name: 'draft', source: 'upstream', nodeId: 'writer', path: ['text'] })}
+          ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
+        </p>
+        <JsonField
+          label="结构化输出字段 (JSON)"
+          value={config.outputFields}
+          onCommit={(outputFields) =>
+            setConfig(agentConfigSchema.parse({ ...config, outputFields }))
+          }
+        />
+        <p className="text-xs text-muted-foreground">
+          字段为 name、description；留空输出普通文本。
+        </p>
+        <label className="block text-xs">
+          节点每次调用输出 Token 上限
+          <input
+            aria-label="输出 Token 上限"
+            type="number"
+            min={128}
+            max={32000}
+            className={control + ' mt-1'}
+            value={config.maxOutputTokens ?? ''}
+            onChange={(e) =>
+              setConfig({
+                ...config,
+                maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
+              })
+            }
+          />
+        </label>
         <label className="block text-xs">
           System Prompt（可选）
           <textarea
@@ -179,7 +255,7 @@ function BusinessConfig({
           />
         </label>
         <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
-          工作流输入及已激活的直接上游输出自动传入 Agent。
+          未配置字段绑定时，工作流输入及已激活的直接上游输出自动传入 Agent。
           {!!parents.length && (
             <div className="mt-2 flex flex-wrap gap-1">
               {parents.map((parent) => (
@@ -260,6 +336,50 @@ function BusinessConfig({
             ))}
           </select>
         </label>
+        <label className="block text-xs">
+          自动返工目标
+          <select
+            aria-label="自动返工目标"
+            className={control + ' mt-1'}
+            value={config.rework?.target ?? ''}
+            onChange={(e) =>
+              setConfig({
+                ...config,
+                rework: e.target.value
+                  ? { target: e.target.value, maxRounds: config.rework?.maxRounds ?? 1 }
+                  : undefined,
+              })
+            }
+          >
+            <option value="">不自动返工</option>
+            {parents
+              .filter((parent) => parent.data.meta.type === 'agent')
+              .map((parent) => (
+                <option key={parent.id} value={parent.id}>
+                  {parent.data.meta.title}
+                </option>
+              ))}
+          </select>
+        </label>
+        {config.rework && (
+          <label className="block text-xs">
+            返工上限（1–3）
+            <input
+              aria-label="返工上限"
+              className={control + ' mt-1'}
+              type="number"
+              min={1}
+              max={3}
+              value={config.rework.maxRounds}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  rework: { ...config.rework!, maxRounds: Number(e.target.value) },
+                })
+              }
+            />
+          </label>
+        )}
         {config.mode === 'assert' ? (
           <>
             <JsonField
@@ -282,6 +402,23 @@ function BusinessConfig({
               value={config.model}
               onChange={(model) => setConfig({ ...config, model })}
             />
+            <label className="block text-xs">
+              验收输出 Token 上限
+              <input
+                aria-label="验收输出 Token 上限"
+                className={control + ' mt-1'}
+                type="number"
+                min={128}
+                max={32000}
+                value={config.maxOutputTokens ?? ''}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+              />
+            </label>
             <JsonField
               key={node.id + 'criteria'}
               label="验收标准 (JSON 字符串数组)"
@@ -303,63 +440,10 @@ function BusinessConfig({
         title、url、text、truncated。无需配置账号。
       </div>
     )
-  if (type === 'demo-agent') {
-    const config =
-      demoAgentConfigSchema.safeParse(value ?? {}).data ?? demoAgentConfigSchema.parse({})
+  if (type === 'demo-agent')
     return (
-      <div className="space-y-3 rounded-lg border p-3">
-        <h3 className="text-xs font-semibold">模拟 Agent 配置</h3>
-        <label className="block text-xs">
-          Prompt
-          <textarea
-            aria-label="Agent Prompt"
-            className={control + ' mt-1 min-h-28'}
-            value={config.prompt}
-            onChange={(e) => setConfig({ ...config, prompt: e.target.value })}
-          />
-        </label>
-        <label className="block text-xs">
-          插入上游变量
-          <select
-            aria-label="插入上游变量"
-            className={control + ' mt-1'}
-            value=""
-            onChange={(e) => {
-              if (e.target.value) setConfig({ ...config, prompt: config.prompt + e.target.value })
-            }}
-          >
-            <option value="">选择变量</option>
-            <option value="{{input}}">工作流输入</option>
-            {parents.map((n) => (
-              <option key={n.id} value={'{{upstream.' + n.id + '}}'}>
-                {n.data.meta.title} · 输出
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-xs">
-          模拟耗时 (ms)
-          <input
-            aria-label="模拟耗时"
-            className={control + ' mt-1'}
-            type="number"
-            min={0}
-            max={60000}
-            value={config.delayMs}
-            onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
-          />
-        </label>
-        <label className="flex gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={config.simulateFailure}
-            onChange={(e) => setConfig({ ...config, simulateFailure: e.target.checked })}
-          />
-          模拟测试不通过
-        </label>
-      </div>
+      <p className="text-sm text-destructive">旧演示节点已停用；请删除并添加真实 Agent 节点。</p>
     )
-  }
   if (type === 'condition') {
     const config =
       conditionConfigSchema.safeParse(value ?? {}).data ?? conditionConfigSchema.parse({})
@@ -432,18 +516,15 @@ function BusinessConfig({
             onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
           />
         </label>
-        <label className="block text-xs">
-          前 N 次模拟失败
-          <input
-            aria-label="模拟失败次数"
-            type="number"
-            min={0}
-            max={100}
-            className={control + ' mt-1'}
-            value={config.failAttempts}
-            onChange={(e) => setConfig({ ...config, failAttempts: Number(e.target.value) })}
-          />
-        </label>
+        {config.failAttempts > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfig({ ...config, failAttempts: 0 })}
+          >
+            移除旧模拟失败配置
+          </Button>
+        )}
         <JsonField
           label="固定输出 (JSON)"
           value={config.value}

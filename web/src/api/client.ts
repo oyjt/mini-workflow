@@ -33,10 +33,27 @@ export async function request<T>(
 }
 const path = (id: string) => '/workflows/' + encodeURIComponent(id)
 export const workflows = {
+  templates: () =>
+    request(
+      '/templates',
+      z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          description: z.string(),
+          nodeCount: z.number(),
+        }),
+      ),
+    ),
+  template: (id: string) => request('/templates/' + encodeURIComponent(id), documentSchema),
   aiStatus: () =>
     request(
       '/ai/status',
-      z.object({ configured: z.boolean(), models: z.array(z.string()).default([]) }),
+      z.object({
+        configured: z.boolean(),
+        models: z.array(z.string()).default([]),
+        skills: z.array(z.string()).default([]),
+      }),
     ),
   generate: (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') =>
     request('/workflows/generate', documentSchema, 'POST', { prompt, category }, signal),

@@ -22,7 +22,8 @@ export const failureLabels: Record<string, string> = {
   invalid_output: '模型输出错误',
   model_error: '模型调用故障',
   model_configuration: '模型配置错误',
-  input_error: '验收输入错误',
+  input_error: '输入或变量错误',
+  legacy_demo: '旧演示已停用',
 }
 export function reportUsage(value: unknown): Usage | undefined {
   if (value && typeof value === 'object' && 'usage' in value)

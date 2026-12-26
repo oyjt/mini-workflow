@@ -42,7 +42,7 @@ export const conditionConfigSchema = z.strictObject({
   rule: conditionSchema.default({ op: 'eq', path: ['ok'], value: true }),
   source: z.string().optional(),
 })
-export const demoAgentConfigSchema = z.strictObject({
+const legacyDemoAgentConfigSchema = z.strictObject({
   prompt: z.string().max(20000).default(''),
   delayMs: z.int().min(0).max(60000).default(100),
   simulateFailure: z.boolean().default(false),
@@ -74,7 +74,11 @@ export const palette: Record<
     description: '提取任务输入的公开网页正文',
     group: 'AI 与工具',
   },
-  'demo-agent': { label: '离线演示', description: '不调用模型的教学节点', group: '执行节点' },
+  'demo-agent': {
+    label: '旧演示节点（已停用）',
+    description: '旧数据保留，不能执行',
+    group: '历史',
+  },
 }
 export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
   if (type === 'approval') return { id, kind: 'approval' }
@@ -161,7 +165,43 @@ export function validateDocument(input: unknown): ParsedDocument {
         throw Error('条件来源必须是直接上游节点：' + n.id)
     }
     if (m.type === 'agent') {
-      agentConfigSchema.parse(n.config ?? {})
+      const config = agentConfigSchema.parse(n.config ?? {})
+      for (const binding of config.bindings) {
+        if (binding.source !== 'upstream') continue
+        const parent = doc.definition.nodes.find((node) => node.id === binding.nodeId)
+        if (
+          !parent ||
+          !doc.definition.edges.some((e) => e.from === binding.nodeId && e.to === n.id)
+        )
+          throw Error('变量必须引用直接上游节点：' + binding.name)
+        if (parent.executor === 'agent' && binding.path.length) {
+          const key = binding.path[0]
+          if (
+            ![
+              'text',
+              'structured',
+              'finishReason',
+              'steps',
+              'model',
+              'role',
+              'usage',
+              'tools',
+              'toolResults',
+            ].includes(String(key))
+          )
+            throw Error('未知 Agent 输出字段：' + binding.name)
+          if (key === 'structured') {
+            const fields = agentConfigSchema.parse(parent.config ?? {}).outputFields
+            if (
+              !fields.length ||
+              (binding.path.length > 1 &&
+                !fields.some((field) => field.name === binding.path[1])) ||
+              binding.path.length > 2
+            )
+              throw Error('未知结构化输出字段：' + binding.name)
+          }
+        }
+      }
       if (n.idempotent || n.retry)
         throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
     }
@@ -174,10 +214,20 @@ export function validateDocument(input: unknown): ParsedDocument {
         throw Error('验收来源必须是直接上游节点：' + n.id)
       if (!doc.definition.edges.some((e) => e.to === n.id))
         throw Error('验收节点必须连接待核验产物')
+      if (config.rework) {
+        const target = doc.definition.nodes.find((node) => node.id === config.rework!.target)
+        if (
+          !target ||
+          target.executor !== 'agent' ||
+          agentConfigSchema.parse(target.config).allowReadWebpage ||
+          !doc.definition.edges.some((e) => e.from === target.id && e.to === n.id)
+        )
+          throw Error('自动返工目标必须为直接上游的无网页工具 Agent：' + n.id)
+      }
       if (n.retry || (config.mode === 'judge' && n.idempotent))
         throw Error('验收节点不自动重试，Judge 不可声明幂等')
     }
-    if (m.type === 'demo-agent') demoAgentConfigSchema.parse(n.config ?? {})
+    if (m.type === 'demo-agent') legacyDemoAgentConfigSchema.parse(n.config ?? {})
     if (m.type === 'read-webpage') z.strictObject({}).parse(n.config ?? {})
     if (m.type === 'script') scriptConfigSchema.parse(n.config ?? {})
     if (m.type === 'task' && n.executor === 'task') taskConfigSchema.parse(n.config ?? {})

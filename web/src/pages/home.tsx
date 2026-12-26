@@ -1,4 +1,3 @@
-import { studioExamples } from '../../../studio/examples.ts'
 import {
   Dialog,
   DialogContent,
@@ -25,6 +24,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button.tsx'
 import { workflows } from '../api/client.ts'
 import { copyDocument, importDocument, exportDocument } from '../lib/import-export.ts'
+import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { GenerateDialog } from '../components/workflow/generate-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import type { ParsedDocument } from '../../../studio/document.ts'
@@ -35,7 +35,7 @@ export function WorkflowList() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [query, setQuery] = useState('')
-  const [examplesOpen, setExamplesOpen] = useState(false)
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const [generateOpen, setGenerateOpen] = useState(false)
   const [runningDoc, setRunningDoc] = useState<ParsedDocument | null>(null)
   const [deleting, setDeleting] = useState<ParsedDocument | null>(null)
@@ -83,8 +83,8 @@ export function WorkflowList() {
           <Button onClick={() => setGenerateOpen(true)}>
             <Sparkles size={16} /> AI 生成
           </Button>
-          <Button variant="outline" onClick={() => setExamplesOpen(true)}>
-            示例模板
+          <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
+            内置模板
           </Button>
           <input
             ref={upload}
@@ -209,6 +209,11 @@ export function WorkflowList() {
           ))}
         </div>
       )}
+      <TemplateDialog
+        open={templatesOpen}
+        onOpenChange={setTemplatesOpen}
+        onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
+      />
       <GenerateDialog
         open={generateOpen}
         onOpenChange={setGenerateOpen}
@@ -227,34 +232,6 @@ export function WorkflowList() {
           }}
         />
       )}
-      <Dialog open={examplesOpen} onOpenChange={setExamplesOpen}>
-        <DialogContent>
-          <DialogTitle>示例工作流</DialogTitle>
-          <DialogDescription>
-            选择模板后可编辑并运行。真实 AI 模板需要配置模型，离线演示无需 API Key。
-          </DialogDescription>
-          <div className="grid gap-2">
-            {studioExamples.map((doc) => (
-              <button
-                className="flex items-center justify-between rounded-lg border bg-card p-3 text-left text-sm hover:border-primary"
-                key={doc.definition.id}
-                onClick={() => {
-                  setExamplesOpen(false)
-                  void action(async () => {
-                    const saved = await workflows.save(copyDocument(doc, doc.name))
-                    navigate('/workflows/' + saved.definition.id)
-                  })
-                }}
-              >
-                <span className="font-medium">{doc.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {doc.definition.nodes.length} 节点
-                </span>
-              </button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
       <Dialog
         open={Boolean(deleting)}
         onOpenChange={(open) => {

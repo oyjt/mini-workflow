@@ -36,6 +36,10 @@ export const runs = {
       version,
       input,
     }),
+  rework: (id: string, target: string, feedback: string) =>
+    request(path(id) + '/rework', runSchema, 'POST', { target, feedback }),
+  children: (id: string) =>
+    request(path(id) + '/rework', z.array(z.object({ id: z.string(), status: z.string() }))),
   control: (id: string, action: 'pause' | 'resume' | 'cancel') =>
     request(path(id) + '/' + action, runSchema, 'POST', {}),
   approve: (id: string, nodeId: string, approved: boolean) =>

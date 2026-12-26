@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { Sparkles, LoaderCircle } from 'lucide-react'
 import {
   Dialog,
@@ -19,6 +19,7 @@ import {
   type GenerationCategory,
 } from '../../../../studio/templates.ts'
 
+const DraftPreview = lazy(() => import('./draft-preview.tsx'))
 export function GenerateDialog({
   open,
   onOpenChange,
@@ -30,6 +31,7 @@ export function GenerateDialog({
 }) {
   const [prompt, setPrompt] = useState('')
   const [category, setCategory] = useState<GenerationCategory>('auto')
+  const [draft, setDraft] = useState<ParsedDocument | null>(null)
   const [busy, setBusy] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [error, setError] = useState('')
@@ -45,11 +47,24 @@ export function GenerateDialog({
     setError('')
     try {
       const draft = await workflows.generate(prompt, undefined, category)
+      setDraft(draft)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '生成失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = async () => {
+    if (!draft) return
+    setBusy(true)
+    setError('')
+    try {
       const doc = await workflows.save(draft)
       onOpenChange(false)
       onCreated(doc)
+      setDraft(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '生成失败')
+      setError(e instanceof Error ? e.message : '保存失败')
     } finally {
       setBusy(false)
     }
@@ -61,19 +76,22 @@ export function GenerateDialog({
         if (!busy) onOpenChange(value)
       }}
     >
-      <DialogContent showCloseButton={false}>
+      <DialogContent showCloseButton={false} className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogTitle className="flex items-center gap-2">
           <Sparkles size={20} className="text-primary" /> AI 生成工作流
         </DialogTitle>
         <DialogDescription>
-          描述想要的流程，AI 生成合法 DAG 并保存为可编辑的工作流；生成不会运行任何节点。
+          描述想要的流程，生成合法 DAG 后先预览，确认保存再编辑；不会运行任何节点。
         </DialogDescription>
         <label className="block text-sm">
           任务类别
           <select
             aria-label="任务类别"
             value={category}
-            onChange={(e) => setCategory(generationCategorySchema.parse(e.target.value))}
+            onChange={(e) => {
+              setCategory(generationCategorySchema.parse(e.target.value))
+              setDraft(null)
+            }}
             disabled={busy}
             className="mt-1 w-full rounded-md border bg-background p-2.5 text-sm"
           >
@@ -94,6 +112,7 @@ export function GenerateDialog({
               key={key}
               disabled={busy}
               onClick={() => {
+                setDraft(null)
                 setPrompt(suggestion)
                 setCategory(generationCategorySchema.parse(key))
               }}
@@ -116,7 +135,10 @@ export function GenerateDialog({
         <textarea
           aria-label="工作流描述"
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+          onChange={(e) => {
+            setDraft(null)
+            setPrompt(e.target.value)
+          }}
           disabled={busy}
           className="min-h-32 w-full rounded-lg border bg-background p-3 text-sm"
           placeholder="描述步骤、并行关系、人工审批或预期产物…"
@@ -133,8 +155,22 @@ export function GenerateDialog({
             {error}
           </div>
         )}
+        {draft && (
+          <div className="h-64 rounded border" aria-label="生成工作流预览">
+            <Suspense fallback={<p className="p-3 text-xs">正在加载预览…</p>}>
+              <DraftPreview document={draft} />
+            </Suspense>
+          </div>
+        )}
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setDraft(null)
+              onOpenChange(false)
+            }}
+          >
             取消
           </Button>
           <Button
@@ -142,8 +178,13 @@ export function GenerateDialog({
             onClick={() => void submit()}
           >
             {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
-            {busy ? '生成与校验中…' : '生成并保存'}
+            {busy ? '处理中…' : '生成预览'}
           </Button>
+          {draft && (
+            <Button disabled={busy} onClick={() => void save()}>
+              保存并编辑
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

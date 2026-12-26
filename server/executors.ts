@@ -1,9 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { ExecutorRegistry, ExecutorFailure } from '../src/executor.ts'
 import { conditionsMatch } from '../src/router.ts'
-import { RetryableError } from '../src/retry.ts'
 import {
-  demoAgentConfigSchema,
   conditionConfigSchema,
   scriptConfigSchema,
   taskConfigSchema,
@@ -15,23 +13,7 @@ import { configuredModel, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
 import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
 import type { LanguageModel } from 'ai'
-import type { JsonValue } from '../src/types.ts'
 
-/** 只支持显式 JSON 引用，不执行用户输入的代码。 */
-export function renderPrompt(
-  template: string,
-  input: JsonValue,
-  upstream: Readonly<Record<string, JsonValue>>,
-): string {
-  return template.replace(
-    /\{\{\s*(input|upstream\.([A-Za-z][A-Za-z0-9_-]*))\s*\}\}/g,
-    (_match: string, full: string, id: string | undefined) => {
-      const value =
-        full === 'input' ? input : id && Object.hasOwn(upstream, id) ? upstream[id] : null
-      return typeof value === 'string' ? value : JSON.stringify(value ?? null)
-    },
-  )
-}
 /** Studio 真实 Agent 仅使用已配置模型；不开放 Shell、文件系统或外部写入。 */
 export function createRegistry(
   model: LanguageModel | null | undefined = configuredModel(),
@@ -52,10 +34,11 @@ export function createRegistry(
           : input
       return { result: conditionsMatch(c.rule, value), value }
     })
-    .register('task', async ({ config, input, upstream, signal, attempt }) => {
+    .register('task', async ({ config, input, upstream, signal }) => {
       const c = taskConfigSchema.parse(config ?? {})
       await delay(c.delayMs, undefined, { signal })
-      if (attempt <= c.failAttempts) throw new RetryableError('配置的模拟失败')
+      if (c.failAttempts)
+        throw new ExecutorFailure('旧模拟失败任务已停用，请编辑任务配置', { code: 'legacy_demo' })
       return c.value === undefined ? { input, upstream } : c.value
     })
     .register('script', ({ config, input, upstream }) => {
@@ -94,15 +77,5 @@ export function createRegistry(
       const selected =
         config.mode === 'judge' ? (config.model ? resolveModel?.(config.model) : model) : undefined
       return executeVerify(ctx, selected ?? undefined)
-    })
-    .register('demo-agent', async ({ config, input, upstream, signal }) => {
-      const c = demoAgentConfigSchema.parse(config ?? {})
-      await delay(c.delayMs, undefined, { signal })
-      return {
-        simulated: true,
-        prompt: renderPrompt(c.prompt, input, upstream),
-        ok: !c.simulateFailure,
-        artifact: '模拟 Agent 产物',
-      }
     })
 }

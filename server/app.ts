@@ -5,9 +5,16 @@ import { ZodError } from 'zod'
 import type { WorkflowEngine } from '../src/engine.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 import { workflowRoutes } from './routes/workflows.ts'
-import { configuredModel, generateWorkflow, generationSchema } from './ai.ts'
+import { configuredModel, generateWorkflow, generationSchema, buildBuiltinDocument } from './ai.ts'
 import type { LanguageModel } from 'ai'
 import { Hono } from 'hono'
+import {
+  categorySchema,
+  categoryLabels,
+  categoryExamples,
+  workflowTemplate,
+} from '../studio/templates.ts'
+import { listLocalSkills } from './local-skills.ts'
 
 /** 仅允许本地浏览器；生产与 Vite 开发代理均使用同源 API。 */
 export function createApp(deps?: {
@@ -44,7 +51,30 @@ export function createApp(deps?: {
     const model = deps.model === undefined ? configuredModel() : deps.model
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
     app.get('/api/ai/status', (c) =>
-      c.json({ configured: Boolean(model), models: model ? (deps.modelIds ?? []) : [] }),
+      c.json({
+        configured: Boolean(model),
+        models: model ? (deps.modelIds ?? []) : [],
+        skills: listLocalSkills(),
+      }),
+    )
+    app.get('/api/templates', (c) =>
+      c.json(
+        Object.entries(categoryExamples).map(([id, description]) => {
+          const category = categorySchema.exclude(['custom']).parse(id)
+          const template = workflowTemplate(category)
+          return {
+            id: category,
+            title: categoryLabels[category],
+            description,
+            nodeCount: template.nodes.length,
+          }
+        }),
+      ),
+    )
+    app.get('/api/templates/:category', (c) =>
+      c.json(
+        buildBuiltinDocument(categorySchema.exclude(['custom']).parse(c.req.param('category'))),
+      ),
     )
     app.post('/api/workflows/generate', async (c) => {
       const { prompt, category } = generationSchema.parse(await c.req.json())

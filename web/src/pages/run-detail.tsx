@@ -1,7 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useMemo, useState, useEffect } from 'react'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Pause, Play, Square, ShieldCheck, Wifi, WifiOff, Copy } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '../components/ui/button.tsx'
@@ -79,6 +79,26 @@ function VerificationView({ value }: { value: unknown }) {
     </section>
   )
 }
+function downloadArtifact(name: string, value: unknown) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name.replace(/[^a-zA-Z0-9_\-一-龥]/g, '_') + '.txt'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function ToolResultView({ value }: { value: unknown }) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('toolResults' in value) ||
+    !Array.isArray(value.toolResults) ||
+    !value.toolResults.length
+  )
+    return null
+  return <JsonView title="实际工具调用与结果" value={value.toolResults} />
+}
 function OutputView({ title, value }: { title: string; value: unknown }) {
   const text =
     typeof value === 'string'
@@ -94,6 +114,12 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
     return (
       <div className="space-y-2">
         <VerificationView value={value} />
+        {typeof value === 'object' &&
+          value !== null &&
+          'model' in value &&
+          typeof value.model === 'string' && (
+            <p className="text-xs text-muted-foreground">模型：{value.model}</p>
+          )}
         {usage && <UsageView usage={usage} />}
       </div>
     )
@@ -123,6 +149,16 @@ function RunDetailContent() {
   const { setCenter } = useReactFlow()
   const [showLogs, setShowLogs] = useState(true)
   const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const [childResult, setChildren] = useState<{
+    parent: string
+    children: { id: string; status: string }[]
+  }>({ parent: '', children: [] })
+  const children = childResult.parent === id ? childResult.children : []
+  const [feedback, setFeedback] = useState('')
+  useEffect(() => {
+    setFeedback('')
+  }, [id])
   useWorkflowEvents(id)
   const run = useRunStore((s) => s.run),
     events = useRunStore((s) => s.events),
@@ -260,6 +296,76 @@ function RunDetailContent() {
               </Button>
             )}
           </div>
+          {run.rework && (
+            <div className="mb-3 rounded border p-2 text-xs space-y-1">
+              <p>
+                返工第 {run.rework.round} 轮 · {run.rework.automatic ? '自动' : '人工'} ·{' '}
+                {run.rework.target}
+              </p>
+              <p>反馈：{run.rework.feedback}</p>
+              <p>复用节点：{run.rework.reused.join('、')}</p>
+              <Link className="text-primary" to={'/runs/' + run.rework.parentId}>
+                查看上一版及验收结果
+              </Link>
+            </div>
+          )}
+          {terminal && run.status !== 'cancelled' && (
+            <div className="mb-3 space-y-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  void action(async () =>
+                    setChildren({ parent: id, children: await runs.children(id) }),
+                  )
+                }
+              >
+                查看返工记录
+              </Button>
+              {children.map((child) => (
+                <Link
+                  key={child.id}
+                  className="block text-xs text-primary"
+                  to={'/runs/' + child.id}
+                >
+                  后续返工 · {runLabels[child.status as keyof typeof runLabels] ?? child.status}
+                </Link>
+              ))}
+            </div>
+          )}
+          {terminal &&
+            run.status !== 'cancelled' &&
+            def?.executor &&
+            ['agent', 'verify', 'task', 'script', 'condition'].includes(def.executor) && (
+              <div className="mb-3 rounded border p-2 space-y-2">
+                <label className="block text-xs">
+                  人工反馈 / 重执行依据
+                  <textarea
+                    aria-label="返工反馈"
+                    className="w-full rounded border p-2"
+                    maxLength={4000}
+                    value={feedback}
+                    onChange={(e) => setFeedback(e.target.value)}
+                  />
+                </label>
+                <Button
+                  disabled={busy || !feedback.trim()}
+                  size="sm"
+                  onClick={() =>
+                    void action(async () => {
+                      const child = await runs.rework(id, selected, feedback)
+                      navigate('/runs/' + child.id)
+                    })
+                  }
+                >
+                  重新执行该节点及下游
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  将产生新运行，原结果、验收及审批历史不变。只有 Agent
+                  消费反馈；其它节点保留依据并使用原配置重新执行，Judge 将再次调用模型。
+                </p>
+              </div>
+            )}
           {node && def ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -304,8 +410,31 @@ function RunDetailContent() {
                   )}
                 </div>
               )}
+              {run.rework?.reused.includes(selected) && (
+                <p className="rounded border p-2 text-xs text-muted-foreground">
+                  复用上一版本冻结产物，未实际执行；不计入本轮 Token 消耗。
+                </p>
+              )}
               <JsonView title="实际输入" value={node.input} />
               <OutputView title="输出 / 产物" value={node.output} />
+              {node.output !== undefined && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadArtifact(meta?.title ?? selected, node.output)}
+                >
+                  下载实际产物
+                </Button>
+              )}
+              <ToolResultView value={node.output ?? node.failure?.detail} />
+              {node.output && typeof node.output === 'object' && 'structured' in node.output && (
+                <JsonView title="结构化字段" value={node.output.structured} />
+              )}
+              {node.failure?.detail &&
+                typeof node.failure.detail === 'object' &&
+                'model' in node.failure.detail && (
+                  <p className="text-xs">模型：{String(node.failure.detail.model)}</p>
+                )}
               <JsonView title="节点配置" value={def.config} />
               <JsonView title="执行尝试" value={node.attemptHistory} />
               {node.status === 'waiting_approval' && (
@@ -411,6 +540,38 @@ function RunDetailContent() {
                   )}
                 </section>
               )}
+              <section aria-label="产物管理" className="space-y-2">
+                <h3 className="text-xs font-semibold">实际产物</h3>
+                {run.definition.nodes
+                  .filter(
+                    (def) => def.executor === 'agent' && run.nodes[def.id]?.output !== undefined,
+                  )
+                  .map((def) => (
+                    <div
+                      key={def.id}
+                      className="flex items-center justify-between gap-2 border rounded p-2"
+                    >
+                      <button
+                        className="text-xs text-primary text-left"
+                        onClick={() => setSelected(def.id)}
+                      >
+                        {doc.meta[def.id]?.title ?? def.id}
+                      </button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          downloadArtifact(
+                            doc.meta[def.id]?.title ?? def.id,
+                            run.nodes[def.id]?.output,
+                          )
+                        }
+                      >
+                        下载
+                      </Button>
+                    </div>
+                  ))}
+              </section>
               {Object.values(run.nodes)
                 .filter((n) => n.status === 'failed')
                 .map((n) => (

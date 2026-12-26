@@ -8,3 +8,5 @@
 - [源码调研](research.md)、[可视化调研](visual-editor-research.md)：参考项目的源码路径和提交（历史研究记录）。
 - [Studio 交付记录](visual-editor-delivery.md)：v0.5 历史验收记录，最新功能以 README、DESIGN、源码和测试为准。
 - [Agent 编排与验收设计](agent-orchestration.md)：源码审计、四类模板、角色、模型与验收协议。
+
+- [编排增强、六阶段差距及验收](orchestration-enhancement.md)

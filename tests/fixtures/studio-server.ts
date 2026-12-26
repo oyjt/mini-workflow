@@ -19,7 +19,9 @@ const model = new MockLanguageModelV4({
         text:
           options.responseFormat?.type === 'json'
             ? JSON.stringify(refinement)
-            : '示例文章总结：DAG 节点在依赖满足时运行。',
+            : JSON.stringify(options.prompt).includes('明确修改为完成')
+              ? '完成'
+              : '示例文章总结：DAG 节点在依赖满足时运行。',
       },
     ],
     finishReason: { unified: 'stop', raw: 'stop' },

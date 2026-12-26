@@ -5,6 +5,7 @@ import { StudioError } from './storage.ts'
 import type { JsonValue, WorkflowRun } from '../src/types.ts'
 import { z } from 'zod'
 import { isRunTerminal } from '../src/state.ts'
+import { createRework } from './rework.ts'
 
 /** 服务只协调入口与生命周期，所有运行迁移经过 Core。 */
 export class StudioService {
@@ -26,6 +27,18 @@ export class StudioService {
   }
   start(workflowId: string, version: number, input: JsonValue): WorkflowRun {
     const doc = this.store.getDocument(workflowId)
+    if (
+      doc.definition.nodes.some(
+        (n) =>
+          n.executor === 'demo-agent' ||
+          (n.executor === 'task' &&
+            typeof n.config === 'object' &&
+            n.config !== null &&
+            'failAttempts' in n.config &&
+            n.config.failAttempts !== 0),
+      )
+    )
+      throw new StudioError('旧演示节点或模拟失败任务已停用，请编辑替换后再运行')
     if (doc.version !== version) throw new StudioError('模板版本已变化，请重新加载', 409)
     if (
       !this.aiConfigured &&
@@ -45,17 +58,61 @@ export class StudioService {
     const task = resume ? this.engine.resume(id) : this.engine.execute(id)
     this.active.set(id, task)
     void task
+      .then((run) => this.autoRework(run))
       .catch((e) =>
         console.error('运行异常，请重启后恢复：', e instanceof Error ? e.message : '未知错误'),
       )
       .finally(() => this.active.delete(id))
     return this.read(id)
   }
+  rework(
+    parentId: string,
+    target: string,
+    feedback: string,
+    automatic = false,
+    maxRounds = 3,
+  ): WorkflowRun {
+    const child = createRework(
+      this.store,
+      this.read(parentId),
+      target,
+      feedback,
+      automatic,
+      maxRounds,
+      this.aiConfigured,
+    )
+    return this.launch(child.id)
+  }
+  private autoRework(run: WorkflowRun) {
+    if (run.status !== 'failed') return
+    // 仅真实验收不通过触发已由用户配置的返工；协议错误、模型错误、未知副作用均不会自动触发。
+    for (const node of run.definition.nodes) {
+      if (node.executor !== 'verify' || run.nodes[node.id]?.failure?.code !== 'acceptance_failed')
+        continue
+      const policy = verifyConfigSchema.safeParse(node.config).data?.rework
+      if (
+        !policy ||
+        (run.rework?.round ?? 0) >= policy.maxRounds ||
+        this.store.list().some((child) => child.rework?.parentId === run.id)
+      )
+        continue
+      const detail = run.nodes[node.id]?.failure?.detail
+      const feedback =
+        '验收未通过，请依据下列真实逐项报告改进：' + JSON.stringify(detail).slice(0, 3800)
+      try {
+        this.rework(run.id, policy.target, feedback, true, policy.maxRounds)
+      } catch (error) {
+        console.error('自动返工安全边界拒绝：', error instanceof Error ? error.message : '未知错误')
+      }
+      break
+    }
+  }
   /** 重启只恢复确定可继续的任务，不跳过人工核实或自动重放未知副作用。 */
   recover() {
     for (const id of this.engine.interruptedIds()) this.engine.recover(id)
     for (const run of this.store.list()) {
       if (run.status === 'pending') this.launch(run.id)
+      if (run.status === 'failed') this.autoRework(run)
       // 对崩溃自动标记为 paused 的运行保留人工恢复按钮，明确暂停边界。
     }
   }

@@ -3,7 +3,7 @@ import {
   WorkflowEngine,
   type RunStore,
   type WorkflowDefinition,
-} from '../src/index.ts'
+} from '../../src/index.ts'
 
 /** Mock 研发 DAG：不调用真实模型、不创建/修改任何用户代码文件。 */
 const roles = [
@@ -59,18 +59,4 @@ export function createMockCodingEngine(store?: RunStore, trace: string[] = []): 
     }
   })
   return new WorkflowEngine(registry, { store, maxConcurrency: 2 })
-}
-
-if (import.meta.main) {
-  const trace: string[] = [],
-    engine = createMockCodingEngine(undefined, trace)
-  const id = engine.createRun(codingWorkflow, { goal: '实现一个登录页面（Mock）' })
-  let run = await engine.execute(id)
-  console.log('审批前：', run.status)
-  console.log('执行顺序：', trace.join(' → '))
-  // 这里只模拟演示者批准；真实应用必须从可信用户操作获取决定。
-  engine.approve(id, 'approval', { approved: true, output: { decision: '交付' } })
-  run = await engine.resume(id)
-  console.log('批准后：', run.status)
-  console.log(JSON.stringify(run.nodes.delivery?.output, null, 2))
 }

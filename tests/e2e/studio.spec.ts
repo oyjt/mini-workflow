@@ -13,13 +13,6 @@ async function connect(page: Page, source: Locator, target: Locator) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 15 })
   await page.mouse.up()
 }
-async function choice(page: Page, name: string) {
-  await page.goto('/')
-  await page.getByRole('button', { name: '示例模板' }).click()
-  await page.getByRole('button', { name: new RegExp(name) }).click()
-  await page.waitForURL(/\/workflows\/w/)
-  await expect(page.getByRole('button', { name: '校验', exact: true })).toBeVisible()
-}
 async function execute(page: Page, input: unknown = null) {
   await page.getByRole('button', { name: '运行', exact: true }).click()
   await page.getByRole('textbox', { name: '工作流输入' }).fill(JSON.stringify(input))
@@ -116,7 +109,24 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   context,
   request,
 }) => {
-  await choice(page, '软件研发 DAG（离线演示）')
+  const doc = emptyDocument('approvalFixture', '实际审批测试')
+  doc.definition.nodes.splice(
+    1,
+    0,
+    defaultNode('approval', 'approval'),
+    defaultNode('task', 'delivery'),
+  )
+  doc.meta.approval = { type: 'approval', title: '交付审批' }
+  doc.meta.delivery = { type: 'task', title: '交付' }
+  doc.layout.nodes.approval = { x: 260, y: 100 }
+  doc.layout.nodes.delivery = { x: 440, y: 100 }
+  doc.definition.edges = [
+    { from: 'start', to: 'approval' },
+    { from: 'approval', to: 'delivery' },
+    { from: 'delivery', to: 'end' },
+  ]
+  expect((await request.post('/api/workflows', { data: doc })).status()).toBe(201)
+  await page.goto('/workflows/approvalFixture')
   await page.getByLabel('自动布局').selectOption('TB')
   // 自动布局完成后整图位于画布内，防止旧测量/动画导致保存截断视口。
   await expect
@@ -159,7 +169,6 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 15000 })
   const run = (await (await request.get('/api/runs/' + id)).json()) as WorkflowRun
   expect(run.nodes.delivery?.status).toBe('succeeded')
-  expect(run.nodes.report?.status).toBe('skipped')
   await node(page, 'delivery').click()
   await expect(page.getByText('输出 / 产物')).toBeVisible()
   await screenshot(page, '03-run-complete')
@@ -167,7 +176,7 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   await page.getByRole('textbox', { name: '工作流名称' }).fill('新模板名称')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.goto('/runs/' + id)
-  await expect(page.getByText('软件研发 DAG（离线演示）', { exact: true })).toBeVisible()
+  await expect(page.getByText('实际审批测试', { exact: true })).toBeVisible()
 })
 test('真实暂停、恢复、取消及深色主题', async ({ page, request }) => {
   const doc = emptyDocument('controlsTest', '控制测试')
@@ -206,7 +215,9 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
   await page.goto('/')
   await page.getByRole('button', { name: 'AI 生成', exact: true }).click()
   await page.getByLabel('工作流描述').fill('生成一个读取公开文章并总结的知识收集工作流')
-  await page.getByRole('button', { name: '生成并保存' }).click()
+  await page.getByRole('button', { name: '生成预览' }).click()
+  await expect(page.getByLabel('生成工作流预览')).toBeVisible()
+  await page.getByRole('button', { name: '保存并编辑' }).click()
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   await expect(page.locator('.react-flow__node')).toHaveCount(5)
   await node(page, 'summary').click()
@@ -242,7 +253,9 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.getByRole('button', { name: 'AI 生成', exact: true }).click()
   await page.getByLabel('任务类别').selectOption('knowledge')
   await page.getByLabel('工作流描述').fill('为网页正文生成知识总结和验收流程')
-  await page.getByRole('button', { name: '生成并保存' }).click()
+  await page.getByRole('button', { name: '生成预览' }).click()
+  await expect(page.getByLabel('生成工作流预览')).toBeVisible()
+  await page.getByRole('button', { name: '保存并编辑' }).click()
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   const url = page.url()
   await node(page, 'verify').click()
@@ -271,4 +284,69 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await node(page, 'verify').click()
   await expect(page.getByText('模型输出错误', { exact: true })).toBeVisible()
   await expect(node(page, 'end')).toContainText('已跳过')
+})
+
+test('正式模板预览、独立创建并保存', async ({ page, request }) => {
+  await page.goto('/')
+  const before = await (await request.get('/api/workflows')).json()
+  await page.getByRole('button', { name: '内置模板' }).click()
+  await page.getByRole('button', { name: /深度研究/ }).click()
+  await expect(page.locator('.react-flow__node')).toHaveCount(7)
+  expect(await (await request.get('/api/workflows')).json()).toHaveLength(before.length)
+  await page.getByRole('button', { name: '创建副本' }).click()
+  await page.waitForURL(/\/workflows\/w/)
+  await expect(page.getByLabel('工作流名称')).toHaveValue('深度研究')
+  await page.getByLabel('工作流名称').fill('我的正式研究流程')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('保存成功')
+})
+
+test('人工反馈返工、保留旧失败验收并重新审批', async ({ page, request }) => {
+  const doc = emptyDocument('reworkE2E', '反馈返工')
+  doc.definition.nodes.splice(
+    1,
+    0,
+    defaultNode('agent', 'writer'),
+    {
+      ...defaultNode('verify', 'verify'),
+      config: {
+        mode: 'assert',
+        source: 'writer',
+        assertions: [{ label: '结果必须完成', path: ['text'], op: 'eq', value: '完成' }],
+      },
+    },
+    defaultNode('approval', 'approval'),
+  )
+  for (const [i, type] of ['writer', 'verify', 'approval'].entries()) {
+    doc.meta[type] = {
+      type: type === 'writer' ? 'agent' : (type as 'verify' | 'approval'),
+      title: type,
+    }
+    doc.layout.nodes[type] = { x: 240 + i * 260, y: 100 }
+  }
+  doc.definition.edges = [
+    { from: 'start', to: 'writer' },
+    { from: 'writer', to: 'verify' },
+    { from: 'verify', to: 'approval' },
+    { from: 'approval', to: 'end' },
+  ]
+  expect((await request.post('/api/workflows', { data: doc })).status()).toBe(201)
+  await page.goto('/workflows/reworkE2E')
+  await execute(page, '任务')
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
+  const first = page.url().split('/').at(-1)!
+  await node(page, 'writer').click()
+  await page.getByLabel('返工反馈').fill('明确修改为完成')
+  await page.getByRole('button', { name: '重新执行该节点及下游' }).click()
+  await expect(page).not.toHaveURL(new RegExp(first))
+  await expect(page.getByTestId('run-status')).toHaveText('待审批', { timeout: 15000 })
+  await expect(page.getByText('返工第 1 轮', { exact: false })).toBeVisible()
+  await node(page, 'approval').click()
+  await page.getByRole('button', { name: '批准', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  const original = await (await request.get('/api/runs/' + first)).json()
+  expect(original.status).toBe('failed')
+  expect(original.nodes.verify.failure.code).toBe('acceptance_failed')
+  await page.getByRole('link', { name: '查看上一版及验收结果' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
 })
