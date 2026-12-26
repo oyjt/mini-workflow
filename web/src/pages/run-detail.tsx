@@ -57,6 +57,45 @@ import {
 } from '../components/workflow/run-content.tsx'
 import { timelineNodes } from '../lib/run-view.ts'
 import { statusInfo } from '../nodes/registry.tsx'
+/** 摘要只引用真实执行值，不把长 JSON 或工具凭据复制进时间线。 */
+function briefValue(value: unknown, limit = 115): string {
+  if (value === undefined) return '未记录'
+  if (value === null) return '无'
+  const shorten = (text: string) => {
+    const clean = text.replace(/\s+/g, ' ').trim()
+    return clean.length > limit ? clean.slice(0, limit) + '…' : clean
+  }
+  if (typeof value === 'string') return shorten(value) || '空文本'
+  if (typeof value !== 'object') return String(value)
+  if (Array.isArray(value)) return value.length + ' 项数据'
+  const report = verificationSchema.safeParse(value).data
+  if (report) {
+    const passed = report.checks.filter((check) => check.passed).length
+    const reason = report.checks.find((check) => !check.passed)?.reason ?? report.checks[0]?.reason
+    return shorten(
+      (report.passed ? '通过' : '未通过') +
+        '（' +
+        passed +
+        '/' +
+        report.checks.length +
+        ' 项）' +
+        (reason ? ' · ' + reason : ''),
+    )
+  }
+  if (
+    'url' in value &&
+    typeof value.url === 'string' &&
+    'text' in value &&
+    typeof value.text === 'string'
+  ) {
+    const title = 'title' in value && typeof value.title === 'string' ? value.title : value.url
+    return shorten(title) + ' · 正文 ' + Array.from(value.text).length.toLocaleString() + ' 字'
+  }
+  if ('text' in value && typeof value.text === 'string') return shorten(value.text)
+  if ('url' in value && typeof value.url === 'string') return shorten(value.url)
+  const fields = Object.keys(value)
+  return fields.length ? shorten('结构化字段：' + fields.join('、')) : '空对象'
+}
 function UsageView({ usage }: { usage: Usage }) {
   return (
     <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/30 p-2 text-xs">
@@ -143,8 +182,13 @@ function OutputView({ title, value }: { title: string; value: unknown }) {
     )
   return (
     <section className="space-y-2">
-      <JsonView title={title} value={text ?? value} raw={value} previewTabs />
-      <ContentActions name={title} value={value} />
+      <JsonView
+        title={title}
+        value={text ?? value}
+        raw={value}
+        previewTabs
+        actions={<ContentActions name={title} value={value} icons />}
+      />
       {value !== null &&
         typeof value === 'object' &&
         'structured' in value &&
@@ -230,8 +274,8 @@ function RunDetailContent() {
   const timeline = business.length ? business : allTimeline
   const usage = runUsage(run)
   const rawInput = artifactText(run.input)
-  const title = taskTitle(run)
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
+  const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
   const reports = timeline.flatMap(({ node }) => {
     const report = verificationSchema.safeParse(node.output ?? node.failure?.detail).data
     return report ? [report] : []
@@ -465,8 +509,13 @@ function RunDetailContent() {
                 const isCollapsed = collapsed.includes(node.id)
                 const duration = nodeDuration(node)
                 const tokens = reportUsage(node.output ?? node.failure?.detail)?.totalTokens
-                const brief = (value: unknown) =>
-                  artifactText(value).replace(/\s+/g, ' ').slice(0, 115)
+                const upstream = Object.entries(node.input?.upstream ?? {})
+                  .filter(([, output]) => output !== node.input?.input)
+                  .slice(0, 2)
+                  .map(
+                    ([key, output]) =>
+                      (doc.meta[key]?.title ?? key) + '：' + briefValue(output, 65),
+                  )
                 return (
                   <article key={node.id} className="relative rounded-lg border bg-background p-2.5">
                     <Icon
@@ -531,13 +580,22 @@ function RunDetailContent() {
                     {!isCollapsed && (
                       <div className="mt-2 space-y-2 rounded-md bg-muted/50 p-2 text-xs">
                         <p className="break-words">
-                          输入：{node.input === undefined ? '未记录' : brief(node.input)}
+                          <span className="font-medium">输入：</span>
+                          {node.input === undefined ? '未记录' : briefValue(node.input.input)}
                         </p>
+                        {upstream.length > 0 && (
+                          <p className="break-words text-muted-foreground">
+                            上游：{upstream.join('；')}
+                          </p>
+                        )}
                         <p className="break-words">
-                          输出：
+                          <span className="font-medium">输出：</span>
                           {node.output === undefined
-                            ? (node.error ?? '未记录')
-                            : brief(node.output)}
+                            ? node.failure?.detail &&
+                              verificationSchema.safeParse(node.failure.detail).success
+                              ? briefValue(node.failure.detail)
+                              : (node.error ?? '未记录')
+                            : briefValue(node.output)}
                         </p>
                         {node.failure && (
                           <p className="text-destructive">

@@ -168,7 +168,8 @@ export function RunList() {
               </option>
             ))}
           </select>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-xs text-muted-foreground">开始</span>
             <input
               type="date"
               aria-label="开始日期"
@@ -179,7 +180,7 @@ export function RunList() {
               }}
               className={control + ' w-36'}
             />
-            <span className="text-xs text-muted-foreground">至</span>
+            <span className="text-xs text-muted-foreground">结束</span>
             <input
               type="date"
               aria-label="结束日期"
@@ -354,9 +355,23 @@ export function RunList() {
             >
               <ChevronLeft size={16} />
             </Button>
-            <span className="min-w-12 text-center font-medium text-foreground">
-              {currentPage} / {pages}
-            </span>
+            {Array.from(new Set([1, currentPage - 1, currentPage, currentPage + 1, pages]))
+              .filter((number) => number >= 1 && number <= pages)
+              .sort((a, b) => a - b)
+              .map((number, index, numbers) => (
+                <span key={number} className="flex items-center gap-1">
+                  {index > 0 && number - numbers[index - 1]! > 1 && <span aria-hidden>…</span>}
+                  <Button
+                    size="icon-sm"
+                    variant={currentPage === number ? 'default' : 'ghost'}
+                    aria-current={currentPage === number ? 'page' : undefined}
+                    aria-label={'第 ' + number + ' 页'}
+                    onClick={() => setPage(number)}
+                  >
+                    {number}
+                  </Button>
+                </span>
+              ))}
             <Button
               size="icon-sm"
               variant="outline"

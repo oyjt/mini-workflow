@@ -63,9 +63,10 @@ describe('图编辑领域适配', () => {
     ]
     const f = toFlow(doc)
     expect(f.edges.map((e) => e.sourceHandle)).toEqual(['true', 'false'])
-    expect(validateDocument(fromFlow('condition', doc.name, 0, f, doc.layout.direction ?? 'TB')).definition.edges).toEqual(
-      doc.definition.edges,
-    )
+    expect(
+      validateDocument(fromFlow('condition', doc.name, 0, f, doc.layout.direction ?? 'TB'))
+        .definition.edges,
+    ).toEqual(doc.definition.edges)
     doc.definition.edges[0] = { from: 'c', to: 'yes' }
     expect(() => validateDocument(doc)).toThrow('分支')
   })

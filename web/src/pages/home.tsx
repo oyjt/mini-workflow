@@ -20,7 +20,7 @@ import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { RunStatusLabel } from '../components/workflow/run-summary.tsx'
 import { RunActions } from '../components/workflow/run-actions.tsx'
-import { durationLabel, startedAtLabel, taskTitle } from '../lib/run-present.ts'
+import { durationLabel, relativeStartLabel, startedAtLabel, taskTitle } from '../lib/run-present.ts'
 import { runDocument } from '../lib/run-view.ts'
 import { classifyTask, categoryLabels } from '../../../studio/templates.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
@@ -232,8 +232,11 @@ export function Home() {
                   {runDocument(item).name}
                 </span>
                 <RunStatusLabel status={item.status} />
-                <span className="hidden text-xs text-muted-foreground sm:inline">
-                  {startedAtLabel(item.createdAt)}
+                <span
+                  title={startedAtLabel(item.createdAt)}
+                  className="hidden text-xs text-muted-foreground sm:inline"
+                >
+                  {relativeStartLabel(item.createdAt)}
                 </span>
                 <span className="hidden text-xs tabular-nums text-muted-foreground lg:inline">
                   {durationLabel(item)}

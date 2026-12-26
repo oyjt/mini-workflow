@@ -2,7 +2,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import 'highlight.js/styles/github-dark.min.css'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button } from '../ui/button.tsx'
 import { Copy, Download } from 'lucide-react'
 
@@ -131,17 +131,22 @@ export function ContentView({
   value,
   raw = value,
   previewTabs = false,
+  actions,
 }: {
   title: string
   value: unknown
   raw?: unknown
   previewTabs?: boolean
+  actions?: ReactNode
 }) {
   const [tab, setTab] = useState<'preview' | 'json'>('preview')
   if (previewTabs)
     return (
       <section className="min-w-0 space-y-2">
-        <h3 className="text-xs font-semibold">{title}</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold">{title}</h3>
+          {actions}
+        </div>
         <div className="flex border-b text-xs" aria-label="输出格式">
           {(['preview', 'json'] as const).map((item) => (
             <button
@@ -202,14 +207,24 @@ export function downloadArtifact(name: string, value: unknown) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-export function ContentActions({ name, value }: { name: string; value: unknown }) {
+export function ContentActions({
+  name,
+  value,
+  icons = false,
+}: {
+  name: string
+  value: unknown
+  icons?: boolean
+}) {
   const [hint, setHint] = useState('')
   if (value === undefined) return null
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
         variant="ghost"
-        size="sm"
+        size={icons ? 'icon-sm' : 'sm'}
+        aria-label="复制"
+        title="复制"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(artifactText(value))
@@ -220,11 +235,17 @@ export function ContentActions({ name, value }: { name: string; value: unknown }
         }}
       >
         <Copy />
-        复制
+        {!icons && '复制'}
       </Button>
-      <Button variant="outline" size="sm" onClick={() => downloadArtifact(name, value)}>
+      <Button
+        variant="outline"
+        size={icons ? 'icon-sm' : 'sm'}
+        aria-label="导出"
+        title="导出"
+        onClick={() => downloadArtifact(name, value)}
+      >
         <Download />
-        导出
+        {!icons && '导出'}
       </Button>
       {hint && (
         <span role="status" className="text-xs text-muted-foreground">
