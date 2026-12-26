@@ -27,8 +27,10 @@ export function GenerateDialog({
   onOpenChange,
   onCreated,
   initialPrompt = '',
+  initialDraft,
 }: {
   initialPrompt?: string
+  initialDraft?: ParsedDocument
   open: boolean
   onOpenChange: (value: boolean) => void
   onCreated: (document: ParsedDocument) => void
@@ -36,7 +38,7 @@ export function GenerateDialog({
   const [prompt, setPrompt] = useState(initialPrompt)
   const navigate = useNavigate()
   const [category, setCategory] = useState<GenerationCategory>('auto')
-  const [draft, setDraft] = useState<ParsedDocument | null>(null)
+  const [draft, setDraft] = useState<ParsedDocument | null>(initialDraft ?? null)
   const [busy, setBusy] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [error, setError] = useState('')
