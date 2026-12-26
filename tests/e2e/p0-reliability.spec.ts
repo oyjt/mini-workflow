@@ -42,3 +42,62 @@ test('生成与 Agent 输出截断显示安全预算提示且不接受产物', a
   await expect(page.locator('main aside')).not.toContainText('P0_TEST_SECRET_AUTHORIZATION')
   await capture(page, 'p0-a-agent-length')
 })
+
+test('多 Verify 不提前显示整体通过，审批后 Judge 协议异常且刷新一致', async ({ page, request }) => {
+  const doc = emptyDocument('p0-verify-aggregate', '多验收状态测试')
+  doc.definition.nodes.splice(
+    1,
+    0,
+    { ...defaultNode('task', 'artifact'), config: { value: { text: '正文' }, delayMs: 0 } },
+    {
+      ...defaultNode('verify', 'v1'),
+      config: {
+        mode: 'assert',
+        source: 'artifact',
+        assertions: [{ label: '正文存在', path: ['text'], op: 'exists' }],
+      },
+    },
+    defaultNode('approval', 'approval'),
+    {
+      ...defaultNode('verify', 'v2'),
+      config: { mode: 'judge', source: 'artifact', criteria: ['包含正文'] },
+    },
+  )
+  for (const [id, type, title] of [
+    ['artifact', 'task', '正文'],
+    ['v1', 'verify', '第一项验收'],
+    ['approval', 'approval', '继续验收审批'],
+    ['v2', 'verify', '第二项验收'],
+  ] as const) {
+    doc.meta[id] = { type, title }
+    doc.layout.nodes[id] = { x: 100, y: 130 + Object.keys(doc.layout.nodes).length * 100 }
+  }
+  doc.definition.edges = [
+    { from: 'start', to: 'artifact' },
+    { from: 'artifact', to: 'v1' },
+    { from: 'v1', to: 'approval' },
+    { from: 'artifact', to: 'v2' },
+    { from: 'approval', to: 'v2' },
+    { from: 'v2', to: 'end' },
+  ]
+  const response = await request.post('/api/runs/draft', {
+    data: { document: doc, input: '两项验收' },
+  })
+  expect(response.status()).toBe(201)
+  const run = (await response.json()) as WorkflowRun
+  await page.goto('/runs/' + run.id)
+  await expect(page.getByTestId('run-status')).toHaveText('待审批')
+  await expect(page.getByTestId('verification-status')).toHaveText('验收中')
+  await expect(page.getByTestId('verification-progress')).toContainText('1/2')
+  await capture(page, 'p0-b-waiting-approval')
+  await page.locator('[data-node-id=approval]').click()
+  await page.getByRole('button', { name: '批准', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
+  await expect(page.getByTestId('verification-status')).toHaveText('验收执行异常')
+  await page.locator('[data-node-id=v2]').click()
+  await expect(page.locator('main aside')).toContainText('模型输出错误')
+  await capture(page, 'p0-b-judge-invalid')
+  await page.reload()
+  await expect(page.getByTestId('verification-status')).toHaveText('验收执行异常')
+  await expect(page.getByTestId('verification-progress')).toContainText('1/2')
+})

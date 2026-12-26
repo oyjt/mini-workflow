@@ -48,6 +48,7 @@ import {
   reportUsage,
   runUsage,
   verificationSchema,
+  verificationSummary,
   type Usage,
 } from '../lib/run-metrics.ts'
 import {
@@ -277,15 +278,7 @@ function RunDetailContent() {
   const rawInput = artifactText(run.input)
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
-  const reports = timeline.flatMap(({ node }) => {
-    const report = verificationSchema.safeParse(node.output ?? node.failure?.detail).data
-    return report ? [report] : []
-  })
-  const verification = reports.length
-    ? reports.every((report) => report.passed)
-      ? '通过'
-      : '未通过'
-    : '未验收'
+  const verification = verificationSummary(run)
   const confirmAction = async () => {
     if (confirm === 'delete') {
       await runs.remove([id])
@@ -410,7 +403,7 @@ function RunDetailContent() {
                 Layers3,
               ],
               ['业务节点', String(business.length || timeline.length), GitBranch],
-              ['质量验收', verification, ShieldCheck],
+              ['质量验收', verification.label, ShieldCheck],
             ] as const
           ).map(([label, value, Icon]) => (
             <div
@@ -422,15 +415,28 @@ function RunDetailContent() {
               <strong
                 className={
                   'text-base ' +
-                  (label === '质量验收' && reports.length
-                    ? verification === '通过'
+                  (label === '质量验收'
+                    ? verification.label === '验收通过'
                       ? 'text-emerald-600'
-                      : 'text-destructive'
+                      : verification.rejected || verification.abnormal
+                        ? 'text-destructive'
+                        : 'text-foreground'
                     : '')
                 }
               >
-                {value}
+                <span data-testid={label === '质量验收' ? 'verification-status' : undefined}>
+                  {value}
+                </span>
               </strong>
+              {label === '质量验收' && verification.total + verification.skipped > 0 && (
+                <span
+                  data-testid="verification-progress"
+                  className="text-[10px] text-muted-foreground text-center"
+                >
+                  已通过 {verification.passed}/{verification.total} 个
+                  {verification.skipped ? ' · 未激活 ' + verification.skipped : ''}
+                </span>
+              )}
             </div>
           ))}
         </div>

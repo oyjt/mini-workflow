@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { compileGraph } from '../../../src/graph.ts'
 import type { NodeFailure, NodeRun, WorkflowRun } from '../../../src/types.ts'
 import { verifyConfigSchema } from '../../../studio/agent.ts'
 
@@ -110,4 +111,66 @@ export function runUsage(run: WorkflowRun) {
       knownPartial || missing > 0 || usages.some((u) => Object.values(u).some((v) => v === null)),
     attempts: usages.length + missing,
   }
+}
+
+/** 只读取冻结定义和节点权威状态，不按普通数据的形状推断验收。 */
+export function verificationSummary(run: WorkflowRun) {
+  const incoming = new Map<string, string[]>()
+  for (const edge of run.definition.edges)
+    incoming.set(edge.to, [...(incoming.get(edge.to) ?? []), edge.from])
+  // 路由未激活的 skipped 节点，与由于失败/取消导致的阻断区分。
+  // 权威 skipped 状态且所有前驱已成功或已确认未激活，才能排除该分支。
+  const inactive = new Set<string>()
+  const graph = compileGraph(run.definition)
+  for (const id of graph.order) {
+    const parents = incoming.get(id) ?? []
+    if (
+      run.nodes[id]?.status === 'skipped' &&
+      parents.length &&
+      parents.every((parent) => run.nodes[parent]?.status === 'succeeded' || inactive.has(parent))
+    )
+      inactive.add(id)
+  }
+  const definitions = run.definition.nodes.filter((node) => node.executor === 'verify')
+  const skipped = definitions.filter((node) => inactive.has(node.id)).length
+  const eligible = definitions.filter((node) => !inactive.has(node.id))
+  let passed = 0,
+    rejected = 0,
+    abnormal = 0,
+    pending = 0,
+    running = 0
+  for (const definition of eligible) {
+    const node = run.nodes[definition.id]
+    if (!node) {
+      pending++
+      continue
+    }
+    const report = verificationSchema.safeParse(node.output ?? node.failure?.detail).data
+    if (
+      node.status === 'succeeded' &&
+      report?.passed &&
+      report.checks.length &&
+      report.checks.every((check) => check.passed)
+    )
+      passed++
+    else if (node.status === 'failed' && node.failure?.code === 'acceptance_failed') rejected++
+    else if (['failed', 'uncertain', 'succeeded'].includes(node.status)) abnormal++
+    else if (['running', 'retry_wait'].includes(node.status)) running++
+    else if (!['skipped', 'cancelled'].includes(node.status)) pending++
+  }
+  const total = eligible.length
+  const label = !definitions.length
+    ? '未配置验收'
+    : rejected
+      ? '验收未通过'
+      : abnormal
+        ? '验收执行异常'
+        : total > 0 && passed === total
+          ? '验收通过'
+          : running || (passed > 0 && pending > 0)
+            ? '验收中'
+            : pending
+              ? '待验收'
+              : '未验收'
+  return { label, passed, total, skipped, rejected, abnormal, pending, running }
 }

@@ -9,3 +9,10 @@
 - 前端 ApiError 保持兼容并显示预算。运行详情显示分类及处理建议。
 - 新测试：AI 生成 API 错误/密钥不泄露、Agent/Judge 截断/模型错误/超时/取消、工具失败不激活下游。浏览器验证首页长度提示及节点失败详情。
 - 实测：Node 22.23.2 pnpm check 全通过；新增单独浏览器用例通过。截图由隔离 SDK Mock 产生。
+
+## P0-B 验收汇总
+
+- 冻结定义仅统计 Verify。成功需真实逐项报告且全部通过；异常、未完成不伪称通过；明确业务失败优先于异常。
+- 仅根据权威 skipped 状态及拓扑已成功/已确认不激活的前驱排除分支，因上游失败或取消阻断的 skipped 不视为通过。无需另建状态、事件或改变 Core。
+- 5 个纯函数回归（无 Verify、单/多 Verify、进行中、失败/异常、跳过/取消和刷新快照）；浏览器两 Verify 首项通过、待审批 1/2 后 Judge 协议失败，刷新仍异常。
+- Node 22.23.2 pnpm check 27 Vitest files/140 tests、lint/typecheck/build 通过；2 个 P0 Chromium E2E 通过。截图：p0-b-waiting-approval、p0-b-judge-invalid。
