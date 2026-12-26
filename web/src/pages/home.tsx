@@ -1,4 +1,3 @@
-import { studioExamples } from '../../../studio/examples.ts'
 import {
   Dialog,
   DialogContent,
@@ -35,7 +34,6 @@ export function WorkflowList() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [query, setQuery] = useState('')
-  const [examplesOpen, setExamplesOpen] = useState(false)
   const [generateOpen, setGenerateOpen] = useState(false)
   const [runningDoc, setRunningDoc] = useState<ParsedDocument | null>(null)
   const [deleting, setDeleting] = useState<ParsedDocument | null>(null)
@@ -82,9 +80,6 @@ export function WorkflowList() {
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setGenerateOpen(true)}>
             <Sparkles size={16} /> AI 生成
-          </Button>
-          <Button variant="outline" onClick={() => setExamplesOpen(true)}>
-            示例模板
           </Button>
           <input
             ref={upload}
@@ -227,34 +222,6 @@ export function WorkflowList() {
           }}
         />
       )}
-      <Dialog open={examplesOpen} onOpenChange={setExamplesOpen}>
-        <DialogContent>
-          <DialogTitle>示例工作流</DialogTitle>
-          <DialogDescription>
-            选择模板后可编辑并运行。真实 AI 模板需要配置模型，离线演示无需 API Key。
-          </DialogDescription>
-          <div className="grid gap-2">
-            {studioExamples.map((doc) => (
-              <button
-                className="flex items-center justify-between rounded-lg border bg-card p-3 text-left text-sm hover:border-primary"
-                key={doc.definition.id}
-                onClick={() => {
-                  setExamplesOpen(false)
-                  void action(async () => {
-                    const saved = await workflows.save(copyDocument(doc, doc.name))
-                    navigate('/workflows/' + saved.definition.id)
-                  })
-                }}
-              >
-                <span className="font-medium">{doc.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {doc.definition.nodes.length} 节点
-                </span>
-              </button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
       <Dialog
         open={Boolean(deleting)}
         onOpenChange={(open) => {

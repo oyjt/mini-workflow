@@ -21,7 +21,6 @@ jobs:
       - run: |
           node -p 'JSON.stringify({ node: process.version, sqlite: process.versions.sqlite })'
       - run: pnpm check
-      - run: pnpm example:sequential
       - name: Install Playwright Chromium
         run: |
           if ! timeout --kill-after=15s 120s pnpm exec playwright install --with-deps chromium; then

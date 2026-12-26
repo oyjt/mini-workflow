@@ -1,6 +1,5 @@
 import {
   agentConfigSchema,
-  demoAgentConfigSchema,
   conditionConfigSchema,
   scriptConfigSchema,
   taskConfigSchema,
@@ -303,63 +302,10 @@ function BusinessConfig({
         title、url、text、truncated。无需配置账号。
       </div>
     )
-  if (type === 'demo-agent') {
-    const config =
-      demoAgentConfigSchema.safeParse(value ?? {}).data ?? demoAgentConfigSchema.parse({})
+  if (type === 'demo-agent')
     return (
-      <div className="space-y-3 rounded-lg border p-3">
-        <h3 className="text-xs font-semibold">模拟 Agent 配置</h3>
-        <label className="block text-xs">
-          Prompt
-          <textarea
-            aria-label="Agent Prompt"
-            className={control + ' mt-1 min-h-28'}
-            value={config.prompt}
-            onChange={(e) => setConfig({ ...config, prompt: e.target.value })}
-          />
-        </label>
-        <label className="block text-xs">
-          插入上游变量
-          <select
-            aria-label="插入上游变量"
-            className={control + ' mt-1'}
-            value=""
-            onChange={(e) => {
-              if (e.target.value) setConfig({ ...config, prompt: config.prompt + e.target.value })
-            }}
-          >
-            <option value="">选择变量</option>
-            <option value="{{input}}">工作流输入</option>
-            {parents.map((n) => (
-              <option key={n.id} value={'{{upstream.' + n.id + '}}'}>
-                {n.data.meta.title} · 输出
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-xs">
-          模拟耗时 (ms)
-          <input
-            aria-label="模拟耗时"
-            className={control + ' mt-1'}
-            type="number"
-            min={0}
-            max={60000}
-            value={config.delayMs}
-            onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
-          />
-        </label>
-        <label className="flex gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={config.simulateFailure}
-            onChange={(e) => setConfig({ ...config, simulateFailure: e.target.checked })}
-          />
-          模拟测试不通过
-        </label>
-      </div>
+      <p className="text-sm text-destructive">旧演示节点已停用；请删除并添加真实 Agent 节点。</p>
     )
-  }
   if (type === 'condition') {
     const config =
       conditionConfigSchema.safeParse(value ?? {}).data ?? conditionConfigSchema.parse({})
@@ -432,18 +378,15 @@ function BusinessConfig({
             onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
           />
         </label>
-        <label className="block text-xs">
-          前 N 次模拟失败
-          <input
-            aria-label="模拟失败次数"
-            type="number"
-            min={0}
-            max={100}
-            className={control + ' mt-1'}
-            value={config.failAttempts}
-            onChange={(e) => setConfig({ ...config, failAttempts: Number(e.target.value) })}
-          />
-        </label>
+        {config.failAttempts > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfig({ ...config, failAttempts: 0 })}
+          >
+            移除旧模拟失败配置
+          </Button>
+        )}
         <JsonField
           label="固定输出 (JSON)"
           value={config.value}

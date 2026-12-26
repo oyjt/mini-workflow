@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { SQLiteStore } from '../src/index.ts'
-import { codingWorkflow, createMockCodingEngine } from '../examples/coding-workflow.ts'
+import { codingWorkflow, createMockCodingEngine } from './fixtures/coding-workflow.ts'
 
 it('完整研发 DAG：前后端并行、CR 测试等待汇合，人工批准前不得交付', async () => {
   const trace: string[] = [],

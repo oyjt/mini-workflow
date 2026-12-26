@@ -2,7 +2,7 @@ import { it, expect } from 'vitest'
 import { ToolLoopAgent, isStepCount, tool } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { z } from 'zod'
-import { createAgentExecutor } from '../examples/ai-sdk-executor.ts'
+import { createAgentExecutor } from './fixtures/ai-sdk-executor.ts'
 import { ExecutorRegistry, WorkflowEngine } from '../src/index.ts'
 
 it('独立 AI SDK Executor 使用真实 ToolLoopAgent + 本地 mock 工具循环，不调用网络模型', async () => {

@@ -42,7 +42,7 @@ export const conditionConfigSchema = z.strictObject({
   rule: conditionSchema.default({ op: 'eq', path: ['ok'], value: true }),
   source: z.string().optional(),
 })
-export const demoAgentConfigSchema = z.strictObject({
+const legacyDemoAgentConfigSchema = z.strictObject({
   prompt: z.string().max(20000).default(''),
   delayMs: z.int().min(0).max(60000).default(100),
   simulateFailure: z.boolean().default(false),
@@ -74,7 +74,11 @@ export const palette: Record<
     description: '提取任务输入的公开网页正文',
     group: 'AI 与工具',
   },
-  'demo-agent': { label: '离线演示', description: '不调用模型的教学节点', group: '执行节点' },
+  'demo-agent': {
+    label: '旧演示节点（已停用）',
+    description: '旧数据保留，不能执行',
+    group: '历史',
+  },
 }
 export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
   if (type === 'approval') return { id, kind: 'approval' }
@@ -177,7 +181,7 @@ export function validateDocument(input: unknown): ParsedDocument {
       if (n.retry || (config.mode === 'judge' && n.idempotent))
         throw Error('验收节点不自动重试，Judge 不可声明幂等')
     }
-    if (m.type === 'demo-agent') demoAgentConfigSchema.parse(n.config ?? {})
+    if (m.type === 'demo-agent') legacyDemoAgentConfigSchema.parse(n.config ?? {})
     if (m.type === 'read-webpage') z.strictObject({}).parse(n.config ?? {})
     if (m.type === 'script') scriptConfigSchema.parse(n.config ?? {})
     if (m.type === 'task' && n.executor === 'task') taskConfigSchema.parse(n.config ?? {})

@@ -10,21 +10,13 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json",
-    "lint": "oxlint src tests examples server studio scripts web/src web/vite.config.ts && oxfmt --check src tests examples server studio scripts web/src web/vite.config.ts playwright.config.ts vitest.config.ts",
-    "format": "oxfmt src tests examples server studio scripts web/src web/vite.config.ts playwright.config.ts vitest.config.ts",
+    "lint": "oxlint src tests server studio scripts web/src web/vite.config.ts && oxfmt --check src tests server studio scripts web/src web/vite.config.ts playwright.config.ts vitest.config.ts",
+    "format": "oxfmt src tests server studio scripts web/src web/vite.config.ts playwright.config.ts vitest.config.ts",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "example:sequential": "node examples/sequential.ts",
-    "example:parallel": "node examples/parallel.ts",
-    "example:conditional": "node examples/conditional.ts",
-    "example:approval": "node examples/approval.ts",
-    "example:recovery": "node examples/recovery.ts",
-    "example:coding": "node examples/coding-workflow.ts",
-    "example:ai-sdk": "node examples/ai-sdk-executor.ts",
     "dev": "node scripts/dev.ts",
     "start": "node --env-file-if-exists=.env server/index.ts",
-    "examples:export": "node scripts/export-examples.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

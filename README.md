@@ -11,7 +11,7 @@ pnpm dev
 # http://127.0.0.1:5173
 ```
 
-Node.js 最低功能兼容版本 22.18.0；开发兼容版本 22.23.2（.nvmrc），长期运行使用最新版安全补丁 LTS。无模型配置也可以编辑并运行普通 DAG 和离线示例。生产启动方式：
+Node.js 最低功能兼容版本 22.18.0；开发兼容版本 22.23.2（.nvmrc），长期运行使用最新版安全补丁 LTS。无模型配置也可以编辑并运行普通 DAG。生产启动方式：
 
 ```bash
 pnpm build
@@ -42,7 +42,7 @@ AI_STRUCTURED_OUTPUTS=true
 
 ### 2. 指定工作流执行任务
 
-从示例模板创建「知识收集与文章总结」，也可以 AI 生成同类型工作流；在列表选定工作流点击「运行」，粘贴一篇公开文章 URL。实际执行路径：
+通过 AI 生成知识收集工作流；在列表选定工作流点击「运行」，粘贴一篇公开文章 URL。实际执行路径：
 
 ```text
 开始（用户 URL） → 网页阅读 → AI Agent（总结） → 结束（产物）
@@ -52,7 +52,7 @@ AI_STRUCTURED_OUTPUTS=true
 
 ### 3. 软件开发工作流
 
-「软件开发工作流（真实 AI）」使用 Agent 节点生成需求、设计、前后端方案和代码建议、审查及测试方案，经人工确认后生成交付说明。它不修改仓库、不执行 Shell 或真实测试，输出不得假称完成实际开发。离线版本「软件研发 DAG（离线演示）」明确展示依赖、并发、条件分支及审批，不访问模型。
+「软件开发工作流（真实 AI）」使用 Agent 节点生成需求、设计、前后端方案和代码建议、审查及测试方案，经人工确认后生成交付说明。它不修改仓库、不执行 Shell 或真实测试，输出不得假称完成实际开发。
 
 ## 核心架构
 
@@ -61,7 +61,7 @@ React Studio  → Hono REST / SSE
                      ↓
            WorkflowEngine → ExecutorRegistry
                ↓               ↓
-        Graph / Scheduler    真实 AI SDK Agent / 网页阅读 / 教学节点
+        Graph / Scheduler    真实 AI SDK Agent / 网页阅读 / 纯数据节点
         FSM / Router         (仅 server 层)
                ↓
            node:sqlite
@@ -75,7 +75,7 @@ Core 不依赖 React、Hono、AI SDK；执行器以名称注册。所有图保�
 - 网页阅读仅标准端口 HTTP(S)、公网 DNS/IP，固定解析结果；跳转重新验证，拒绝本机/内网/保留地址、URL 凭据，最多 3 次跳转、1 MB 响应、32,000 字正文、20 秒请求。动态 JS、登录、反爬和非 UTF-8 页面可能无法读取。
 - 网页的正文、模型输入均仅作为数据；Agent 无 Shell、文件系统和外部写权限。可选只读工具仅访问用户输入的 URL。不要粘贴敏感网站凭据、内网地址或私人数据。
 - 真实 Agent 使用 ToolLoopAgent，最多 8 步、输出限制，禁自动重试，避免重复计费；取消/超时协作退出，迟到结果不激活下游。外部副作用不保证 exactly-once。
-- v0.6 定义格式对真实 Agent 与离线演示做明确区分，不维护旧模拟 Agent 的历史兼容。旧 SQLite 文件不自动迁移或删除；默认使用新的 .studio/workflows-v06.sqlite，旧资料保留不动；可通过 STUDIO_DB 指定新的数据库。
+- 默认仍使用 .studio/workflows-v06.sqlite，不删除或迁移旧资料。旧演示节点保留只读识别与编辑，需替换为真实节点才可重新运行；旧模拟失败任务也必须清除模拟配置。
 
 ## 开发与学习
 
@@ -85,16 +85,9 @@ pnpm typecheck
 pnpm test
 pnpm build
 pnpm test:e2e
-pnpm example:sequential
-pnpm example:parallel
-pnpm example:conditional
-pnpm example:approval
-pnpm example:recovery
-pnpm example:coding
-pnpm example:ai-sdk
 ```
 
-examples 目录提供离线教学示例。tests 中关键算法、真实 SQLite 进程恢复及真实 AI SDK 模拟模型/浏览器测试可离线运行，不调用付费模型 API。
+演示工作流已从产品删除；必要 Mock 仅位于 tests。tests 中关键算法、真实 SQLite 进程恢复及真实 AI SDK 模拟模型/浏览器测试可离线运行，不调用付费模型 API。
 
 - [DESIGN.md](DESIGN.md)：核心架构和 AI 生成设计
 - [docs/architecture.md](docs/architecture.md)：DAG、FSM、汇合、恢复

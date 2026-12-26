@@ -13,13 +13,6 @@ async function connect(page: Page, source: Locator, target: Locator) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 15 })
   await page.mouse.up()
 }
-async function choice(page: Page, name: string) {
-  await page.goto('/')
-  await page.getByRole('button', { name: '示例模板' }).click()
-  await page.getByRole('button', { name: new RegExp(name) }).click()
-  await page.waitForURL(/\/workflows\/w/)
-  await expect(page.getByRole('button', { name: '校验', exact: true })).toBeVisible()
-}
 async function execute(page: Page, input: unknown = null) {
   await page.getByRole('button', { name: '运行', exact: true }).click()
   await page.getByRole('textbox', { name: '工作流输入' }).fill(JSON.stringify(input))
@@ -116,7 +109,24 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   context,
   request,
 }) => {
-  await choice(page, '软件研发 DAG（离线演示）')
+  const doc = emptyDocument('approvalFixture', '实际审批测试')
+  doc.definition.nodes.splice(
+    1,
+    0,
+    defaultNode('approval', 'approval'),
+    defaultNode('task', 'delivery'),
+  )
+  doc.meta.approval = { type: 'approval', title: '交付审批' }
+  doc.meta.delivery = { type: 'task', title: '交付' }
+  doc.layout.nodes.approval = { x: 260, y: 100 }
+  doc.layout.nodes.delivery = { x: 440, y: 100 }
+  doc.definition.edges = [
+    { from: 'start', to: 'approval' },
+    { from: 'approval', to: 'delivery' },
+    { from: 'delivery', to: 'end' },
+  ]
+  expect((await request.post('/api/workflows', { data: doc })).status()).toBe(201)
+  await page.goto('/workflows/approvalFixture')
   await page.getByLabel('自动布局').selectOption('TB')
   // 自动布局完成后整图位于画布内，防止旧测量/动画导致保存截断视口。
   await expect
@@ -159,7 +169,6 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 15000 })
   const run = (await (await request.get('/api/runs/' + id)).json()) as WorkflowRun
   expect(run.nodes.delivery?.status).toBe('succeeded')
-  expect(run.nodes.report?.status).toBe('skipped')
   await node(page, 'delivery').click()
   await expect(page.getByText('输出 / 产物')).toBeVisible()
   await screenshot(page, '03-run-complete')
@@ -167,7 +176,7 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   await page.getByRole('textbox', { name: '工作流名称' }).fill('新模板名称')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.goto('/runs/' + id)
-  await expect(page.getByText('软件研发 DAG（离线演示）', { exact: true })).toBeVisible()
+  await expect(page.getByText('实际审批测试', { exact: true })).toBeVisible()
 })
 test('真实暂停、恢复、取消及深色主题', async ({ page, request }) => {
   const doc = emptyDocument('controlsTest', '控制测试')

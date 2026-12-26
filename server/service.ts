@@ -26,6 +26,18 @@ export class StudioService {
   }
   start(workflowId: string, version: number, input: JsonValue): WorkflowRun {
     const doc = this.store.getDocument(workflowId)
+    if (
+      doc.definition.nodes.some(
+        (n) =>
+          n.executor === 'demo-agent' ||
+          (n.executor === 'task' &&
+            typeof n.config === 'object' &&
+            n.config !== null &&
+            'failAttempts' in n.config &&
+            n.config.failAttempts !== 0),
+      )
+    )
+      throw new StudioError('旧演示节点或模拟失败任务已停用，请编辑替换后再运行')
     if (doc.version !== version) throw new StudioError('模板版本已变化，请重新加载', 409)
     if (
       !this.aiConfigured &&
