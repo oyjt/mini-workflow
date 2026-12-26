@@ -115,9 +115,12 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
   // 超过限制时拒绝整份核验，不截断产物后伪称完整验收。
   const serialized = JSON.stringify(artifact)
   if (serialized.length + JSON.stringify(ctx.input).length > 120_000)
-    throw new ExecutorFailure('任务与产物超过 Judge 核验上限，请拆分后验收', {
-      code: 'input_error',
-    })
+    throw new ExecutorFailure(
+      '任务与产物超过 Judge 核验上限（120,000 字符），请拆分任务或缩小产物范围后重新验收',
+      {
+        code: 'input_error',
+      },
+    )
   const maxOutputTokens = modelMaxOutputTokens(model, config.maxOutputTokens)
   let usage = measuredUsage()
   const outputLimitFailure = () =>

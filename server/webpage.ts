@@ -283,6 +283,7 @@ export async function readWorkflowArticle(
       truncated: false,
       provider: 'manual' as const,
       sourceNote: '用户提供原文，未独立联网验证',
+      task: value.task ?? '总结用户提供的原文',
     }
   }
   const url = inputUrl(input)
@@ -291,6 +292,7 @@ export async function readWorkflowArticle(
       ...(await reader(url, signal)),
       provider: 'local' as const,
       sourceNote: '本地 HTTP(S) 网页读取',
+      task: input,
     }
   } catch (error) {
     signal.throwIfAborted()

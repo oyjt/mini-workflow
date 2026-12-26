@@ -6,6 +6,7 @@ import { createRegistry } from '../../server/executors.ts'
 import { defaultNode, emptyDocument } from '../../studio/document.ts'
 import { MockLanguageModelV4 } from 'ai/test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { runUsage } from '../../web/src/lib/run-metrics.ts'
 const fixture = (texts: string[]) =>
   new MockLanguageModelV4({
     doGenerate: texts.map((text) => ({
@@ -169,6 +170,12 @@ it('协议异常后可只手动重新执行 Judge，不重复 Agent 调用且重
     await wait(() => store.read(child.id).status === 'waiting_approval')
     expect(store.read(child.id).nodes.agent?.attempts).toBe(0)
     expect(store.read(child.id).nodes.verify?.attempts).toBe(1)
+    expect(runUsage(store.read(child.id))).toMatchObject({
+      totalTokens: 5,
+      attempts: 1,
+      partial: false,
+    })
+    expect(runUsage(store.read(first.id)).attempts).toBe(2)
     expect(model.doGenerateCalls).toHaveLength(3)
     expect(store.read(first.id).status).toBe('failed')
     engine.cancel(child.id)
