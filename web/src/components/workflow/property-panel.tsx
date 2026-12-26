@@ -92,6 +92,42 @@ function ModelPicker({
     </label>
   )
 }
+function LocalSkillPicker({
+  value,
+  onChange,
+}: {
+  value: string[]
+  onChange: (value: string[]) => void
+}) {
+  const [ids, setIds] = useState<string[]>([])
+  useEffect(() => {
+    void workflows
+      .aiStatus()
+      .then((r) => setIds(r.skills))
+      .catch(() => setIds([]))
+  }, [])
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-medium">本地 Markdown Skills</p>
+      {[...new Set([...ids, ...value])].map((id) => (
+        <label key={id} className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={value.includes(id)}
+            onChange={(e) =>
+              onChange(e.target.checked ? [...value, id] : value.filter((v) => v !== id))
+            }
+          />
+          {id}
+          {!ids.includes(id) && '（未登记）'}
+        </label>
+      ))}
+      {ids.length === 0 && (
+        <p className="text-xs text-muted-foreground">服务端未配置本地技能目录。</p>
+      )}
+    </div>
+  )
+}
 function BusinessConfig({
   node,
   setConfig,
@@ -156,6 +192,47 @@ function BusinessConfig({
           })}
           <p className="text-[11px] text-muted-foreground">技能只提供指令，不新增工具权限。</p>
         </div>
+        <LocalSkillPicker
+          value={config.localSkills}
+          onChange={(localSkills) => setConfig({ ...config, localSkills })}
+        />
+        <JsonField
+          label="字段绑定 (JSON)"
+          value={config.bindings}
+          onCommit={(bindings) => setConfig(agentConfigSchema.parse({ ...config, bindings }))}
+        />
+        <p className="text-xs text-muted-foreground">
+          例：[
+          {JSON.stringify({ name: 'draft', source: 'upstream', nodeId: 'writer', path: ['text'] })}
+          ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
+        </p>
+        <JsonField
+          label="结构化输出字段 (JSON)"
+          value={config.outputFields}
+          onCommit={(outputFields) =>
+            setConfig(agentConfigSchema.parse({ ...config, outputFields }))
+          }
+        />
+        <p className="text-xs text-muted-foreground">
+          字段为 name、description；留空输出普通文本。
+        </p>
+        <label className="block text-xs">
+          节点每次调用输出 Token 上限
+          <input
+            aria-label="输出 Token 上限"
+            type="number"
+            min={128}
+            max={32000}
+            className={control + ' mt-1'}
+            value={config.maxOutputTokens ?? ''}
+            onChange={(e) =>
+              setConfig({
+                ...config,
+                maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
+              })
+            }
+          />
+        </label>
         <label className="block text-xs">
           System Prompt（可选）
           <textarea
@@ -178,7 +255,7 @@ function BusinessConfig({
           />
         </label>
         <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
-          工作流输入及已激活的直接上游输出自动传入 Agent。
+          未配置字段绑定时，工作流输入及已激活的直接上游输出自动传入 Agent。
           {!!parents.length && (
             <div className="mt-2 flex flex-wrap gap-1">
               {parents.map((parent) => (

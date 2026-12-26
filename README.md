@@ -108,3 +108,7 @@ MIT License
 - 运行详情展示实际已报告 Token、节点执行耗时和验收证据；未知 Token 标注未知，不从汇总节点重复计数。
 - 验收默认读取一个激活的直接上游产物，多前驱时默认使用对应节点 ID 映射，也可指定单个来源。成功输出验收报告；如需后续使用原产物，请同时连接原产物节点与验收节点，使用 `all_success` 汇合。失败会阻断正常依赖。
 - 详见 [源码审查及 Agent 编排设计](docs/agent-orchestration.md)。
+
+### 字段与本地技能
+
+配置 `AI_SKILLS_DIR` 后，Studio 可选择服务端登记的 Markdown 技能文件（不授予工具权限）。每文件最多 16 KiB；只读直接目录内普通 .md。字段绑定设为 JSON 数组，例如 `[{"name":"summary","source":"upstream","nodeId":"writer","path":["text"]}]`，只允许直接上游，未激活/缺失字段拒绝执行；非空绑定时只传绑定字段。结构化输出字段配置为 `[{"name":"summary","description":"产物摘要"}]`，使用 AI SDK 严格对象输出并将结果保存在 structured 字段。可配置每次模型调用输出 Token 上限。

@@ -165,7 +165,25 @@ export function validateDocument(input: unknown): ParsedDocument {
         throw Error('条件来源必须是直接上游节点：' + n.id)
     }
     if (m.type === 'agent') {
-      agentConfigSchema.parse(n.config ?? {})
+      const config = agentConfigSchema.parse(n.config ?? {})
+      for (const binding of config.bindings) {
+        if (binding.source !== 'upstream') continue
+        const parent = doc.definition.nodes.find((node) => node.id === binding.nodeId)
+        if (
+          !parent ||
+          !doc.definition.edges.some((e) => e.from === binding.nodeId && e.to === n.id)
+        )
+          throw Error('变量必须引用直接上游节点：' + binding.name)
+        if (
+          parent.executor === 'agent' &&
+          binding.path[0] === 'structured' &&
+          binding.path.length > 1
+        ) {
+          const fields = agentConfigSchema.parse(parent.config ?? {}).outputFields
+          if (!fields.some((field) => field.name === binding.path[1]) || binding.path.length > 2)
+            throw Error('未知结构化输出字段：' + binding.name)
+        }
+      }
       if (n.idempotent || n.retry)
         throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
     }

@@ -36,7 +36,11 @@ export const workflows = {
   aiStatus: () =>
     request(
       '/ai/status',
-      z.object({ configured: z.boolean(), models: z.array(z.string()).default([]) }),
+      z.object({
+        configured: z.boolean(),
+        models: z.array(z.string()).default([]),
+        skills: z.array(z.string()).default([]),
+      }),
     ),
   generate: (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') =>
     request('/workflows/generate', documentSchema, 'POST', { prompt, category }, signal),
