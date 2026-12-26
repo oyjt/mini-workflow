@@ -502,12 +502,15 @@ export async function executeAgent(
       const finishReason = NoObjectGeneratedError.isInstance(error)
         ? error.finishReason
         : lastFinishReason
+      const invalidOutput =
+        finishReason !== 'error' &&
+        (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error))
       const message =
         finishReason === 'length'
           ? 'Agent 输出达到单次长度限制，产物不完整；请提高输出 Token 预算后重新运行。'
           : toolFailed
             ? '网页工具执行失败，请检查网络或使用手动正文。'
-            : NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)
+            : invalidOutput
               ? 'Agent 结构化输出不符合字段协议，请检查模型能力或调整字段配置。'
               : allowWebSearch
                 ? 'AI Agent 执行失败，请确认模型服务商支持并透传 enable_search，或关闭节点联网。'
@@ -518,7 +521,7 @@ export async function executeAgent(
             ? 'invalid_output'
             : toolFailed
               ? 'tool_error'
-              : NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)
+              : invalidOutput
                 ? 'invalid_output'
                 : 'model_error',
         detail: {

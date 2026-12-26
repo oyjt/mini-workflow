@@ -12,7 +12,7 @@ const usage = {
   inputTokens: { total: 9, noCache: 9, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 3, text: 3, reasoning: undefined },
 }
-const answer = (text: string, finish: 'stop' | 'length' = 'stop') => ({
+const answer = (text: string, finish: 'stop' | 'length' | 'error' = 'stop') => ({
   content: [{ type: 'text' as const, text }],
   finishReason: { unified: finish, raw: finish },
   usage,
@@ -109,6 +109,24 @@ describe('AI 生成及节点安全错误协议', () => {
       expect(run.nodes.model?.status).toBe('uncertain')
       expect(run.nodes.model?.failure?.code).toBe('timeout')
       expect(run.nodes.end?.status).not.toBe('succeeded')
+    },
+  )
+  it.each(['agent', 'verify'] as const)(
+    '%s 模型显式报告 error 不误分类为结构化协议故障',
+    async (executor) => {
+      const engine = new WorkflowEngine(
+        createRegistry(new MockLanguageModelV4({ doGenerate: answer(secret, 'error') })),
+      )
+      const def = flow(executor)
+      if (executor === 'agent')
+        def.nodes[1]!.config = { outputFields: [{ name: 'summary', description: '总结' }] }
+      const run = await engine.execute(engine.createRun(def))
+      expect(run.nodes.model?.failure).toMatchObject({
+        code: 'model_error',
+        detail: { finishReason: 'error', usage: { totalTokens: 12 } },
+      })
+      expect(run.nodes.end?.status).toBe('skipped')
+      expect(JSON.stringify(run)).not.toContain(secret)
     },
   )
   it('取消模型调用不冒充模型故障，且不激活下游', async () => {

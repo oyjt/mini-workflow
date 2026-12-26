@@ -176,7 +176,8 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
     }
     if (!verdict) {
       const invalid =
-        NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)
+        !(NoObjectGeneratedError.isInstance(error) && error.finishReason === 'error') &&
+        (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error))
       throw new ExecutorFailure(
         invalid ? '验收模型输出不符合结构化协议' : '验收模型调用失败，请检查服务端配置和服务状态',
         {

@@ -52,7 +52,8 @@
 ## 完整 P0 验收
 
 - Done：P0-A（错误协议）、P0-B（冻结验收汇总）、P0-C（网页故障及原文降级）、P0-D（六模板上下文）。依赖及锁文件未变化，不替换 Core，不启动 P1。
-- 本地隔离 Node 22.23.2：`pnpm install --frozen-lockfile` 成功；`pnpm check` 包含 Lint、TypeScript、Vitest（28 个文件 / 152 个测试）及生产 Build，全部通过。真实 Chromium 通过生产 Hono 入口和临时 SQLite，`pnpm test:e2e` 16/16 通过。
+- 本地隔离 Node 22.23.2：`pnpm install --frozen-lockfile` 成功；`pnpm check` 包含 Lint、TypeScript、Vitest（28 个文件 / 154 个测试）及生产 Build，全部通过。真实 Chromium 通过生产 Hono 入口和临时 SQLite，`pnpm test:e2e` 16/16 通过。
 - 原有回归覆盖普通/并行/条件 DAG、审批批准与拒绝、暂停恢复/真实子进程重启、取消、迟到结果、自动及手动返工、冻结历史、完整谱系删除、实际 Token 和 Markdown 安全渲染。新增四组 E2E 覆盖长度限制、验收中/异常/业务未通过、Fake-IP 和 URL/手动成功。保留四页面视觉基线；截图为真实 Chromium 隔离 fixture，不代表真实模型产物。
 - 仍需用户真实配置验证：DeepSeek 原生搜索、真实 IT 之家链接及本地代理环境、真实模型六类任务的质量和费用。安全阻断保留，未开展付费调用。Node 原有 SQLite 实验警告、Vite 构建 chunk >500 KB 和 React 编译指令警告未在本阶段无关重构。
+- 最终验收追加 P0-A 边界：真实 SDK Mock 报告 finishReason=error 时，结构化 Agent 与 Judge 的 NoObjectGeneratedError 必须归为 model_error 而非协议错误；保留报告用量及未知标志，2 个回归先红后绿。属于 P0 验收，不扩展 P1。
 - P1-A～E 全部 Pending，等待用户确认。
