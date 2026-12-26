@@ -1,4 +1,4 @@
-import { useRef, useMemo } from 'react'
+import { useRef, useMemo, useEffect } from 'react'
 import {
   MarkerType,
   MiniMap,
@@ -6,6 +6,9 @@ import {
   ReactFlowProvider,
   useReactFlow,
   useViewport,
+  useNodesInitialized,
+  getNodesBounds,
+  getViewportForBounds,
   SelectionMode,
 } from '@xyflow/react'
 import { Maximize, Minus, Plus } from 'lucide-react'
@@ -42,8 +45,32 @@ export function WorkflowCanvas({
   const reconnecting = useRef<string | undefined>(undefined)
   const instance = useReactFlow<StudioNode, StudioEdge>()
   const zoom = useViewport().zoom
+  const editingId = useEditorStore((s) => s.id)
+  const initialized = useNodesInitialized()
+  const container = useRef<HTMLDivElement>(null)
+  const initialFitId = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (readonly || !initialized || initialFitId.current === editingId) return
+    const state = useEditorStore.getState()
+    const view = state.viewport
+    const defaultView =
+      (view.x === 0 && view.y === 0 && view.zoom === 1) ||
+      (view.x === 30 && view.y === 20 && view.zoom === 0.8)
+    const bounds = container.current?.getBoundingClientRect()
+    if (!bounds?.width || !bounds.height) return
+    initialFitId.current = editingId
+    // 仅居中新建工作流/模板的默认视口；手动保存的视口和节点坐标保持不变。
+    if (defaultView && state.nodes.length) {
+      const measured = instance.getNodes()
+      state.setViewport(
+        getViewportForBounds(getNodesBounds(measured), bounds.width, bounds.height, 0.1, 1.1, 0.15),
+        false,
+      )
+    }
+  }, [readonly, initialized, editingId, instance])
   return (
     <div
+      ref={container}
       className="h-full min-h-0 w-full"
       onDragOver={(e) => {
         if (!readonly) {

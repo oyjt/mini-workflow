@@ -36,7 +36,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   const canvas = page.locator('.react-flow')
   await page
     .getByRole('button', { name: /普通任务/ })
-    .dragTo(canvas, { targetPosition: { x: 330, y: 260 } })
+    .dragTo(canvas, { targetPosition: { x: 120, y: 260 } })
   await expect(page.locator('.react-flow__node')).toHaveCount(3)
   const task = page.locator('.react-flow__node').filter({ hasText: '普通任务' }).first()
   const taskId = await task.getAttribute('data-id')
@@ -285,7 +285,7 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败', { timeout: 15000 })
   await page.locator('[data-node-id=verify]').click()
-  await expect(page.getByText('模型输出错误', { exact: true })).toBeVisible()
+  await expect(page.locator('main aside').getByText('模型输出错误', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'DAG 流程' }).click()
   await expect(node(page, 'end')).toContainText('已跳过')
 })
@@ -413,7 +413,7 @@ test('真实运行 Markdown 高亮、表格与不可信链接安全展示', asyn
   const run = (await res.json()) as WorkflowRun
   await page.goto('/runs/' + run.id)
   await expect(page.getByTestId('run-status')).toHaveText('成功')
-  await expect(page.getByRole('heading', { name: 'Markdown 标题' })).toBeVisible()
+  await expect(page.locator('.run-markdown').getByRole('heading', { name: 'Markdown 标题', exact: true })).toBeVisible()
   await expect(page.locator('.run-markdown table')).toBeVisible()
   await expect(page.locator('.run-markdown .hljs')).toBeVisible()
   await expect(page.getByRole('link', { name: '安全' })).toHaveAttribute(

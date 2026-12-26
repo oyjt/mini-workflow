@@ -68,3 +68,13 @@ it('在线路中插入节点并原子撤销，保留合法 DAG', () => {
   s.undo()
   expect(s.document().definition.edges).toEqual([{ from: 'start', to: 'end' }])
 })
+
+it('首次居中仅改变视图，手动视口调整仍标记待保存', () => {
+  const s = useEditorStore.getState()
+  s.load(emptyDocument('fit'))
+  s.setViewport({ x: 160, y: 150, zoom: 1 }, false)
+  expect(useEditorStore.getState().dirty).toBe(false)
+  expect(useEditorStore.getState().viewport).toEqual({ x: 160, y: 150, zoom: 1 })
+  s.setViewport({ x: 300, y: 250, zoom: 1.1 })
+  expect(useEditorStore.getState().dirty).toBe(true)
+})

@@ -23,7 +23,7 @@ type State = FlowData & {
   markSaved: (doc: WorkflowDocument) => void
   document: () => WorkflowDocument
   rename: (name: string) => void
-  setViewport: (viewport: Viewport) => void
+  setViewport: (viewport: Viewport, markDirty?: boolean) => void
   changeNodes: (changes: NodeChangeset<StudioNode> | NodeChange<StudioNode>[]) => void
   changeEdges: (changes: EdgeChangeset<StudioEdge> | EdgeChange<StudioEdge>[]) => void
   connect: (c: Connection) => void
@@ -123,9 +123,9 @@ export const useEditorStore = create<State>((set, get) => ({
     const s = get()
     if (name !== s.name) set({ ...entry(s), name })
   },
-  setViewport: (viewport) => {
+  setViewport: (viewport, markDirty = true) => {
     const s = get()
-    if (JSON.stringify(viewport) !== JSON.stringify(s.viewport)) set({ viewport, dirty: true })
+    if (JSON.stringify(viewport) !== JSON.stringify(s.viewport)) set({ viewport, dirty: markDirty || s.dirty })
   },
   changeNodes: (changes) => {
     const s = get(),

@@ -14,7 +14,7 @@ export function taskTitle(run: WorkflowRun) {
       }
     }
   }
-  title = title.trim().replace(/\s+/g, ' ')
+  title = title.trim().split(/\r?\n/)[0]!.replace(/^#{1,6}\s+/, '').replace(/\s+/g, ' ')
   return title.length > 100 ? title.slice(0, 100) + '…' : title || runDocument(run).name
 }
 
@@ -41,4 +41,14 @@ export function startedAtLabel(timestamp: number) {
     minute: '2-digit',
     hour12: false,
   })
+}
+
+/** 近期任务显示真实相对时间，完整开始时间仍可在记录页核对。 */
+export function relativeStartLabel(timestamp: number) {
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000))
+  const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+  if (elapsedMinutes === 0) return '刚刚'
+  if (elapsedMinutes < 60) return relative.format(-elapsedMinutes, 'minute')
+  if (elapsedMinutes < 24 * 60) return relative.format(-Math.floor(elapsedMinutes / 60), 'hour')
+  return relative.format(-Math.floor(elapsedMinutes / (24 * 60)), 'day')
 }
