@@ -48,7 +48,7 @@ AI_STRUCTURED_OUTPUTS=true
 开始（用户 URL） → 网页阅读 → AI Agent（总结） → 结束（产物）
 ```
 
-网页阅读默认提取静态 HTML 正文，也可显式配置独立 DeepSeek Fetch 服务。Agent 接收工作流任务输入和直接前驱结果。运行详情查看真实输出、模型 token 使用量、工具调用标识、错误、审批和历史快照。无模型配置会明确拒绝运行真实 AI 工作流，不回退模拟。其他任务可以输入自然语言或 JSON。
+网页阅读提取静态 HTML 正文，原生搜索和指定正文读取是不同能力。Agent 接收工作流任务输入和直接前驱结果。运行详情查看真实输出、模型 token 使用量、工具调用标识、错误、审批和历史快照。无模型配置会明确拒绝运行真实 AI 工作流，不回退模拟。其他任务可以输入自然语言或 JSON。
 
 ### 3. 软件开发工作流
 
@@ -73,7 +73,7 @@ Core 不依赖 React、Hono、AI SDK；执行器以名称注册。所有图保�
 
 - 本地受信任工具，默认只监听 127.0.0.1。没有公网认证、分布式 worker、子工作流、通用循环图或任意表达式。
 - 网页阅读仅标准端口 HTTP(S)、公网 DNS/IP，固定解析结果；跳转重新验证，拒绝本机/内网/保留地址、URL 凭据，最多 3 次跳转、1 MB 响应、32,000 字正文、20 秒请求。动态 JS、登录、反爬和非 UTF-8 页面可能无法读取。
-- 网页的正文、模型输入均仅作为数据；Agent 无 Shell、文件系统和外部写权限。只读网页工具仅访问用户输入的 URL；显式启用 DeepSeek 搜索的节点还可读取真实搜索返回的公开来源。不要粘贴敏感网站凭据、内网地址或私人数据。
+- 网页的正文、模型输入均仅作为数据；Agent 无 Shell、文件系统和外部写权限。只读网页工具仅访问用户输入的 URL；启用原生搜索的节点将联网参数传给已配置模型服务商；是否检索及返回来源取决于服务商。不要粘贴敏感网站凭据、内网地址或私人数据。
 - 真实 Agent 使用 ToolLoopAgent，最多 8 步、输出限制，禁自动重试，避免重复计费；取消/超时协作退出，迟到结果不激活下游。外部副作用不保证 exactly-once。
 - 默认仍使用 .studio/workflows-v06.sqlite，不删除或迁移旧资料。旧演示节点保留只读识别与编辑，需替换为真实节点才可重新运行；旧模拟失败任务也必须清除模拟配置。
 
@@ -95,7 +95,7 @@ pnpm test:e2e
 - [docs/research.md](docs/research.md)：参考源码分析
 - [docs/visual-editor-architecture.md](docs/visual-editor-architecture.md)：画布适配与 SSE
 - [docs/studio-ui.md](docs/studio-ui.md)：Studio 界面与运行记录
-- [docs/network-tools.md](docs/network-tools.md)：独立 DeepSeek 联网与 Fake-IP/SSRF 边界
+- [docs/network-tools.md](docs/network-tools.md)：模型原生联网与 Fake-IP/SSRF 边界
 - [docs/node-runtime.md](docs/node-runtime.md)：Node/SQLite 兼容性
 - [AGENTS.md](AGENTS.md)：开发约定
 
@@ -117,4 +117,4 @@ MIT License
 
 ## 正式模板、返工与 Artifact
 
-首页提供六类真实 AI DAG，可直接执行冻结模板、预览或编辑独立副本；AI 生成结果可预览、直接执行或保存。配置独立 DeepSeek Search 后，深度研究支持真实联网搜索；未配置时仅分析用户提供材料。设置页面显示服务端实际联网能力。Verify 可配置直接上游无网页工具 Agent 的有界自动返工（1–3轮）；也可在已结束的运行详情选择安全 Agent、Verify 或确定性数据节点输入反馈/重执行依据（仅 Agent 消费反馈，其余按原配置执行）。返工创建新冻结运行，复用安全的既有产物，重新调度目标及下游，旧审批不被复制；原始结果和验收历史保留。运行详情支持时间线、DAG、结果三种视图，Markdown 渲染、后续返工、实际工具结果、结构化字段、复制及实际产物下载。运行记录支持安全单条或批量删除（必须选择完整返工谱系）。详见 [编排增强源码审查与边界](docs/orchestration-enhancement.md)。
+首页提供六类真实 AI DAG，可直接执行冻结模板、预览或编辑独立副本；AI 生成结果可预览、直接执行或保存。使用现有 OpenAI Compatible 模型连接即可透传原生联网参数，无需额外搜索密钥。已知 DeepSeek V4/Flash 模型的深度研究模板默认启用；其他兼容模型可在 Agent 节点开启。设置显示参数透传能力，不保证任意中转均支持。Verify 可配置直接上游无网页工具 Agent 的有界自动返工（1–3轮）；也可在已结束的运行详情选择安全 Agent、Verify 或确定性数据节点输入反馈/重执行依据（仅 Agent 消费反馈，其余按原配置执行）。返工创建新冻结运行，复用安全的既有产物，重新调度目标及下游，旧审批不被复制；原始结果和验收历史保留。运行详情支持时间线、DAG、结果三种视图，Markdown 渲染、后续返工、实际工具结果、结构化字段、复制及实际产物下载。运行记录支持安全单条或批量删除（必须选择完整返工谱系）。详见 [编排增强源码审查与边界](docs/orchestration-enhancement.md)。

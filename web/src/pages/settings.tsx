@@ -60,15 +60,13 @@ export function Settings() {
             </h2>
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <dt>搜索</dt>
-              <dd>{status.webTools?.search ? 'DeepSeek Search · 已配置' : '未配置'}</dd>
+              <dd>{status.webTools?.search ? '可启用模型原生搜索' : '当前连接不可透传'}</dd>
               <dt>网页读取</dt>
-              <dd>
-                {status.webTools?.fetch === 'deepseek' ? 'DeepSeek Fetch' : '本地受限 HTTP(S)'}
-              </dd>
+              <dd>本地受限 HTTP(S)</dd>
             </dl>
             <p className="text-xs text-muted-foreground">
-              服务端设置 DEEPSEEK_WEB_API_KEY 启用搜索；AI_WEB_FETCH_PROVIDER=deepseek 则使用
-              DeepSeek Fetch（默认 local）。服务调用可能产生费用，需明确配置并重启服务。
+              使用现有模型 API，无需额外密钥。启用节点联网时传入
+              enable_search；实际支持情况取决于模型及中转站。网页正文仍在本地安全读取。
             </p>
           </section>
           <section className="space-y-3 rounded-xl border bg-card p-5">

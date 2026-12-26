@@ -12,6 +12,8 @@ import { StudioStore } from '../../server/storage.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { runUsage } from '../../web/src/lib/run-metrics.ts'
 const model = new MockLanguageModelV4({
+  provider: 'mini-workflow.chat',
+  modelId: 'deepseek-v4.1-flash-1214',
   doGenerate: async (options) => {
     let text = '完成'
     if (options.responseFormat?.type === 'json') {
@@ -81,15 +83,8 @@ for (const category of categorySchema.exclude(['custom']).options)
 
 it('深度研究直接运行与预览使用相同的实际联网配置，不创建用户文档', async () => {
   const store = new StudioStore(':memory:')
-  const webTools = {
-    status: { search: true, fetch: 'local' as const },
-    reader: async (url: string) => ({ url, title: '完成', text: '完成', truncated: false }),
-    search: async (query: string) => ({ provider: 'deepseek' as const, query, results: [] }),
-  }
-  const engine = new WorkflowEngine(createRegistry(model, undefined, undefined, webTools), {
-    store,
-  })
-  const app = createApp({ store, engine, model, webTools: webTools.status })
+  const engine = new WorkflowEngine(createRegistry(model), { store })
+  const app = createApp({ store, engine, model })
   try {
     const preview = documentSchema.parse(
       await (await app.request('http://localhost/api/templates/research')).json(),

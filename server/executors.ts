@@ -11,8 +11,7 @@ import {
 import { executeAgent } from './ai.ts'
 import { configuredModel, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
-import { inputUrl, type ReadArticle } from './webpage.ts'
-import { configuredWebTools, type WebTools } from './web-tools.ts'
+import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
 import type { LanguageModel } from 'ai'
 
 /** Studio 真实 Agent 仅使用已配置模型；不开放 Shell、文件系统或外部写入。 */
@@ -20,9 +19,8 @@ export function createRegistry(
   model: LanguageModel | null | undefined = configuredModel(),
   reader: ReadArticle | undefined = undefined,
   resolveModel?: ModelResolver,
-  webTools: WebTools = configuredWebTools(),
 ): ExecutorRegistry {
-  const articleReader = reader ?? webTools.reader
+  const articleReader = reader ?? readArticle
   return new ExecutorRegistry()
     .register('start', ({ input }) => input)
     .register('end', ({ upstream }) => upstream)
@@ -65,7 +63,7 @@ export function createRegistry(
           code: 'model_configuration',
         })
       try {
-        return await executeAgent(selected, ctx, articleReader, webTools)
+        return await executeAgent(selected, ctx, articleReader)
       } catch (error) {
         ctx.signal.throwIfAborted()
         if (error instanceof ExecutorFailure) throw error
