@@ -182,3 +182,90 @@ for (const category of categorySchema.exclude(['custom']).options)
       store.close()
     }
   })
+
+it('内容生产独立审稿后实际生成修订稿，Judge 与 End 只消费最终稿及验收记录', async () => {
+  const doc = buildBuiltinDocument('content')
+  expect(doc.definition.nodes.filter((n) => n.executor === 'agent')).toHaveLength(4)
+  expect(doc.definition.edges).toContainEqual({ from: 'draft', to: 'revision' })
+  expect(doc.definition.edges).toContainEqual({ from: 'reviewer', to: 'revision' })
+  expect(doc.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
+    source: 'revision',
+  })
+  const mock = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      const prompt = JSON.stringify(options.prompt)
+      const schema =
+        options.responseFormat?.type === 'json'
+          ? (options.responseFormat.schema as { properties?: Record<string, unknown> })
+          : undefined
+      const part = options.prompt.at(-1)
+      const user = part?.role === 'user' && part.content.find((p) => p.type === 'text')
+      const text = schema?.properties?.checks
+        ? JSON.stringify({
+            checks: JSON.parse(user && user.type === 'text' ? user.text : '{}').criteria.map(
+              (_: unknown, criterionId: number) => ({
+                criterionId,
+                passed: true,
+                reason: '修订稿已完成',
+                evidence: '最终修订版',
+              }),
+            ),
+          })
+        : prompt.includes('修订与润色')
+          ? '最终修订版：补充依赖证据'
+          : prompt.includes('独立编辑审查') || prompt.includes('审查文本结构')
+            ? '审稿意见：补充依赖证据'
+            : prompt.includes('按提纲')
+              ? '初稿：DAG'
+              : '文章提纲'
+      if (text.startsWith('最终修订版')) {
+        expect(prompt).toContain('初稿：DAG')
+        expect(prompt).toContain('审稿意见：补充依赖证据')
+      }
+      if (schema?.properties?.checks) {
+        expect(prompt).toContain('最终修订版')
+        expect(prompt).not.toContain('初稿：DAG')
+      }
+      return {
+        content: [{ type: 'text', text }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: {
+          inputTokens: { total: 2, noCache: 2, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 3, text: 3, reasoning: undefined },
+        },
+        warnings: [],
+      }
+    },
+  })
+  const engine = new WorkflowEngine(createRegistry(mock))
+  const run = await engine.execute(engine.createRun(doc.definition, '撰写 DAG 短文'))
+  expect(run.status).toBe('succeeded')
+  expect(run.nodes.draft?.output).toMatchObject({ text: '初稿：DAG' })
+  expect(run.nodes.revision?.output).toMatchObject({ text: '最终修订版：补充依赖证据' })
+  expect(run.nodes.end?.output).toMatchObject({
+    revision: { text: '最终修订版：补充依赖证据' },
+    verify: { passed: true },
+  })
+  expect(run.nodes.end?.output).not.toHaveProperty('draft')
+  expect(mock.doGenerateCalls).toHaveLength(5)
+})
+
+it('审查报告明确结构化严重度、位置、证据和修复建议，其他模板保持调用拓扑', () => {
+  const review = buildBuiltinDocument('review')
+  expect(
+    agentConfigSchema
+      .parse(review.definition.nodes.find((n) => n.id === 'report')?.config)
+      .outputFields.map((f) => f.name),
+  ).toEqual(['severity', 'location', 'evidence', 'recommendation'])
+  expect(review.definition.nodes.filter((n) => n.executor === 'agent')).toHaveLength(3)
+  const research = buildBuiltinDocument('research')
+  expect(
+    agentConfigSchema.parse(research.definition.nodes.find((n) => n.id === 'report')?.config)
+      .prompt,
+  ).toContain('待核实')
+  const evaluation = buildBuiltinDocument('evaluation')
+  expect(
+    agentConfigSchema.parse(evaluation.definition.nodes.find((n) => n.id === 'report')?.config)
+      .prompt,
+  ).toContain('成本假设')
+})
