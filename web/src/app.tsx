@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { GitBranch, Workflow, History, Monitor, Moon, Sun } from 'lucide-react'
+import { GitBranch, Workflow, History, Monitor, Moon, Sun, House, Settings } from 'lucide-react'
 import { Button } from './components/ui/button.tsx'
 
 type Theme = 'light' | 'dark' | 'system'
@@ -42,12 +42,12 @@ function ThemeControl() {
 export function App() {
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
-      <header className="flex h-14 shrink-0 items-center gap-5 border-b bg-card px-5">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 border-b bg-card px-3 py-2 sm:px-5">
         <div className="flex items-center gap-2 font-semibold tracking-tight">
           <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
             <GitBranch size={18} />
           </span>
-          Workflow Studio
+          <span className="hidden sm:inline">Workflow Studio</span>
           <span className="hidden rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:block">
             LOCAL
           </span>
@@ -56,6 +56,16 @@ export function App() {
           <NavLink
             to="/"
             end
+            className={({ isActive }) =>
+              'flex items-center gap-2 rounded-md px-3 py-2 ' +
+              (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
+            }
+          >
+            <House size={16} />
+            首页
+          </NavLink>
+          <NavLink
+            to="/workflows"
             className={({ isActive }) =>
               'flex items-center gap-2 rounded-md px-3 py-2 ' +
               (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
@@ -73,6 +83,16 @@ export function App() {
           >
             <History size={16} />
             执行记录
+          </NavLink>
+          <NavLink
+            to="/settings"
+            className={({ isActive }) =>
+              'flex items-center gap-2 rounded-md px-3 py-2 ' +
+              (isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted')
+            }
+          >
+            <Settings size={16} />
+            设置
           </NavLink>
         </nav>
         <div className="ml-auto">

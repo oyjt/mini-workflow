@@ -53,6 +53,9 @@ export const workflows = {
         configured: z.boolean(),
         models: z.array(z.string()).default([]),
         skills: z.array(z.string()).default([]),
+        webTools: z
+          .object({ search: z.boolean(), fetch: z.enum(['local', 'deepseek']) })
+          .optional(),
       }),
     ),
   generate: (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') =>

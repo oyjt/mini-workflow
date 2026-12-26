@@ -8,6 +8,8 @@ import {
   DialogFooter,
 } from '../ui/dialog.tsx'
 import { Button } from '../ui/button.tsx'
+import { useNavigate } from 'react-router-dom'
+import { runs } from '../../api/runs.ts'
 import { workflows } from '../../api/client.ts'
 import type { ParsedDocument } from '../../../../studio/document.ts'
 
@@ -24,12 +26,15 @@ export function GenerateDialog({
   open,
   onOpenChange,
   onCreated,
+  initialPrompt = '',
 }: {
+  initialPrompt?: string
   open: boolean
   onOpenChange: (value: boolean) => void
   onCreated: (document: ParsedDocument) => void
 }) {
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useState(initialPrompt)
+  const navigate = useNavigate()
   const [category, setCategory] = useState<GenerationCategory>('auto')
   const [draft, setDraft] = useState<ParsedDocument | null>(null)
   const [busy, setBusy] = useState(false)
@@ -181,9 +186,30 @@ export function GenerateDialog({
             {busy ? '处理中…' : '生成预览'}
           </Button>
           {draft && (
-            <Button disabled={busy} onClick={() => void save()}>
-              保存并编辑
-            </Button>
+            <>
+              <Button disabled={busy} variant="outline" onClick={() => void save()}>
+                保存并编辑
+              </Button>
+              {initialPrompt && (
+                <Button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    try {
+                      const run = await runs.startDraft(draft, prompt)
+                      onOpenChange(false)
+                      navigate('/runs/' + run.id)
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : '启动失败')
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  确认并执行
+                </Button>
+              )}
+            </>
           )}
         </DialogFooter>
       </DialogContent>

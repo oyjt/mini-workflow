@@ -77,3 +77,45 @@ export const runLabels: Record<WorkflowRun['status'], string> = {
 export function elapsed(run: WorkflowRun) {
   return Math.max(0, run.updatedAt - run.createdAt)
 }
+
+/** 依照持久化尝试时间及真实事件排序；实际重叠区间标记并行，不猜测调度顺序。 */
+export function timelineNodes(run: WorkflowRun, events: WorkflowEvent[]) {
+  const nodes = Object.values(run.nodes).map((node) => {
+    const attempts = node.attemptHistory ?? []
+    const first = attempts[0]?.startedAt
+    const transition = events.find(
+      (event) =>
+        event.nodeId === node.id &&
+        event.type === 'node_status' &&
+        typeof event.detail === 'object' &&
+        event.detail !== null &&
+        !Array.isArray(event.detail) &&
+        ['waiting_approval', 'skipped', 'cancelled', 'succeeded', 'failed', 'uncertain'].includes(
+          String(event.detail.to),
+        ),
+    )
+    return {
+      node,
+      startedAt: first ?? transition?.time,
+      intervals: attempts.map(
+        (a) =>
+          [
+            a.startedAt,
+            a.finishedAt ?? (a.status === 'running' ? Number.POSITIVE_INFINITY : a.startedAt),
+          ] as const,
+      ),
+    }
+  })
+  return nodes
+    .sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity))
+    .map((item) => ({
+      ...item,
+      parallel: nodes.some(
+        (other) =>
+          other !== item &&
+          item.intervals.some(([start, end]) =>
+            other.intervals.some(([otherStart, otherEnd]) => start < otherEnd && otherStart < end),
+          ),
+      ),
+    }))
+}

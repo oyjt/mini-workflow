@@ -29,7 +29,7 @@ async function screenshot(page: Page, name: string) {
 test('真实画布拖拽、连线、删除、重连、历史、保存刷新及导出导入', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto('/')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: '创建工作流' }).click()
   await expect(page.locator('.react-flow__node')).toHaveCount(2)
   await page.getByRole('textbox', { name: '工作流名称' }).fill('E2E 编排')
@@ -155,7 +155,7 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   await expect(page.getByTestId('run-status')).toHaveText('待审批', { timeout: 15000 })
   await page.reload()
   await expect(page.getByTestId('run-status')).toHaveText('待审批')
-  await page.getByRole('button', { name: /交付审批.*待审批/ }).click()
+  await page.locator('[data-node-id=approval]').click()
   await expect(page.getByText('等待人工审批', { exact: true })).toBeVisible()
   await page.waitForTimeout(350)
   await screenshot(page, '02-approval')
@@ -169,7 +169,7 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 15000 })
   const run = (await (await request.get('/api/runs/' + id)).json()) as WorkflowRun
   expect(run.nodes.delivery?.status).toBe('succeeded')
-  await node(page, 'delivery').click()
+  await page.locator('[data-node-id=delivery]').click()
   await expect(page.getByText('输出 / 产物')).toBeVisible()
   await screenshot(page, '03-run-complete')
   await page.goto(workflowUrl)
@@ -212,7 +212,7 @@ test('真实暂停、恢复、取消及深色主题', async ({ page, request }) 
 })
 
 test('AI 生成、保存、编辑并使用指定工作流总结文章任务', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/workflows')
   await page.getByRole('button', { name: 'AI 生成', exact: true }).click()
   await page.getByLabel('工作流描述').fill('生成一个读取公开文章并总结的知识收集工作流')
   await page.getByRole('button', { name: '生成预览' }).click()
@@ -229,7 +229,7 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
   await expect(page.getByRole('status')).toContainText('保存成功')
   await page.reload()
   await expect(page.getByLabel('工作流名称')).toHaveValue('我保存的知识收集流程')
-  await page.goto('/')
+  await page.goto('/workflows')
   const card = page.locator('article').filter({ hasText: '我保存的知识收集流程' })
   await card.getByRole('button', { name: '运行', exact: true }).click()
   await page.getByLabel('工作流输入').fill('https://example.com/article')
@@ -238,7 +238,7 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
   await expect(
     page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
   ).toBeVisible()
-  await node(page, 'verify').click()
+  await page.locator('[data-node-id=verify]').click()
   await expect(page.getByLabel('验收结果')).toContainText('通过')
   await page.getByRole('button', { name: '任务结果', exact: true }).click()
   await expect(page.getByText('实际 Token Usage 汇总')).toBeVisible()
@@ -249,7 +249,7 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
 })
 
 test('验收失败与模型错误在真实 Studio 中区分并阻断下游', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/workflows')
   await page.getByRole('button', { name: 'AI 生成', exact: true }).click()
   await page.getByLabel('任务类别').selectOption('knowledge')
   await page.getByLabel('工作流描述').fill('为网页正文生成知识总结和验收流程')
@@ -268,10 +268,10 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.getByLabel('工作流输入').fill('https://example.com/article')
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败', { timeout: 15000 })
-  await node(page, 'verify').click()
+  await page.locator('[data-node-id=verify]').click()
   await expect(page.getByLabel('验收结果')).toContainText('未通过')
   await expect(page.getByLabel('验收结果')).toContainText('必须有缺失字段')
-  await expect(node(page, 'end')).toContainText('已跳过')
+  await expect(page.locator('[data-node-id=end]')).toContainText('已跳过')
   await page.goto(url)
   await node(page, 'verify').click()
   await page.getByLabel('验收方式').selectOption('judge')
@@ -281,13 +281,13 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.getByLabel('工作流输入').fill('https://example.com/article')
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败', { timeout: 15000 })
-  await node(page, 'verify').click()
+  await page.locator('[data-node-id=verify]').click()
   await expect(page.getByText('模型输出错误', { exact: true })).toBeVisible()
-  await expect(node(page, 'end')).toContainText('已跳过')
+  await expect(page.locator('[data-node-id=end]')).toContainText('已跳过')
 })
 
 test('正式模板预览、独立创建并保存', async ({ page, request }) => {
-  await page.goto('/')
+  await page.goto('/workflows')
   const before = await (await request.get('/api/workflows')).json()
   await page.getByRole('button', { name: '内置模板' }).click()
   await page.getByRole('button', { name: /深度研究/ }).click()
@@ -335,13 +335,13 @@ test('人工反馈返工、保留旧失败验收并重新审批', async ({ page,
   await execute(page, '任务')
   await expect(page.getByTestId('run-status')).toHaveText('失败')
   const first = page.url().split('/').at(-1)!
-  await node(page, 'writer').click()
+  await page.locator('[data-node-id=writer]').click()
   await page.getByLabel('返工反馈').fill('明确修改为完成')
   await page.getByRole('button', { name: '重新执行该节点及下游' }).click()
   await expect(page).not.toHaveURL(new RegExp(first))
   await expect(page.getByTestId('run-status')).toHaveText('待审批', { timeout: 15000 })
   await expect(page.getByText('返工第 1 轮', { exact: false })).toBeVisible()
-  await node(page, 'approval').click()
+  await page.locator('[data-node-id=approval]').click()
   await page.getByRole('button', { name: '批准', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   const original = await (await request.get('/api/runs/' + first)).json()
@@ -349,4 +349,60 @@ test('人工反馈返工、保留旧失败验收并重新审批', async ({ page,
   expect(original.nodes.verify.failure.code).toBe('acceptance_failed')
   await page.getByRole('link', { name: '查看上一版及验收结果' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败')
+})
+
+test('任务首页六类模板直接执行、三视图及批量删除', async ({ page, request }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '今天想完成什么任务？' })).toBeVisible()
+  await expect(page.locator('article')).toHaveCount(6)
+  await screenshot(page, '05-home')
+  const template = page.locator('article').filter({ hasText: '网页分析' })
+  const docs = await (await request.get('/api/workflows')).json()
+  await template.getByRole('button', { name: '运行', exact: true }).click()
+  await page.getByLabel('工作流输入').fill('https://example.com/article')
+  await page.getByRole('button', { name: '开始执行' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 15000 })
+  const id = page.url().split('/').at(-1)!
+  expect(await (await request.get('/api/workflows')).json()).toHaveLength(docs.length)
+  await expect(page.getByRole('heading', { name: '执行时间线' })).toBeVisible()
+  await expect(
+    page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
+  ).toBeVisible()
+  await screenshot(page, '06-timeline-result')
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(page.locator('.react-flow__node')).toHaveCount(5)
+  await screenshot(page, '07-dag')
+  await page.getByRole('button', { name: '运行结果' }).click()
+  await expect(
+    page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: '执行记录', exact: true }).click()
+  await page.getByRole('checkbox', { name: '选择 ' + id.slice(0, 8) }).check()
+  await page.getByRole('button', { name: '批量删除 (1)' }).click()
+  await page.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByRole('checkbox', { name: '选择 ' + id.slice(0, 8) })).toHaveCount(0)
+  expect((await request.get('/api/runs/' + id)).status()).toBe(404)
+  await page.getByRole('link', { name: '设置' }).click()
+  await expect(page.getByRole('heading', { name: '联网工具' })).toBeVisible()
+  await screenshot(page, '08-settings')
+})
+
+test('真实运行 Markdown 高亮、表格与不可信链接安全展示', async ({ page, request }) => {
+  const doc = emptyDocument('markdownTest')
+  const input =
+    '# Markdown 标题\n\n| Name | Value |\n| --- | --- |\n| test | 42 |\n\n```js\nconst answer = 42\n```\n\n[安全](https://example.com) [危险](javascript:alert(1)) ![远程图片](https://example.com/x.png) <img src=x onerror=alert(1)>'
+  const res = await request.post('/api/runs/draft', { data: { document: doc, input } })
+  expect(res.status()).toBe(201)
+  const run = (await res.json()) as WorkflowRun
+  await page.goto('/runs/' + run.id)
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await expect(page.getByRole('heading', { name: 'Markdown 标题' })).toBeVisible()
+  await expect(page.locator('.run-markdown table')).toBeVisible()
+  await expect(page.locator('.run-markdown .hljs')).toBeVisible()
+  await expect(page.getByRole('link', { name: '安全' })).toHaveAttribute(
+    'href',
+    'https://example.com/',
+  )
+  await expect(page.getByRole('link', { name: '危险' })).toHaveCount(0)
+  await expect(page.locator('.run-markdown img')).toHaveCount(0)
 })
