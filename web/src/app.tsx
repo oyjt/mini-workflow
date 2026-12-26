@@ -51,12 +51,21 @@ const navItems = [
 export function App() {
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden md:flex-row">
-      <aside aria-label="应用侧栏" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar px-3 py-2 md:w-52 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:px-3 md:py-4">
-        <NavLink to="/" className="flex items-center gap-2 px-2 py-1 text-base font-bold tracking-tight md:mb-6">
+      <aside
+        aria-label="应用侧栏"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar px-3 py-2 md:w-52 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:px-3 md:py-4"
+      >
+        <NavLink
+          to="/"
+          className="flex items-center gap-2 px-2 py-1 text-base font-bold tracking-tight md:mb-6"
+        >
           <GitBranch size={24} className="text-violet-600 dark:text-violet-400" />
           mini-workflow
         </NavLink>
-        <nav aria-label="主导航" className="order-3 flex w-full justify-between gap-1 text-sm md:order-0 md:flex-col md:justify-start">
+        <nav
+          aria-label="主导航"
+          className="order-3 flex w-full justify-between gap-1 text-sm md:order-0 md:flex-col md:justify-start"
+        >
           {navItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -64,7 +73,9 @@ export function App() {
               end={to === '/'}
               className={({ isActive }) =>
                 'flex items-center gap-2 rounded-md px-2.5 py-2.5 whitespace-nowrap md:px-3 ' +
-                (isActive ? 'bg-muted font-semibold text-foreground' : 'text-foreground/80 hover:bg-muted')
+                (isActive
+                  ? 'bg-muted font-semibold text-foreground'
+                  : 'text-foreground/80 hover:bg-muted')
               }
             >
               <Icon size={17} />

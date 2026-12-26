@@ -60,14 +60,28 @@ export function EditorRecentRun({ workflowId }: { workflowId: string }) {
         <section className="rounded-lg border bg-card">
           <h2 className="border-b px-3 py-2 text-sm font-semibold">工作流运行记录</h2>
           {history.map((run) => (
-            <button key={run.id} type="button" onClick={() => setId(run.id)} className={'w-full border-b p-3 text-left text-xs hover:bg-muted/50 ' + (id === run.id ? 'bg-muted' : '')}>
+            <button
+              key={run.id}
+              type="button"
+              onClick={() => setId(run.id)}
+              className={
+                'w-full border-b p-3 text-left text-xs hover:bg-muted/50 ' +
+                (id === run.id ? 'bg-muted' : '')
+              }
+            >
               <strong>{runLabels[run.status]}</strong>
-              <span className="ml-2 text-muted-foreground">{new Date(run.createdAt).toLocaleString()}</span>
-              <p className="mt-1 text-muted-foreground">{(elapsed(run) / 1000).toFixed(2)}s · {runUsage(run).totalTokens ?? '未知'} tokens</p>
+              <span className="ml-2 text-muted-foreground">
+                {new Date(run.createdAt).toLocaleString()}
+              </span>
+              <p className="mt-1 text-muted-foreground">
+                {(elapsed(run) / 1000).toFixed(2)}s · {runUsage(run).totalTokens ?? '未知'} tokens
+              </p>
             </button>
           ))}
         </section>
-        <section className="min-h-72 rounded-lg border bg-card"><Recent key={id} id={id} /></section>
+        <section className="min-h-72 rounded-lg border bg-card">
+          <Recent key={id} id={id} />
+        </section>
       </div>
     )
   return (

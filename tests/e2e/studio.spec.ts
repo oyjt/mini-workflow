@@ -87,7 +87,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   await page.getByRole('button', { name: '撤销', exact: true }).click()
   await expect(page.locator('.react-flow__node')).toHaveCount(3)
   await page.getByRole('button', { name: '更多操作' }).click()
-  await page.getByRole('menuitem', { name: '校验', exact: true }).click()
+  await page.getByRole('button', { name: '校验', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('校验通过')
   await node(page, taskId!).click()
   await page.getByRole('textbox', { name: '节点名称' }).fill('编辑任务')
@@ -97,7 +97,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   await expect(page.getByText('编辑任务', { exact: true })).toBeVisible()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '更多操作' }).click()
-  await page.getByRole('menuitem', { name: '导出', exact: true }).click()
+  await page.getByRole('button', { name: '导出', exact: true }).click()
   const file = await download
   const path = await file.path()
   await page.getByRole('link', { name: '我的工作流', exact: true }).click()
@@ -273,7 +273,8 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.locator('[data-node-id=verify]').click()
   await expect(page.getByLabel('验收结果')).toContainText('未通过')
   await expect(page.getByLabel('验收结果')).toContainText('必须有缺失字段')
-  await expect(page.locator('[data-node-id=end]')).toContainText('已跳过')
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(node(page, 'end')).toContainText('已跳过')
   await page.goto(url)
   await node(page, 'verify').click()
   await page.getByLabel('验收方式').selectOption('judge')
@@ -285,7 +286,8 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await expect(page.getByTestId('run-status')).toHaveText('失败', { timeout: 15000 })
   await page.locator('[data-node-id=verify]').click()
   await expect(page.getByText('模型输出错误', { exact: true })).toBeVisible()
-  await expect(page.locator('[data-node-id=end]')).toContainText('已跳过')
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(node(page, 'end')).toContainText('已跳过')
 })
 
 test('正式模板预览、独立创建并保存', async ({ page, request }) => {

@@ -150,7 +150,9 @@ export function ContentView({
               aria-pressed={tab === item}
               className={
                 'border-b-2 px-3 py-2 font-medium ' +
-                (tab === item ? 'border-foreground bg-muted' : 'border-transparent text-muted-foreground')
+                (tab === item
+                  ? 'border-foreground bg-muted'
+                  : 'border-transparent text-muted-foreground')
               }
               onClick={() => setTab(item)}
             >

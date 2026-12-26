@@ -24,7 +24,13 @@ import {
 } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '../components/ui/button.tsx'
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog.tsx'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../components/ui/dialog.tsx'
 import { workflows } from '../api/client.ts'
 import { copyDocument } from '../lib/import-export.ts'
 import { validateDocument } from '../../../studio/document.ts'
@@ -218,7 +224,9 @@ function RunDetailContent() {
   }
   const terminal = ['succeeded', 'failed', 'cancelled'].includes(run.status)
   const allTimeline = timelineNodes(run, events)
-  const business = allTimeline.filter(({ node }) => !['start', 'end'].includes(doc.meta[node.id]?.type ?? ''))
+  const business = allTimeline.filter(
+    ({ node }) => !['start', 'end'].includes(doc.meta[node.id]?.type ?? ''),
+  )
   const timeline = business.length ? business : allTimeline
   const usage = runUsage(run)
   const rawInput = artifactText(run.input)
@@ -229,7 +237,9 @@ function RunDetailContent() {
     return report ? [report] : []
   })
   const verification = reports.length
-    ? reports.every((report) => report.passed) ? '通过' : '未通过'
+    ? reports.every((report) => report.passed)
+      ? '通过'
+      : '未通过'
     : '未验收'
   const confirmAction = async () => {
     if (confirm === 'delete') {
@@ -251,17 +261,24 @@ function RunDetailContent() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {terminal && (
             <>
-              <Button size="sm" variant="outline" disabled={busy || !canDeleteRun(run)} onClick={() => setConfirm('rerun')}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !canDeleteRun(run)}
+                onClick={() => setConfirm('rerun')}
+              >
                 <RefreshCw size={14} /> 重新运行
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() => void action(async () => {
-                  const saved = await workflows.save(copyDocument(doc))
-                  navigate('/workflows/' + saved.definition.id)
-                })}
+                onClick={() =>
+                  void action(async () => {
+                    const saved = await workflows.save(copyDocument(doc))
+                    navigate('/workflows/' + saved.definition.id)
+                  })
+                }
               >
                 <Copy size={14} /> 复制工作流
               </Button>
@@ -312,30 +329,63 @@ function RunDetailContent() {
             <FolderOpen size={24} />
           </div>
           <div className="min-w-0 space-y-2">
-            <h2 className="truncate text-base font-semibold" title={rawInput}>{title}</h2>
+            <h2 className="truncate text-base font-semibold" title={rawInput}>
+              {title}
+            </h2>
             {urlText && <p className="truncate text-xs text-blue-600">{urlText}</p>}
             <div className="flex flex-wrap gap-2">
               <span className="rounded-md bg-muted px-2 py-1 text-xs">{doc.name}</span>
-              <span data-testid="run-status" className={'rounded-md px-2 py-1 text-xs font-medium ' + (run.status === 'succeeded' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-card text-foreground')}>
+              <span
+                data-testid="run-status"
+                className={
+                  'rounded-md px-2 py-1 text-xs font-medium ' +
+                  (run.status === 'succeeded'
+                    ? 'bg-emerald-500/10 text-emerald-700'
+                    : 'bg-card text-foreground')
+                }
+              >
                 {runLabels[run.status]}
               </span>
             </div>
             <p className="text-xs text-muted-foreground">
-              开始时间：{startedAtLabel(run.createdAt)} · {doc.version > 0 ? 'v' + doc.version : '冻结快照'}
+              开始时间：{startedAtLabel(run.createdAt)} ·{' '}
+              {doc.version > 0 ? 'v' + doc.version : '冻结快照'}
             </p>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {([
-            ['总耗时', durationLabel(run), Clock],
-            ['总 Token', usage.totalTokens === null ? '未知' : usage.totalTokens.toLocaleString() + (usage.partial ? '＊' : ''), Layers3],
-            ['业务节点', String(business.length || timeline.length), GitBranch],
-            ['质量验收', verification, ShieldCheck],
-          ] as const).map(([label, value, Icon]) => (
-            <div key={label} className="flex min-w-20 flex-col items-center justify-center gap-1 rounded-lg border bg-card px-3 py-2.5">
+          {(
+            [
+              ['总耗时', durationLabel(run), Clock],
+              [
+                '总 Token',
+                usage.totalTokens === null
+                  ? '未知'
+                  : usage.totalTokens.toLocaleString() + (usage.partial ? '＊' : ''),
+                Layers3,
+              ],
+              ['业务节点', String(business.length || timeline.length), GitBranch],
+              ['质量验收', verification, ShieldCheck],
+            ] as const
+          ).map(([label, value, Icon]) => (
+            <div
+              key={label}
+              className="flex min-w-20 flex-col items-center justify-center gap-1 rounded-lg border bg-card px-3 py-2.5"
+            >
               <Icon size={17} className="text-muted-foreground" />
               <span className="text-xs text-muted-foreground">{label}</span>
-              <strong className={'text-base ' + (label === '质量验收' && reports.length ? verification === '通过' ? 'text-emerald-600' : 'text-destructive' : '')}>{value}</strong>
+              <strong
+                className={
+                  'text-base ' +
+                  (label === '质量验收' && reports.length
+                    ? verification === '通过'
+                      ? 'text-emerald-600'
+                      : 'text-destructive'
+                    : '')
+                }
+              >
+                {value}
+              </strong>
             </div>
           ))}
         </div>
@@ -356,7 +406,12 @@ function RunDetailContent() {
           <Button
             key={key}
             variant="ghost"
-            className={'rounded-none border-b-2 px-3 ' + (view === key ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground')}
+            className={
+              'rounded-none border-b-2 px-3 ' +
+              (view === key
+                ? 'border-foreground text-foreground'
+                : 'border-transparent text-muted-foreground')
+            }
             size="sm"
             aria-pressed={view === key}
             onClick={() => {
@@ -369,8 +424,16 @@ function RunDetailContent() {
           </Button>
         ))}
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-          {connection === 'connected' ? <Wifi size={14} className="text-emerald-600" /> : <WifiOff size={14} />}
-          {connection === 'connected' ? '实时连接' : connection === 'connecting' ? '连接中' : '正在重连'}
+          {connection === 'connected' ? (
+            <Wifi size={14} className="text-emerald-600" />
+          ) : (
+            <WifiOff size={14} />
+          )}
+          {connection === 'connected'
+            ? '实时连接'
+            : connection === 'connecting'
+              ? '连接中'
+              : '正在重连'}
         </span>
       </div>
       <div
@@ -402,42 +465,85 @@ function RunDetailContent() {
                 const isCollapsed = collapsed.includes(node.id)
                 const duration = nodeDuration(node)
                 const tokens = reportUsage(node.output ?? node.failure?.detail)?.totalTokens
-                const brief = (value: unknown) => artifactText(value).replace(/\s+/g, ' ').slice(0, 115)
+                const brief = (value: unknown) =>
+                  artifactText(value).replace(/\s+/g, ' ').slice(0, 115)
                 return (
                   <article key={node.id} className="relative rounded-lg border bg-background p-2.5">
-                    <Icon size={18} className={'absolute -left-7 top-3 rounded-full bg-card ' + statusInfo[node.status].className} />
+                    <Icon
+                      size={18}
+                      className={
+                        'absolute -left-7 top-3 rounded-full bg-card ' +
+                        statusInfo[node.status].className
+                      }
+                    />
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         data-node-id={node.id}
-                        aria-label={(doc.meta[node.id]?.title ?? node.id) + ' ' + statusInfo[node.status].label}
+                        aria-label={
+                          (doc.meta[node.id]?.title ?? node.id) +
+                          ' ' +
+                          statusInfo[node.status].label
+                        }
                         onClick={() => setSelected(node.id)}
-                        className={'min-w-0 flex-1 truncate text-left text-xs font-semibold hover:underline ' + (selected === node.id ? 'text-primary' : 'text-foreground')}
+                        className={
+                          'min-w-0 flex-1 truncate text-left text-xs font-semibold hover:underline ' +
+                          (selected === node.id ? 'text-primary' : 'text-foreground')
+                        }
                       >
                         {doc.meta[node.id]?.title ?? node.id}
                       </button>
-                      {duration !== null && <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{(duration / 1000).toFixed(2)}s</span>}
-                      {tokens !== undefined && tokens !== null && <span className="text-[11px] text-muted-foreground">{tokens.toLocaleString()} tokens</span>}
+                      {duration !== null && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
+                          {(duration / 1000).toFixed(2)}s
+                        </span>
+                      )}
+                      {tokens !== undefined && tokens !== null && (
+                        <span className="text-[11px] text-muted-foreground">
+                          {tokens.toLocaleString()} tokens
+                        </span>
+                      )}
                       <button
                         type="button"
                         aria-label={isCollapsed ? '展开节点摘要' : '折叠节点摘要'}
                         aria-expanded={!isCollapsed}
                         className="rounded p-1 hover:bg-muted"
-                        onClick={() => setCollapsed((previous) => isCollapsed ? previous.filter((key) => key !== node.id) : [...previous, node.id])}
+                        onClick={() =>
+                          setCollapsed((previous) =>
+                            isCollapsed
+                              ? previous.filter((key) => key !== node.id)
+                              : [...previous, node.id],
+                          )
+                        }
                       >
                         <ChevronDown size={14} className={isCollapsed ? '' : 'rotate-180'} />
                       </button>
                     </div>
                     <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-                      <span className={statusInfo[node.status].className}>{statusInfo[node.status].label}</span>
-                      {startedAt !== undefined && <span>{new Date(startedAt).toLocaleTimeString()}</span>}
+                      <span className={statusInfo[node.status].className}>
+                        {statusInfo[node.status].label}
+                      </span>
+                      {startedAt !== undefined && (
+                        <span>{new Date(startedAt).toLocaleTimeString()}</span>
+                      )}
                       {parallel && <span className="rounded bg-muted px-1">并行</span>}
                     </div>
                     {!isCollapsed && (
                       <div className="mt-2 space-y-2 rounded-md bg-muted/50 p-2 text-xs">
-                        <p className="break-words">输入：{node.input === undefined ? '未记录' : brief(node.input)}</p>
-                        <p className="break-words">输出：{node.output === undefined ? node.error ?? '未记录' : brief(node.output)}</p>
-                        {node.failure && <p className="text-destructive">{failureLabels[node.failure.code] ?? node.failure.code}</p>}
+                        <p className="break-words">
+                          输入：{node.input === undefined ? '未记录' : brief(node.input)}
+                        </p>
+                        <p className="break-words">
+                          输出：
+                          {node.output === undefined
+                            ? (node.error ?? '未记录')
+                            : brief(node.output)}
+                        </p>
+                        {node.failure && (
+                          <p className="text-destructive">
+                            {failureLabels[node.failure.code] ?? node.failure.code}
+                          </p>
+                        )}
                       </div>
                     )}
                   </article>
@@ -814,7 +920,12 @@ function RunDetailContent() {
           )}
         </aside>
       </div>
-      <Dialog open={confirm !== null} onOpenChange={(open) => { if (!busy && !open) setConfirm(null) }}>
+      <Dialog
+        open={confirm !== null}
+        onOpenChange={(open) => {
+          if (!busy && !open) setConfirm(null)
+        }}
+      >
         <DialogContent showCloseButton={false}>
           <DialogTitle>{confirm === 'delete' ? '删除运行记录？' : '重新运行工作流？'}</DialogTitle>
           <DialogDescription>
@@ -823,8 +934,14 @@ function RunDetailContent() {
               : '将用原始任务输入和冻结工作流创建一次新运行，模型调用可能产生费用。'}
           </DialogDescription>
           <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>取消</Button>
-            <Button variant={confirm === 'delete' ? 'destructive' : 'default'} disabled={busy} onClick={() => void action(confirmAction)}>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>
+              取消
+            </Button>
+            <Button
+              variant={confirm === 'delete' ? 'destructive' : 'default'}
+              disabled={busy}
+              onClick={() => void action(confirmAction)}
+            >
               {confirm === 'delete' ? '确认删除' : '确认运行'}
             </Button>
           </DialogFooter>

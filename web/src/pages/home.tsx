@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Search, Code2, ShieldCheck, Pencil, Globe2, Layers3, Play, LoaderCircle, FileText } from 'lucide-react'
+import {
+  ArrowRight,
+  Search,
+  Code2,
+  ShieldCheck,
+  Pencil,
+  Globe2,
+  Layers3,
+  Play,
+  LoaderCircle,
+  FileText,
+} from 'lucide-react'
 import { workflows } from '../api/client.ts'
 import { runs } from '../api/runs.ts'
 import { Button } from '../components/ui/button.tsx'
@@ -16,12 +27,42 @@ import type { ParsedDocument } from '../../../studio/document.ts'
 import type { WorkflowRun } from '../../../src/types.ts'
 
 const cards = [
-  { id: 'research', icon: Search, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300', description: '多源信息收集、分析与结构化总结' },
-  { id: 'software', icon: Code2, color: 'bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-300', description: '需求分析、方案设计与实现规划' },
-  { id: 'review', icon: ShieldCheck, color: 'bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300', description: '代码质量、安全性与改进建议' },
-  { id: 'content', icon: Pencil, color: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300', description: '资料整理、写作、审稿与润色' },
-  { id: 'knowledge', icon: Globe2, color: 'bg-sky-50 text-sky-600 dark:bg-sky-950 dark:text-sky-300', description: '读取网页内容并提取关键信息' },
-  { id: 'evaluation', icon: Layers3, color: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300', description: '技术选型、方案对比与风险评估' },
+  {
+    id: 'research',
+    icon: Search,
+    color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300',
+    description: '多源信息收集、分析与结构化总结',
+  },
+  {
+    id: 'software',
+    icon: Code2,
+    color: 'bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-300',
+    description: '需求分析、方案设计与实现规划',
+  },
+  {
+    id: 'review',
+    icon: ShieldCheck,
+    color: 'bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300',
+    description: '代码质量、安全性与改进建议',
+  },
+  {
+    id: 'content',
+    icon: Pencil,
+    color: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300',
+    description: '资料整理、写作、审稿与润色',
+  },
+  {
+    id: 'knowledge',
+    icon: Globe2,
+    color: 'bg-sky-50 text-sky-600 dark:bg-sky-950 dark:text-sky-300',
+    description: '读取网页内容并提取关键信息',
+  },
+  {
+    id: 'evaluation',
+    icon: Layers3,
+    color: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300',
+    description: '技术选型、方案对比与风险评估',
+  },
 ] as const
 
 type Template = Awaited<ReturnType<typeof workflows.templates>>[number]
@@ -76,8 +117,16 @@ export function Home() {
     <section className="mx-auto max-w-6xl px-4 py-5 sm:px-7 sm:py-7">
       <div className="space-y-2">
         <h1 className="text-3xl font-bold tracking-tight">开始一个任务</h1>
-        <p className="text-sm text-muted-foreground">使用 AI 工作流高效完成调研、开发、审查和内容创作等任务</p>
-        <form className="mt-5 rounded-xl border bg-card p-3 shadow-xs focus-within:border-ring" onSubmit={(event) => { event.preventDefault(); void generate() }}>
+        <p className="text-sm text-muted-foreground">
+          使用 AI 工作流高效完成调研、开发、审查和内容创作等任务
+        </p>
+        <form
+          className="mt-5 rounded-xl border bg-card p-3 shadow-xs focus-within:border-ring"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void generate()
+          }}
+        >
           <textarea
             aria-label="任务描述"
             value={prompt}
@@ -89,7 +138,9 @@ export function Home() {
           />
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="text-xs text-muted-foreground">
-              {prompt.trim() ? '任务类别：' + categoryLabels[classifyTask(prompt)] : '生成后先确认预览，再开始执行'}
+              {prompt.trim()
+                ? '任务类别：' + categoryLabels[classifyTask(prompt)]
+                : '生成后先确认预览，再开始执行'}
             </span>
             <Button type="submit" disabled={generating || prompt.trim().length < 5}>
               {generating ? <LoaderCircle className="animate-spin" /> : <Play />}
@@ -98,7 +149,11 @@ export function Home() {
           </div>
         </form>
       </div>
-      {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <div className="mt-6 flex items-center gap-4">
         <h2 className="shrink-0 text-sm font-medium">或从内置工作流开始</h2>
         <span className="h-px flex-1 bg-border" />
@@ -111,20 +166,37 @@ export function Home() {
             const template = templates.find((item) => item.id === id)
             if (!template) return null
             return (
-              <article key={id} className="flex flex-col justify-between gap-3 rounded-xl border bg-card p-3 shadow-xs">
-                <button type="button" aria-label={'预览 ' + template.title} className="flex items-start gap-3 text-left" onClick={() => setPreview(id)}>
-                  <span className={'grid size-10 shrink-0 place-items-center rounded-lg ' + color}><Icon size={22}/></span>
+              <article
+                key={id}
+                className="flex flex-col justify-between gap-3 rounded-xl border bg-card p-3 shadow-xs"
+              >
+                <button
+                  type="button"
+                  aria-label={'预览 ' + template.title}
+                  className="flex items-start gap-3 text-left"
+                  onClick={() => setPreview(id)}
+                >
+                  <span className={'grid size-10 shrink-0 place-items-center rounded-lg ' + color}>
+                    <Icon size={22} />
+                  </span>
                   <div className="min-w-0">
                     <h3 className="font-semibold">{template.title}</h3>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                      {description}
+                    </p>
                   </div>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
                   <Button size="sm" variant="outline" onClick={() => setRun(template)}>
                     <Play /> 运行
                   </Button>
-                  <Button size="sm" variant="outline" disabled={copying !== null} onClick={() => void edit(id)}>
-                    {copying === id ? <LoaderCircle className="animate-spin"/> : <Pencil />} 编辑
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={copying !== null}
+                    onClick={() => void edit(id)}
+                  >
+                    {copying === id ? <LoaderCircle className="animate-spin" /> : <Pencil />} 编辑
                   </Button>
                 </div>
               </article>
@@ -135,30 +207,53 @@ export function Home() {
       <section className="mt-6">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">最近运行</h2>
-          <Link className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" to="/runs">查看全部 <ArrowRight size={14}/></Link>
+          <Link
+            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            to="/runs"
+          >
+            查看全部 <ArrowRight size={14} />
+          </Link>
         </div>
         {history.length ? (
           <div className="mt-2 overflow-hidden rounded-lg border bg-card">
             {history.map((item) => (
-              <div key={item.id} className="flex min-w-0 items-center gap-3 border-b px-3 py-2 last:border-b-0 hover:bg-muted/40">
+              <div
+                key={item.id}
+                className="flex min-w-0 items-center gap-3 border-b px-3 py-2 last:border-b-0 hover:bg-muted/40"
+              >
                 <FileText size={16} className="shrink-0 text-muted-foreground" />
-                <Link to={'/runs/' + item.id} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline">{taskTitle(item)}</Link>
-                <span className="hidden max-w-32 truncate rounded bg-muted px-2 py-1 text-xs md:inline">{runDocument(item).name}</span>
-                <RunStatusLabel status={item.status}/>
-                <span className="hidden text-xs text-muted-foreground sm:inline">{startedAtLabel(item.createdAt)}</span>
-                <span className="hidden text-xs tabular-nums text-muted-foreground lg:inline">{durationLabel(item)}</span>
-                <RunActions run={item} onError={setError}/>
+                <Link
+                  to={'/runs/' + item.id}
+                  className="min-w-0 flex-1 truncate text-sm font-medium hover:underline"
+                >
+                  {taskTitle(item)}
+                </Link>
+                <span className="hidden max-w-32 truncate rounded bg-muted px-2 py-1 text-xs md:inline">
+                  {runDocument(item).name}
+                </span>
+                <RunStatusLabel status={item.status} />
+                <span className="hidden text-xs text-muted-foreground sm:inline">
+                  {startedAtLabel(item.createdAt)}
+                </span>
+                <span className="hidden text-xs tabular-nums text-muted-foreground lg:inline">
+                  {durationLabel(item)}
+                </span>
+                <RunActions run={item} onError={setError} />
               </div>
             ))}
           </div>
         ) : (
-          <p className="mt-2 rounded-lg border bg-card p-5 text-center text-sm text-muted-foreground">暂无运行记录</p>
+          <p className="mt-2 rounded-lg border bg-card p-5 text-center text-sm text-muted-foreground">
+            暂无运行记录
+          </p>
         )}
       </section>
       {draft && (
         <GenerateDialog
           open
-          onOpenChange={(open) => { if (!open) setDraft(null) }}
+          onOpenChange={(open) => {
+            if (!open) setDraft(null)
+          }}
           initialPrompt={prompt}
           initialDraft={draft}
           onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
@@ -168,7 +263,9 @@ export function Home() {
         <TemplateDialog
           open
           initialTemplate={preview}
-          onOpenChange={(open) => { if (!open) setPreview(null) }}
+          onOpenChange={(open) => {
+            if (!open) setPreview(null)
+          }}
           onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
         />
       )}
@@ -176,7 +273,9 @@ export function Home() {
         <TaskInputDialog
           open
           title={run.title}
-          onOpenChange={(open) => { if (!open) setRun(null) }}
+          onOpenChange={(open) => {
+            if (!open) setRun(null)
+          }}
           onRun={async (input) => navigate('/runs/' + (await runs.startTemplate(run.id, input)).id)}
         />
       )}

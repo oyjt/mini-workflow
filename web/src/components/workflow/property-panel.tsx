@@ -147,96 +147,103 @@ function BusinessConfig({
   const parents = nodes.filter((n) => edges.some((e) => e.source === n.id && e.target === node.id))
   if (type === 'agent') {
     const config = agentConfigSchema.safeParse(value ?? {}).data ?? agentConfigSchema.parse({})
-    if (tab === 'io') return (
-      <div className="space-y-3">
-        <JsonField
-          label="字段绑定 (JSON)"
-          value={config.bindings}
-          onCommit={(bindings) => setConfig(agentConfigSchema.parse({ ...config, bindings }))}
-        />
-        <p className="text-xs text-muted-foreground">
-          例：[
-          {JSON.stringify({ name: 'draft', source: 'upstream', nodeId: 'writer', path: ['text'] })}
-          ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
-        </p>
-        <JsonField
-          label="结构化输出字段 (JSON)"
-          value={config.outputFields}
-          onCommit={(outputFields) =>
-            setConfig(agentConfigSchema.parse({ ...config, outputFields }))
-          }
-        />
-        <p className="text-xs text-muted-foreground">
-          字段为 name、description；留空输出普通文本。
-        </p>
-        <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
-          未配置字段绑定时，工作流输入及已激活的直接上游输出自动传入 Agent。
-          {!!parents.length && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {parents.map((parent) => (
-                <span key={parent.id} className="rounded border bg-card px-1.5 py-0.5">
-                  {parent.data.meta.title}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    )
-    if (tab === 'advanced') return (
-      <div className="space-y-3">
-        <label className="block text-xs">
-          节点每次调用输出 Token 上限
-          <input
-            aria-label="输出 Token 上限"
-            type="number"
-            min={128}
-            max={32000}
-            className={control + ' mt-1'}
-            value={config.maxOutputTokens ?? ''}
-            onChange={(e) =>
-              setConfig({
-                ...config,
-                maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
-              })
+    if (tab === 'io')
+      return (
+        <div className="space-y-3">
+          <JsonField
+            label="字段绑定 (JSON)"
+            value={config.bindings}
+            onCommit={(bindings) => setConfig(agentConfigSchema.parse({ ...config, bindings }))}
+          />
+          <p className="text-xs text-muted-foreground">
+            例：[
+            {JSON.stringify({
+              name: 'draft',
+              source: 'upstream',
+              nodeId: 'writer',
+              path: ['text'],
+            })}
+            ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
+          </p>
+          <JsonField
+            label="结构化输出字段 (JSON)"
+            value={config.outputFields}
+            onCommit={(outputFields) =>
+              setConfig(agentConfigSchema.parse({ ...config, outputFields }))
             }
           />
-        </label>
-        <label className="block text-xs">
-          最大工具循环步数
-          <input
-            aria-label="最大工具循环步数"
-            className={control + ' mt-1'}
-            type="number"
-            min={1}
-            max={8}
-            value={config.maxSteps}
-            onChange={(e) => setConfig({ ...config, maxSteps: Number(e.target.value) })}
-          />
-        </label>
-        <label className="flex items-start gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={config.allowReadWebpage}
-            disabled={config.role === 'reviewer'}
-            onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
-          />{' '}
-          允许读取用户输入的公开网页（只读）
-        </label>
-        <label className="flex items-start gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={config.allowWebSearch}
-            disabled={config.role === 'reviewer'}
-            onChange={(e) => setConfig({ ...config, allowWebSearch: e.target.checked })}
-          />
-          启用模型原生联网搜索（服务商须支持）
-        </label>
-        <p className="text-[11px] text-muted-foreground">
-          使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。
-        </p>
-      </div>
-    )
+          <p className="text-xs text-muted-foreground">
+            字段为 name、description；留空输出普通文本。
+          </p>
+          <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
+            未配置字段绑定时，工作流输入及已激活的直接上游输出自动传入 Agent。
+            {!!parents.length && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {parents.map((parent) => (
+                  <span key={parent.id} className="rounded border bg-card px-1.5 py-0.5">
+                    {parent.data.meta.title}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    if (tab === 'advanced')
+      return (
+        <div className="space-y-3">
+          <label className="block text-xs">
+            节点每次调用输出 Token 上限
+            <input
+              aria-label="输出 Token 上限"
+              type="number"
+              min={128}
+              max={32000}
+              className={control + ' mt-1'}
+              value={config.maxOutputTokens ?? ''}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
+                })
+              }
+            />
+          </label>
+          <label className="block text-xs">
+            最大工具循环步数
+            <input
+              aria-label="最大工具循环步数"
+              className={control + ' mt-1'}
+              type="number"
+              min={1}
+              max={8}
+              value={config.maxSteps}
+              onChange={(e) => setConfig({ ...config, maxSteps: Number(e.target.value) })}
+            />
+          </label>
+          <label className="flex items-start gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={config.allowReadWebpage}
+              disabled={config.role === 'reviewer'}
+              onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
+            />{' '}
+            允许读取用户输入的公开网页（只读）
+          </label>
+          <label className="flex items-start gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={config.allowWebSearch}
+              disabled={config.role === 'reviewer'}
+              onChange={(e) => setConfig({ ...config, allowWebSearch: e.target.checked })}
+            />
+            启用模型原生联网搜索（服务商须支持）
+          </label>
+          <p className="text-[11px] text-muted-foreground">
+            使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。
+          </p>
+        </div>
+      )
     return (
       <div className="space-y-3">
         <label className="block text-xs">
@@ -267,18 +274,39 @@ function BusinessConfig({
           <p className="text-xs font-medium">Skills（方法）</p>
           <div className="flex flex-wrap gap-1">
             {config.skills.map((id) => (
-              <button key={id} type="button" aria-label={'移除技能 ' + skills[id].label} onClick={() => setConfig({ ...config, skills: config.skills.filter((value) => value !== id) })} className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs">
+              <button
+                key={id}
+                type="button"
+                aria-label={'移除技能 ' + skills[id].label}
+                onClick={() =>
+                  setConfig({ ...config, skills: config.skills.filter((value) => value !== id) })
+                }
+                className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs"
+              >
                 {skills[id].label} <X size={12} />
               </button>
             ))}
             <details className="relative">
-              <summary className="cursor-pointer list-none rounded border px-2 py-1 text-xs">＋ 添加</summary>
+              <summary className="cursor-pointer list-none rounded border px-2 py-1 text-xs">
+                ＋ 添加
+              </summary>
               <div className="mt-1 space-y-2 rounded-md border bg-card p-2">
                 {Object.entries(skills).map(([id, item]) => {
                   const skill = skillSchema.parse(id)
                   return (
                     <label key={id} className="flex items-center gap-2 text-xs">
-                      <input type="checkbox" checked={config.skills.includes(skill)} onChange={(e) => setConfig({ ...config, skills: e.target.checked ? [...config.skills, skill] : config.skills.filter((v) => v !== skill) })} />
+                      <input
+                        type="checkbox"
+                        checked={config.skills.includes(skill)}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            skills: e.target.checked
+                              ? [...config.skills, skill]
+                              : config.skills.filter((v) => v !== skill),
+                          })
+                        }
+                      />
                       {item.label}
                     </label>
                   )
@@ -321,9 +349,15 @@ function BusinessConfig({
     return (
       <section className="space-y-2 text-xs">
         <h3 className="font-semibold">直接上游输入</h3>
-        {parents.length ? parents.map((parent) => (
-          <div key={parent.id} className="rounded-md border p-2">{parent.data.meta.title}</div>
-        )) : <p className="text-muted-foreground">由工作流任务输入提供。</p>}
+        {parents.length ? (
+          parents.map((parent) => (
+            <div key={parent.id} className="rounded-md border p-2">
+              {parent.data.meta.title}
+            </div>
+          ))
+        ) : (
+          <p className="text-muted-foreground">由工作流任务输入提供。</p>
+        )}
         <p className="text-muted-foreground">{palette[type].description}</p>
       </section>
     )
@@ -579,83 +613,103 @@ function NodeProperties({ node }: { node: StudioNode }) {
   return (
     <div>
       <div className="flex border-b text-xs">
-        {([['basic', '基础配置'], ['io', '输入输出'], ['advanced', '高级']] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={'flex-1 border-b-2 px-1 py-2 font-medium ' + (tab === key ? 'border-foreground' : 'border-transparent text-muted-foreground')}>{label}</button>
+        {(
+          [
+            ['basic', '基础配置'],
+            ['io', '输入输出'],
+            ['advanced', '高级'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={tab === key}
+            onClick={() => setTab(key)}
+            className={
+              'flex-1 border-b-2 px-1 py-2 font-medium ' +
+              (tab === key ? 'border-foreground' : 'border-transparent text-muted-foreground')
+            }
+          >
+            {label}
+          </button>
         ))}
       </div>
       <div className="space-y-3 p-3">
         {tab === 'basic' && (
-      <label className="block text-xs font-medium">
-        节点名称
-        <input
-          aria-label="节点名称"
-          className={control + ' mt-1'}
-          value={meta.title}
-          onChange={(e) => update(node.id, definition, { ...meta, title: e.target.value })}
-        />
-      </label>
+          <label className="block text-xs font-medium">
+            节点名称
+            <input
+              aria-label="节点名称"
+              className={control + ' mt-1'}
+              value={meta.title}
+              onChange={(e) => update(node.id, definition, { ...meta, title: e.target.value })}
+            />
+          </label>
         )}
         {tab === 'advanced' && (
           <>
-      <div className="text-[11px] text-muted-foreground break-all">ID: {node.id}</div>
-      <label className="block text-xs font-medium">
-        汇合规则
-        <select
-          aria-label="汇合规则"
-          className={control + ' mt-1'}
-          value={definition.join ?? 'all_success'}
-          onChange={(e) => setDef({ join: joinRuleSchema.parse(e.target.value) })}
-        >
-          {joinRuleSchema.options.map((j) => (
-            <option key={j}>{j}</option>
-          ))}
-        </select>
-      </label>
-      {definition.kind !== 'approval' && (
-        <>
-          <label className="block text-xs font-medium">
-            超时（毫秒）
-            <input
-              aria-label="超时（毫秒）"
-              className={control + ' mt-1'}
-              type="number"
-              min="1"
-              value={definition.timeoutMs ?? ''}
-              onChange={(e) =>
-                setDef({ timeoutMs: e.target.value ? Number(e.target.value) : undefined })
-              }
-            />
-          </label>
-          {meta.type !== 'agent' && meta.type !== 'verify' && (
-            <>
-              <label className="flex items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  checked={definition.idempotent ?? false}
-                  onChange={(e) => setDef({ idempotent: e.target.checked })}
-                />
-                执行器可安全重试（幂等）
-              </label>
-              <JsonField
-                key={node.id + 'retry'}
-                label="重试策略 (JSON)"
-                value={definition.retry ?? null}
-                onCommit={(value) => {
-                  const parsed = nodeSchema.parse({ ...definition, retry: value ?? undefined })
-                  setDef({ retry: parsed.retry })
-                }}
-              />
-            </>
-          )}
+            <div className="text-[11px] text-muted-foreground break-all">ID: {node.id}</div>
+            <label className="block text-xs font-medium">
+              汇合规则
+              <select
+                aria-label="汇合规则"
+                className={control + ' mt-1'}
+                value={definition.join ?? 'all_success'}
+                onChange={(e) => setDef({ join: joinRuleSchema.parse(e.target.value) })}
+              >
+                {joinRuleSchema.options.map((j) => (
+                  <option key={j}>{j}</option>
+                ))}
+              </select>
+            </label>
+            {definition.kind !== 'approval' && (
+              <>
+                <label className="block text-xs font-medium">
+                  超时（毫秒）
+                  <input
+                    aria-label="超时（毫秒）"
+                    className={control + ' mt-1'}
+                    type="number"
+                    min="1"
+                    value={definition.timeoutMs ?? ''}
+                    onChange={(e) =>
+                      setDef({ timeoutMs: e.target.value ? Number(e.target.value) : undefined })
+                    }
+                  />
+                </label>
+                {meta.type !== 'agent' && meta.type !== 'verify' && (
+                  <>
+                    <label className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={definition.idempotent ?? false}
+                        onChange={(e) => setDef({ idempotent: e.target.checked })}
+                      />
+                      执行器可安全重试（幂等）
+                    </label>
+                    <JsonField
+                      key={node.id + 'retry'}
+                      label="重试策略 (JSON)"
+                      value={definition.retry ?? null}
+                      onCommit={(value) => {
+                        const parsed = nodeSchema.parse({
+                          ...definition,
+                          retry: value ?? undefined,
+                        })
+                        setDef({ retry: parsed.retry })
+                      }}
+                    />
+                  </>
+                )}
 
-          <JsonField
-            key={node.id + 'config'}
-            label="节点配置 (JSON)"
-            value={definition.config ?? null}
-            onCommit={(value) => setDef({ config: z.json().parse(value) })}
-          />
-        </>
-      )}
+                <JsonField
+                  key={node.id + 'config'}
+                  label="节点配置 (JSON)"
+                  value={definition.config ?? null}
+                  onCommit={(value) => setDef({ config: z.json().parse(value) })}
+                />
+              </>
+            )}
           </>
         )}
         {definition.kind !== 'approval' && (
@@ -672,15 +726,15 @@ function NodeProperties({ node }: { node: StudioNode }) {
           />
         )}
         {tab === 'advanced' && (
-      <Button
-        size="sm"
-        variant="outline"
-        className="w-full text-destructive"
-        onClick={() => useEditorStore.getState().remove(node.id)}
-      >
-        <Trash2 size={15} />
-        删除节点
-      </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full text-destructive"
+            onClick={() => useEditorStore.getState().remove(node.id)}
+          >
+            <Trash2 size={15} />
+            删除节点
+          </Button>
         )}
       </div>
     </div>
@@ -724,14 +778,29 @@ export function PropertyPanel({ onClose }: { onClose?: () => void }) {
       <header className="flex items-center gap-2 border-b p-3">
         <Icon size={16} className="shrink-0 text-violet-600" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {node ? node.data.meta.title + ' (' + palette[node.data.meta.type].label + ')' : edge ? '连线属性' : '属性'}
+          {node
+            ? node.data.meta.title + ' (' + palette[node.data.meta.type].label + ')'
+            : edge
+              ? '连线属性'
+              : '属性'}
         </h2>
-        {onClose && <button type="button" className="rounded p-1 hover:bg-muted" aria-label="关闭属性面板" onClick={onClose}><X size={15} /></button>}
+        {onClose && (
+          <button
+            type="button"
+            className="rounded p-1 hover:bg-muted"
+            aria-label="关闭属性面板"
+            onClick={onClose}
+          >
+            <X size={15} />
+          </button>
+        )}
       </header>
       {node ? (
         <NodeProperties key={node.id} node={node} />
       ) : edge ? (
-        <div className="p-3"><EdgeProperties key={edge.id} edge={edge} /></div>
+        <div className="p-3">
+          <EdgeProperties key={edge.id} edge={edge} />
+        </div>
       ) : (
         <div className="m-3 rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
           选择节点或连线以配置属性

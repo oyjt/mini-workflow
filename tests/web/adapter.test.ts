@@ -5,6 +5,7 @@ import { useEditorStore } from '../../web/src/stores/editor-store.ts'
 describe('图编辑领域适配', () => {
   it('保留完整定义、条件、重试、位置及视口，忽略临时状态', () => {
     const doc = emptyDocument('example')
+    expect(doc.layout.direction).toBe('TB')
     doc.definition.nodes.splice(1, 0, {
       ...defaultNode('task', 'task'),
       retry: { maxAttempts: 3 },
@@ -21,7 +22,9 @@ describe('图编辑领域适配', () => {
     flow.nodes[0]!.selected = true
     flow.nodes[0]!.dragging = true
     flow.nodes[0]!.measured = { width: 100, height: 100 }
-    expect(fromFlow('example', doc.name, 0, flow, 'LR')).toEqual(doc)
+    expect(fromFlow('example', doc.name, 0, flow, doc.layout.direction ?? 'TB')).toEqual(doc)
+    const horizontal = { ...doc, layout: { ...doc.layout, direction: 'LR' as const } }
+    expect(fromFlow('example', doc.name, 0, toFlow(horizontal), 'LR')).toEqual(horizontal)
     expect(validateDocument(doc).definition.edges[0]?.when).toEqual({
       op: 'exists',
       path: ['input'],
@@ -60,7 +63,7 @@ describe('图编辑领域适配', () => {
     ]
     const f = toFlow(doc)
     expect(f.edges.map((e) => e.sourceHandle)).toEqual(['true', 'false'])
-    expect(validateDocument(fromFlow('condition', doc.name, 0, f, 'LR')).definition.edges).toEqual(
+    expect(validateDocument(fromFlow('condition', doc.name, 0, f, doc.layout.direction ?? 'TB')).definition.edges).toEqual(
       doc.definition.edges,
     )
     doc.definition.edges[0] = { from: 'c', to: 'yes' }

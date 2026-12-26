@@ -187,21 +187,61 @@ function EditorContent() {
           <Save size={15} /> 保存
         </Button>
         <div className="relative">
-          <Button size="icon-sm" variant="outline" aria-label="更多操作" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label="更多操作"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+          >
             <MoreHorizontal size={18} />
           </Button>
           {moreOpen && (
             <div className="absolute top-10 right-0 z-50 w-40 space-y-1 rounded-lg border bg-card p-1.5 shadow-lg">
-              <Button size="sm" variant="ghost" className="w-full justify-start" onClick={() => { validate(); setMoreOpen(false) }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => {
+                  validate()
+                  setMoreOpen(false)
+                }}
+              >
                 <CheckCircle2 size={15} /> 校验
               </Button>
-              <Button size="sm" variant="ghost" className="w-full justify-start" onClick={() => { exportDocument(useEditorStore.getState().document()); setMoreOpen(false) }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => {
+                  exportDocument(useEditorStore.getState().document())
+                  setMoreOpen(false)
+                }}
+              >
                 导出
               </Button>
-              <Button size="sm" variant="ghost" aria-label="复制节点" className="w-full justify-start" onClick={() => { useEditorStore.getState().copy(); setMoreOpen(false) }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="复制节点"
+                className="w-full justify-start"
+                onClick={() => {
+                  useEditorStore.getState().copy()
+                  setMoreOpen(false)
+                }}
+              >
                 <Copy size={16} /> 复制节点
               </Button>
-              <Button size="sm" variant="ghost" aria-label="粘贴节点" className="w-full justify-start" onClick={() => { useEditorStore.getState().paste(); setMoreOpen(false) }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="粘贴节点"
+                className="w-full justify-start"
+                onClick={() => {
+                  useEditorStore.getState().paste()
+                  setMoreOpen(false)
+                }}
+              >
                 <Clipboard size={16} /> 粘贴节点
               </Button>
             </div>
@@ -216,7 +256,12 @@ function EditorContent() {
               key={tab}
               aria-pressed={activeTab === tab}
               onClick={() => setActiveTab(tab)}
-              className={'border-b-2 px-4 py-2 font-medium ' + (activeTab === tab ? 'border-foreground' : 'border-transparent text-muted-foreground')}
+              className={
+                'border-b-2 px-4 py-2 font-medium ' +
+                (activeTab === tab
+                  ? 'border-foreground'
+                  : 'border-transparent text-muted-foreground')
+              }
             >
               {tab === 'edit' ? '编辑' : '运行记录'}
             </button>
@@ -224,72 +269,111 @@ function EditorContent() {
         </div>
         {activeTab === 'edit' && (
           <div className="flex flex-wrap items-center gap-1 py-1">
-            <Button title="撤销 (Ctrl+Z)" aria-label="撤销" variant="ghost" size="icon-sm" disabled={!undoCount} onClick={() => useEditorStore.getState().undo()}>
+            <Button
+              title="撤销 (Ctrl+Z)"
+              aria-label="撤销"
+              variant="ghost"
+              size="icon-sm"
+              disabled={!undoCount}
+              onClick={() => useEditorStore.getState().undo()}
+            >
               <Undo2 size={15} />
             </Button>
-            <Button title="重做 (Ctrl+Shift+Z)" aria-label="重做" variant="ghost" size="icon-sm" disabled={!redoCount} onClick={() => useEditorStore.getState().redo()}>
+            <Button
+              title="重做 (Ctrl+Shift+Z)"
+              aria-label="重做"
+              variant="ghost"
+              size="icon-sm"
+              disabled={!redoCount}
+              onClick={() => useEditorStore.getState().redo()}
+            >
               <Redo2 size={15} />
             </Button>
             <label className="flex items-center gap-1 text-xs">
               <LayoutGrid size={14} />
-              <select aria-label="自动布局" className="rounded-md border px-1.5 py-1 text-xs" value="" onChange={(e) => { if (e.target.value === 'LR' || e.target.value === 'TB') autoLayout(e.target.value) }}>
+              <select
+                aria-label="自动布局"
+                className="rounded-md border px-1.5 py-1 text-xs"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value === 'LR' || e.target.value === 'TB') autoLayout(e.target.value)
+                }}
+              >
                 <option value="">自动布局</option>
                 <option value="LR">从左向右</option>
                 <option value="TB">从上向下</option>
               </select>
             </label>
-            <select aria-label="布局间距" title="布局间距" value={spacing} onChange={(e) => setSpacing(e.target.value)} className="rounded-md border px-1.5 py-1 text-xs">
+            <select
+              aria-label="布局间距"
+              title="布局间距"
+              value={spacing}
+              onChange={(e) => setSpacing(e.target.value)}
+              className="rounded-md border px-1.5 py-1 text-xs"
+            >
               <option value="compact">紧凑</option>
               <option value="normal">标准</option>
               <option value="wide">宽松</option>
             </select>
-            <Button aria-label="切换节点面板" title="切换节点面板" variant="ghost" size="icon-sm" onClick={() => setLeft((v) => !v)}>
+            <Button
+              aria-label="切换节点面板"
+              title="切换节点面板"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setLeft((v) => !v)}
+            >
               <PanelLeftClose size={15} />
             </Button>
-            <Button aria-label="切换属性面板" title="切换属性面板" variant="ghost" size="icon-sm" onClick={() => setRight((v) => !v)}>
+            <Button
+              aria-label="切换属性面板"
+              title="切换属性面板"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setRight((v) => !v)}
+            >
               <PanelRightClose size={15} />
             </Button>
           </div>
         )}
       </div>
       {activeTab === 'edit' ? (
-      <div className="min-h-0 flex-1">
-        <Group orientation="horizontal">
-          {left && (
-            <>
-              <Panel id="palette" defaultSize="180px" minSize="145px" maxSize="300px">
-                <div className="h-full overflow-hidden bg-card">
-                  <NodePalette />
-                </div>
-              </Panel>
-              <Separator className="w-px bg-border hover:bg-primary/40" />
-            </>
-          )}
-          <Panel id="canvas" minSize="240px">
-            <div ref={canvasRef} className="relative h-full min-w-0 bg-background">
-              <WorkflowCanvas />
-              {error && (
-                <div
-                  role="status"
-                  className="absolute bottom-4 left-4 max-w-[80%] rounded-md border bg-card px-4 py-2 text-xs shadow"
-                >
-                  {error}
-                </div>
-              )}
-            </div>
-          </Panel>
-          {right && (
-            <>
-              <Separator className="w-px bg-border hover:bg-primary/40" />
-              <Panel id="properties" defaultSize="330px" minSize="240px" maxSize="480px">
-                <div className="h-full overflow-hidden bg-card">
-                  <PropertyPanel onClose={() => setRight(false)} />
-                </div>
-              </Panel>
-            </>
-          )}
-        </Group>
-      </div>
+        <div className="min-h-0 flex-1">
+          <Group orientation="horizontal">
+            {left && (
+              <>
+                <Panel id="palette" defaultSize="180px" minSize="145px" maxSize="300px">
+                  <div className="h-full overflow-hidden bg-card">
+                    <NodePalette />
+                  </div>
+                </Panel>
+                <Separator className="w-px bg-border hover:bg-primary/40" />
+              </>
+            )}
+            <Panel id="canvas" minSize="240px">
+              <div ref={canvasRef} className="relative h-full min-w-0 bg-background">
+                <WorkflowCanvas />
+                {error && (
+                  <div
+                    role="status"
+                    className="absolute bottom-4 left-4 max-w-[80%] rounded-md border bg-card px-4 py-2 text-xs shadow"
+                  >
+                    {error}
+                  </div>
+                )}
+              </div>
+            </Panel>
+            {right && (
+              <>
+                <Separator className="w-px bg-border hover:bg-primary/40" />
+                <Panel id="properties" defaultSize="330px" minSize="240px" maxSize="480px">
+                  <div className="h-full overflow-hidden bg-card">
+                    <PropertyPanel onClose={() => setRight(false)} />
+                  </div>
+                </Panel>
+              </>
+            )}
+          </Group>
+        </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto bg-card">
           <EditorRecentRun workflowId={editingId} />

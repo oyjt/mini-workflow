@@ -17,7 +17,13 @@ export function NodePalette() {
     <section className="h-full overflow-auto p-3">
       <header className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">节点</h2>
-        <button type="button" aria-label="搜索节点" aria-expanded={searchOpen} className="rounded p-1 hover:bg-muted" onClick={() => setSearchOpen((open) => !open)}>
+        <button
+          type="button"
+          aria-label="搜索节点"
+          aria-expanded={searchOpen}
+          className="rounded p-1 hover:bg-muted"
+          onClick={() => setSearchOpen((open) => !open)}
+        >
           <Search size={15} />
         </button>
       </header>
@@ -35,11 +41,10 @@ export function NodePalette() {
           <h3 className="mb-2 text-[11px] font-semibold text-muted-foreground">{group.label}</h3>
           <div className="space-y-2">
             {group.types
-              .filter(
-                (type) =>
-                  (palette[type].label + palette[type].description + type)
-                    .toLowerCase()
-                    .includes(search.toLowerCase()),
+              .filter((type) =>
+                (palette[type].label + palette[type].description + type)
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
               )
               .map((type) => {
                 const Icon = icons[type]
@@ -64,12 +69,24 @@ export function NodePalette() {
                     className="flex w-full items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-left text-xs hover:border-foreground/30 hover:bg-muted/40"
                     title={palette[type].description}
                   >
-                    <Icon size={15} className={'shrink-0 ' + ({
-                      start: 'text-emerald-600', end: 'text-red-500', agent: 'text-violet-600',
-                      verify: 'text-emerald-600', 'read-webpage': 'text-blue-600',
-                      approval: 'text-amber-600', task: 'text-muted-foreground', script: 'text-muted-foreground',
-                      condition: 'text-muted-foreground', 'demo-agent': 'text-muted-foreground',
-                    }[type])} />
+                    <Icon
+                      size={15}
+                      className={
+                        'shrink-0 ' +
+                        {
+                          start: 'text-emerald-600',
+                          end: 'text-red-500',
+                          agent: 'text-violet-600',
+                          verify: 'text-emerald-600',
+                          'read-webpage': 'text-blue-600',
+                          approval: 'text-amber-600',
+                          task: 'text-muted-foreground',
+                          script: 'text-muted-foreground',
+                          condition: 'text-muted-foreground',
+                          'demo-agent': 'text-muted-foreground',
+                        }[type]
+                      }
+                    />
                     <span className="font-medium">{palette[type].label}</span>
                   </button>
                 )

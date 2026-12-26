@@ -75,26 +75,32 @@ const WorkflowNode = memo(function WorkflowNode({ data, selected }: NodeProps<St
   const src = direction === 'TB' ? Position.Bottom : Position.Right
   const tgt = direction === 'TB' ? Position.Top : Position.Left
   return (
-    <div
-      className="relative w-54"
-      aria-label={meta.title}
-    >
+    <div className="relative w-54" aria-label={meta.title}>
       {meta.type !== 'start' && <Handle id="in" type="target" position={tgt} style={portStyle} />}
-      <div className={
-        'mx-auto flex items-center gap-2.5 border px-3 py-2.5 shadow-sm transition-shadow ' +
-        (meta.type === 'start' || meta.type === 'end' ? 'w-36 justify-center rounded-full ' : 'w-full rounded-lg ') +
-        nodeAccent[meta.type] +
-        (selected ? ' ring-2 ring-violet-500/50 shadow-md' : '')
-      }>
+      <div
+        className={
+          'mx-auto flex items-center gap-2.5 border px-3 py-2.5 shadow-sm transition-shadow ' +
+          (meta.type === 'start' || meta.type === 'end'
+            ? 'w-36 justify-center rounded-full '
+            : 'w-full rounded-lg ') +
+          nodeAccent[meta.type] +
+          (selected ? ' ring-2 ring-violet-500/50 shadow-md' : '')
+        }
+      >
         <Icon size={19} className="shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-foreground">{meta.title}</div>
           {!['start', 'end'].includes(meta.type) && (
-            <div className="truncate text-[11px] text-muted-foreground">{palette[meta.type].description}</div>
+            <div className="truncate text-[11px] text-muted-foreground">
+              {palette[meta.type].description}
+            </div>
           )}
         </div>
         {s && StatusIcon && (
-          <span title={s.label} className={'flex shrink-0 items-center gap-1 text-[11px] ' + s.className}>
+          <span
+            title={s.label}
+            className={'flex shrink-0 items-center gap-1 text-[11px] ' + s.className}
+          >
             <StatusIcon size={14} className={status === 'running' ? 'animate-spin' : ''} />
             <span className="sr-only">{s.label}</span>
           </span>
