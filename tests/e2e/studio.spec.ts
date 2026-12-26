@@ -261,6 +261,7 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   const url = page.url()
   await node(page, 'verify').click()
+  await page.getByText('高级 JSON 配置', { exact: true }).click()
   const list = page.getByLabel('断言列表 (JSON)')
   await list.fill(JSON.stringify([{ label: '必须有缺失字段', path: ['missing'], op: 'exists' }]))
   await list.blur()

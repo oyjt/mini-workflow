@@ -144,6 +144,46 @@ export function edgeHandle(edge: EdgeDefinition, type: StudioNodeType): string {
     ? String(edge.when.value)
     : 'out'
 }
+/** 属性编辑和整图校验共用直接上游字段规则，未完成画布也可检查本节点。 */
+export function validateAgentBindings(
+  nodeId: string,
+  config: z.infer<typeof agentConfigSchema>,
+  nodes: NodeDefinition[],
+  edges: EdgeDefinition[],
+) {
+  for (const binding of config.bindings) {
+    if (binding.source !== 'upstream') continue
+    const parent = nodes.find((node) => node.id === binding.nodeId)
+    if (!parent || !edges.some((e) => e.from === binding.nodeId && e.to === nodeId))
+      throw Error('变量必须引用直接上游节点：' + binding.name)
+    if (parent.executor === 'agent' && binding.path.length) {
+      const key = binding.path[0]
+      if (
+        ![
+          'text',
+          'structured',
+          'finishReason',
+          'steps',
+          'model',
+          'role',
+          'usage',
+          'tools',
+          'toolResults',
+        ].includes(String(key))
+      )
+        throw Error('未知 Agent 输出字段：' + binding.name)
+      if (key === 'structured') {
+        const fields = agentConfigSchema.parse(parent.config ?? {}).outputFields
+        if (
+          !fields.length ||
+          (binding.path.length > 1 && !fields.some((field) => field.name === binding.path[1])) ||
+          binding.path.length > 2
+        )
+          throw Error('未知结构化输出字段：' + binding.name)
+      }
+    }
+  }
+}
 /** 后端保存与前端运行前共用校验；不允许布局引用其他节点。 */
 export function validateDocument(input: unknown): ParsedDocument {
   const doc = documentSchema.parse(input)
@@ -171,42 +211,7 @@ export function validateDocument(input: unknown): ParsedDocument {
     }
     if (m.type === 'agent') {
       const config = agentConfigSchema.parse(n.config ?? {})
-      for (const binding of config.bindings) {
-        if (binding.source !== 'upstream') continue
-        const parent = doc.definition.nodes.find((node) => node.id === binding.nodeId)
-        if (
-          !parent ||
-          !doc.definition.edges.some((e) => e.from === binding.nodeId && e.to === n.id)
-        )
-          throw Error('变量必须引用直接上游节点：' + binding.name)
-        if (parent.executor === 'agent' && binding.path.length) {
-          const key = binding.path[0]
-          if (
-            ![
-              'text',
-              'structured',
-              'finishReason',
-              'steps',
-              'model',
-              'role',
-              'usage',
-              'tools',
-              'toolResults',
-            ].includes(String(key))
-          )
-            throw Error('未知 Agent 输出字段：' + binding.name)
-          if (key === 'structured') {
-            const fields = agentConfigSchema.parse(parent.config ?? {}).outputFields
-            if (
-              !fields.length ||
-              (binding.path.length > 1 &&
-                !fields.some((field) => field.name === binding.path[1])) ||
-              binding.path.length > 2
-            )
-              throw Error('未知结构化输出字段：' + binding.name)
-          }
-        }
-      }
+      validateAgentBindings(n.id, config, doc.definition.nodes, doc.definition.edges)
       if (n.idempotent || n.retry)
         throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
     }

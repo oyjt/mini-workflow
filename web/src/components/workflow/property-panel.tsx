@@ -4,6 +4,7 @@ import {
   scriptConfigSchema,
   taskConfigSchema,
   palette,
+  validateAgentBindings,
 } from '../../../../studio/document.ts'
 import {
   roles,
@@ -21,6 +22,7 @@ import { z } from 'zod'
 import { conditionSchema, joinRuleSchema, nodeSchema } from '../../../../src/schema.ts'
 import { Button } from '../ui/button.tsx'
 import { useEditorStore } from '../../stores/editor-store.ts'
+import { AgentFields, VerifyFields } from './config-fields.tsx'
 import type { StudioNode, StudioEdge } from '../../lib/adapter.ts'
 
 const control = 'w-full rounded-md border bg-background px-2 py-1.5 text-xs'
@@ -50,7 +52,8 @@ function JsonField({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
           try {
-            onCommit(JSON.parse(draft))
+            const parsed = JSON.parse(draft)
+            if (JSON.stringify(parsed) !== JSON.stringify(value ?? null)) onCommit(parsed)
             setError('')
           } catch (e) {
             setError(e instanceof Error ? e.message : '无效 JSON')
@@ -202,34 +205,47 @@ function BusinessConfig({
   const parents = nodes.filter((n) => edges.some((e) => e.source === n.id && e.target === node.id))
   if (type === 'agent') {
     const config = agentConfigSchema.safeParse(value ?? {}).data ?? agentConfigSchema.parse({})
+    const commitAgent = (next: typeof config) => {
+      validateAgentBindings(
+        node.id,
+        next,
+        nodes.map((n) => n.data.definition),
+        edges.map((e) => e.data!.definition),
+      )
+      setConfig(next)
+    }
     if (tab === 'io')
       return (
         <div className="space-y-3">
-          <JsonField
-            label="字段绑定 (JSON)"
-            value={config.bindings}
-            onCommit={(bindings) => setConfig(agentConfigSchema.parse({ ...config, bindings }))}
-          />
-          <p className="text-xs text-muted-foreground">
-            例：[
-            {JSON.stringify({
-              name: 'draft',
-              source: 'upstream',
-              nodeId: 'writer',
-              path: ['text'],
-            })}
-            ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
-          </p>
-          <JsonField
-            label="结构化输出字段 (JSON)"
-            value={config.outputFields}
-            onCommit={(outputFields) =>
-              setConfig(agentConfigSchema.parse({ ...config, outputFields }))
-            }
-          />
-          <p className="text-xs text-muted-foreground">
-            字段为 name、description；留空输出普通文本。
-          </p>
+          <AgentFields config={config} parents={parents} commit={commitAgent} />
+          <details className="space-y-2 rounded border p-2">
+            <summary className="cursor-pointer text-xs font-semibold">高级 JSON 配置</summary>
+            <JsonField
+              label="字段绑定 (JSON)"
+              value={config.bindings}
+              onCommit={(bindings) => commitAgent(agentConfigSchema.parse({ ...config, bindings }))}
+            />
+            <p className="text-xs text-muted-foreground">
+              例：[
+              {JSON.stringify({
+                name: 'draft',
+                source: 'upstream',
+                nodeId: 'writer',
+                path: ['text'],
+              })}
+              ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
+            </p>
+            <JsonField
+              label="结构化输出字段 (JSON)"
+              value={config.outputFields}
+              onCommit={(outputFields) =>
+                commitAgent(agentConfigSchema.parse({ ...config, outputFields }))
+              }
+            />
+            <p className="text-xs text-muted-foreground">
+              字段为 name、description；留空输出普通文本。
+            </p>
+          </details>
           <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
             未配置字段绑定时，工作流输入及已激活的直接上游输出自动传入 Agent。
             {!!parents.length && (
@@ -494,21 +510,25 @@ function BusinessConfig({
             />
           </label>
         )}
+        <VerifyFields config={config} parents={parents} commit={setConfig} />
         {config.mode === 'assert' ? (
           <>
-            <JsonField
-              key={node.id + 'assert'}
-              label="断言列表 (JSON)"
-              value={config.assertions}
-              onCommit={(assertions) =>
-                setConfig(verifyConfigSchema.parse({ ...config, assertions }))
-              }
-            />
-            <p className="text-[11px] text-muted-foreground">
-              每项包含 label、path、op；eq/contains/min_length/max_length 还需 value。path 如
-              [“text”]，空数组代表整体。支持
-              exists、non_empty、eq、contains、min_length、max_length。
-            </p>
+            <details className="space-y-2 rounded border p-2">
+              <summary className="cursor-pointer text-xs font-semibold">高级 JSON 配置</summary>
+              <JsonField
+                key={node.id + 'assert'}
+                label="断言列表 (JSON)"
+                value={config.assertions}
+                onCommit={(assertions) =>
+                  setConfig(verifyConfigSchema.parse({ ...config, assertions }))
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                每项包含 label、path、op；eq/contains/min_length/max_length 还需 value。path 如
+                [“text”]，空数组代表整体。支持
+                exists、non_empty、eq、contains、min_length、max_length。
+              </p>
+            </details>
           </>
         ) : (
           <>
@@ -523,15 +543,20 @@ function BusinessConfig({
               value={config.maxOutputTokens}
               onChange={(maxOutputTokens) => setConfig({ ...config, maxOutputTokens })}
             />
-            <JsonField
-              key={node.id + 'criteria'}
-              label="验收标准 (JSON 字符串数组)"
-              value={config.criteria}
-              onCommit={(criteria) => setConfig(verifyConfigSchema.parse({ ...config, criteria }))}
-            />
-            <p className="text-[11px] text-muted-foreground">
-              独立模型按标准逐项评判并引用证据。验收失败、模型输出错误和调用故障均阻断正常下游。
-            </p>
+            <details className="space-y-2 rounded border p-2">
+              <summary className="cursor-pointer text-xs font-semibold">高级 JSON 配置</summary>
+              <JsonField
+                key={node.id + 'criteria'}
+                label="验收标准 (JSON 字符串数组)"
+                value={config.criteria}
+                onCommit={(criteria) =>
+                  setConfig(verifyConfigSchema.parse({ ...config, criteria }))
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                独立模型按标准逐项评判并引用证据。验收失败、模型输出错误和调用故障均阻断正常下游。
+              </p>
+            </details>
           </>
         )}
       </div>
@@ -741,7 +766,24 @@ function NodeProperties({ node }: { node: StudioNode }) {
                   key={node.id + 'config'}
                   label="节点配置 (JSON)"
                   value={definition.config ?? null}
-                  onCommit={(value) => setDef({ config: z.json().parse(value) })}
+                  onCommit={(value) => {
+                    const data =
+                      meta.type === 'agent'
+                        ? agentConfigSchema.parse(value)
+                        : meta.type === 'verify'
+                          ? verifyConfigSchema.parse(value)
+                          : value
+                    if (meta.type === 'agent') {
+                      const state = useEditorStore.getState()
+                      validateAgentBindings(
+                        node.id,
+                        agentConfigSchema.parse(data),
+                        state.nodes.map((n) => n.data.definition),
+                        state.edges.map((e) => e.data!.definition),
+                      )
+                    }
+                    setDef({ config: z.json().parse(JSON.parse(JSON.stringify(data))) })
+                  }}
                 />
               </>
             )}
