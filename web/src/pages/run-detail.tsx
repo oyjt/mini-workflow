@@ -79,6 +79,26 @@ function VerificationView({ value }: { value: unknown }) {
     </section>
   )
 }
+function downloadArtifact(name: string, value: unknown) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name.replace(/[^a-zA-Z0-9_\-一-龥]/g, '_') + '.txt'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function ToolResultView({ value }: { value: unknown }) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('toolResults' in value) ||
+    !Array.isArray(value.toolResults) ||
+    !value.toolResults.length
+  )
+    return null
+  return <JsonView title="实际工具调用与结果" value={value.toolResults} />
+}
 function OutputView({ title, value }: { title: string; value: unknown }) {
   const text =
     typeof value === 'string'
@@ -369,8 +389,31 @@ function RunDetailContent() {
                   )}
                 </div>
               )}
+              {run.rework?.reused.includes(selected) && (
+                <p className="rounded border p-2 text-xs text-muted-foreground">
+                  复用上一版本冻结产物，未实际执行；不计入本轮 Token 消耗。
+                </p>
+              )}
               <JsonView title="实际输入" value={node.input} />
               <OutputView title="输出 / 产物" value={node.output} />
+              {node.output !== undefined && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadArtifact(meta?.title ?? selected, node.output)}
+                >
+                  下载实际产物
+                </Button>
+              )}
+              <ToolResultView value={node.output ?? node.failure?.detail} />
+              {node.output && typeof node.output === 'object' && 'structured' in node.output && (
+                <JsonView title="结构化字段" value={node.output.structured} />
+              )}
+              {node.failure?.detail &&
+                typeof node.failure.detail === 'object' &&
+                'model' in node.failure.detail && (
+                  <p className="text-xs">模型：{String(node.failure.detail.model)}</p>
+                )}
               <JsonView title="节点配置" value={def.config} />
               <JsonView title="执行尝试" value={node.attemptHistory} />
               {node.status === 'waiting_approval' && (
@@ -476,6 +519,38 @@ function RunDetailContent() {
                   )}
                 </section>
               )}
+              <section aria-label="产物管理" className="space-y-2">
+                <h3 className="text-xs font-semibold">实际产物</h3>
+                {run.definition.nodes
+                  .filter(
+                    (def) => def.executor === 'agent' && run.nodes[def.id]?.output !== undefined,
+                  )
+                  .map((def) => (
+                    <div
+                      key={def.id}
+                      className="flex items-center justify-between gap-2 border rounded p-2"
+                    >
+                      <button
+                        className="text-xs text-primary text-left"
+                        onClick={() => setSelected(def.id)}
+                      >
+                        {doc.meta[def.id]?.title ?? def.id}
+                      </button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          downloadArtifact(
+                            doc.meta[def.id]?.title ?? def.id,
+                            run.nodes[def.id]?.output,
+                          )
+                        }
+                      >
+                        下载
+                      </Button>
+                    </div>
+                  ))}
+              </section>
               {Object.values(run.nodes)
                 .filter((n) => n.status === 'failed')
                 .map((n) => (

@@ -32,7 +32,7 @@ import {
   workflowTemplate,
   type GenerationCategory,
 } from '../studio/templates.ts'
-import type { NodeDefinition, EdgeDefinition } from '../src/types.ts'
+import type { NodeDefinition, EdgeDefinition, JsonValue } from '../src/types.ts'
 import type { NodeMeta } from '../studio/document.ts'
 import type { ExecutorContext } from '../src/types.ts'
 import { inputUrl, readArticle, type ReadArticle } from './webpage.ts'
@@ -313,9 +313,27 @@ export async function executeAgent(
     : undefined
   const allowedUrl = config.allowReadWebpage ? inputUrl(ctx.input) : null
   const observed: ReturnType<typeof measuredUsage>[] = []
+  const toolResults: JsonValue[] = []
   const agent = new ToolLoopAgent({
     onStepEnd: (step) => {
       observed.push(measuredUsage(step.usage))
+      for (const part of step.content) {
+        if (part.type === 'tool-result') {
+          const result = z.json().safeParse(part.output)
+          toolResults.push({
+            id: part.toolCallId,
+            name: part.toolName,
+            status: 'succeeded',
+            ...(result.success ? { output: result.data } : {}),
+          })
+        } else if (part.type === 'tool-error')
+          toolResults.push({
+            id: part.toolCallId,
+            name: part.toolName,
+            status: 'failed',
+            error: '工具执行失败',
+          })
+      }
     },
     model,
     stopWhen: isStepCount(config.maxSteps),
@@ -372,6 +390,7 @@ export async function executeAgent(
         detail: {
           model: modelName(model),
           usagePartial: true,
+          toolResults,
           usage: {
             inputTokens: sum('inputTokens'),
             outputTokens: sum('outputTokens'),
@@ -411,6 +430,7 @@ export async function executeAgent(
     model: modelName(model),
     role: config.role,
     usage: measuredUsage(result.totalUsage),
+    toolResults,
     tools: result.steps.flatMap((step) =>
       step.toolCalls.map((call) => ({ name: call.toolName, id: call.toolCallId })),
     ),

@@ -132,6 +132,7 @@ export const verifyConfigSchema = z.discriminatedUnion('mode', [
   }),
   z.strictObject({
     mode: z.literal('judge'),
+    maxOutputTokens: z.int().min(128).max(32000).optional(),
     source: idSchema.optional(),
     rework: reworkPolicySchema.optional(),
     model: modelIdSchema.optional(),

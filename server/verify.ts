@@ -124,7 +124,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
     const result = await generateText({
       model,
       maxRetries: 0,
-      maxOutputTokens: modelMaxOutputTokens(),
+      maxOutputTokens: Math.min(modelMaxOutputTokens(), config.maxOutputTokens ?? Infinity),
       abortSignal: ctx.signal,
       ...reasoningOptions(),
       system: [

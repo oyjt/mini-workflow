@@ -202,6 +202,9 @@ describe('AI 生成与执行', () => {
     )
     expect(urlRead).toBe('https://example.com/article')
     expect(result.tools).toEqual([{ name: 'read_webpage', id: 'read' }])
+    expect(result.toolResults).toMatchObject([
+      { name: 'read_webpage', id: 'read', status: 'succeeded' },
+    ])
     expect(result.text).toBe('总结完成')
     expect(model.doGenerateCalls).toHaveLength(2)
     expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(12000)

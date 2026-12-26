@@ -402,6 +402,23 @@ function BusinessConfig({
               value={config.model}
               onChange={(model) => setConfig({ ...config, model })}
             />
+            <label className="block text-xs">
+              验收输出 Token 上限
+              <input
+                aria-label="验收输出 Token 上限"
+                className={control + ' mt-1'}
+                type="number"
+                min={128}
+                max={32000}
+                value={config.maxOutputTokens ?? ''}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    maxOutputTokens: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+              />
+            </label>
             <JsonField
               key={node.id + 'criteria'}
               label="验收标准 (JSON 字符串数组)"
