@@ -45,7 +45,7 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 
 const MAX_BYTES = 1_000_000
 const fakeIpMessage =
-  'DNS 返回保留测试地址（可能是代理 Fake-IP）。请配置域名真实 DNS 解析；不会连接保留 IP。可粘贴正文创建新运行。原生搜索并非指定网页正文读取。'
+  'DNS 返回保留测试地址（可能是代理 Fake-IP）。请配置域名真实 DNS 解析；不会连接保留 IP。可粘贴正文创建新运行。Tavily 远程提取与本地网页读取是不同路径。'
 
 /** 只允许 HTTP(S) 公网文章、标准端口，避免内网与凭据访问。 */
 export function webpageUrl(value: string): URL {

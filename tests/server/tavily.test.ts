@@ -21,6 +21,7 @@ it('固定端点、Key 仅服务端、摘要不等于正文、仅提取实际授
           { url, title: '标题', content: '线索' },
           { url: 'http://127.0.0.1', content: '内网' },
         ],
+        usage: { credits: 1 },
       })
     expect(target).toBe('https://api.tavily.com/extract')
     expect(JSON.parse(String(init.body))).toMatchObject({ urls: [url] })
@@ -30,14 +31,19 @@ it('固定端点、Key 仅服务端、摘要不等于正文、仅提取实际授
         { url: 'https://other.example/unrequested', raw_content: '未知' },
       ],
       failed_results: [],
+      usage: { credits: 2 },
     })
   })
   vi.stubGlobal('fetch', request)
   const signal = new AbortController().signal
-  expect(await tavilySearch('公开主题', signal)).toEqual([{ url, title: '标题', summary: '线索' }])
+  expect(await tavilySearch('公开主题', signal)).toEqual({
+    results: [{ url, title: '标题', summary: '线索' }],
+    credits: 1,
+  })
   const result = await tavilyExtract([url], signal)
   expect(result.results).toEqual([{ url, excerpt: '正文'.repeat(2000), shortened: true }])
   expect(result.failed).toEqual([])
+  expect(result.credits).toBe(2)
   expect(request).toHaveBeenCalledTimes(2)
 })
 
@@ -56,7 +62,7 @@ it('免密请求、限流、缺失/失败回执、未授权 URL、取消及超�
   request.mockResolvedValueOnce(
     Response.json({ results: [{ url, raw_content: '正文' }], failed_results: [{ url }] }),
   )
-  expect(await tavilyExtract([url], signal)).toEqual({ results: [], failed: [url] })
+  expect(await tavilyExtract([url], signal)).toEqual({ results: [], failed: [url], credits: null })
   for (const invalid of [
     'http://198.18.1.83',
     'http://127.0.0.1',

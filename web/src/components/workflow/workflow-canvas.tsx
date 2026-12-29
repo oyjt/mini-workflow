@@ -78,7 +78,6 @@ export function WorkflowCanvas({
       // 冗余跨层边仅由显式开关展开，节点选择不改变主流程。
       // 非冗余主线、条件及真实汇合仍完整呈现其实际状态。
       if (!showAll) return []
-      return []
       return [
         {
           ...e,

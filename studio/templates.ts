@@ -183,7 +183,7 @@ export function workflowTemplate(
         'researcher',
         ['source-check'],
         research
-          ? searchEnabled
+          ? searchEnabled || requested.includes('webSearch') || requested.includes('webFetch')
             ? '围绕主题使用 Tavily 搜索公开来源；逐项提炼检索实际返回的依据、出处和缺口；未获得真实检索证据时明确说明未验证，不捏造来源。'
             : '逐项分析用户提供的材料、原文依据和缺口。当前没有通用搜索工具，明确未执行联网检索，不得编造搜索结果。'
           : '核对输入的需求、约束、架构选项及可行性。',
@@ -432,7 +432,14 @@ export function workflowTemplate(
       if (
         remote &&
         !isManualArticleInput(task) &&
-        !/不联网|不要联网|无需联网|禁止联网|offline|no web/i.test(String(task ?? ''))
+        !hasAttachments(task) &&
+        !/不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|只依据材料|仅依据材料|附件|文件内容|读取文件|CSV|attachment|offline|no web|without search/i.test(
+          typeof task === 'string'
+            ? task
+            : task && typeof task === 'object' && 'task' in task
+              ? String(task.task)
+              : '',
+        )
       ) {
         const read = agent(
           'read',
@@ -497,11 +504,13 @@ export function workflowTemplate(
         ...agentConfigSchema.parse(summary.definition.config),
         bindings: [{ name: 'article', source: 'upstream', nodeId: 'read', path: [] }],
       })
+      const localRead = plain('read', 'read-webpage', '读取公开网页')
+      if (remote) localRead.definition.config = { manualOnly: true }
       return {
         name: categoryLabels.knowledge,
         nodes: [
           start,
-          plain('read', 'read-webpage', '读取公开网页'),
+          localRead,
           summary,
           verify('verify', '正文产物断言', {
             mode: 'assert',

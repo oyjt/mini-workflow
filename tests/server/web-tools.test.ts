@@ -103,6 +103,12 @@ it('手动原文在同一正式 DAG 运行，保留真实来源且绝不调用�
   expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain('未独立联网验证')
   expect(manual.nodes.verify?.output).toMatchObject({ passed: true })
   expect(calls).toBe(0)
+  const noNetwork = buildBuiltinDocument('knowledge', false, '不联网，仅粘贴原文')
+  const blocked = await engine.execute(
+    engine.createRun(noNetwork.definition, 'https://example.com article'),
+  )
+  expect(blocked.nodes.read?.failure).toMatchObject({ code: 'input_error' })
+  expect(calls).toBe(0)
   const signal = new AbortController().signal
   for (const value of [
     'https://example.com/article',

@@ -677,8 +677,10 @@ function BusinessConfig({
   if (type === 'read-webpage')
     return (
       <div className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
-        从任务输入的 URL（纯文本链接或 JSON 的 url 字段）读取公开网页正文。输出
-        title、url、text、truncated。无需配置账号。
+        {value && typeof value === 'object' && 'manualOnly' in value && value.manualOnly === true
+          ? '本模板仅处理用户粘贴的原文，不发生联网。'
+          : '从任务输入的 URL（纯文本链接或 JSON 的 url 字段）进行旧本地受限网页读取。'}
+        输出 title、url、text、truncated。
       </div>
     )
   if (type === 'demo-agent')

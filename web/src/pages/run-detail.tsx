@@ -197,6 +197,8 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
           provider: z.literal('tavily'),
           searchRequests: z.number(),
           extractRequests: z.number(),
+          searchCredits: z.number().nullable().optional(),
+          extractCredits: z.number().nullable().optional(),
         })
         .optional(),
       nativeSearch: z
@@ -237,7 +239,11 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
       {data?.network && (
         <p>
           Tavily · 搜索请求 {data.network.searchRequests} 次 · 提取请求{' '}
-          {data.network.extractRequests} 次（实际额度以服务商为准）
+          {data.network.extractRequests} 次 · 搜索 credits{' '}
+          {data.network.searchRequests ? (data.network.searchCredits ?? '未知') : '未请求'} · 提取
+          credits{' '}
+          {data.network.extractRequests ? (data.network.extractCredits ?? '未知') : '未请求'}
+          （未执行的请求不计）
         </p>
       )}
       {data?.nativeSearch && (

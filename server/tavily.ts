@@ -6,6 +6,7 @@ const MAX_BYTES = 1_000_000
 const MAX_RESULTS = 3
 const MAX_EXTRACT = 2
 const MAX_EXCERPT = 4000
+const usageSchema = z.object({ credits: z.number().finite().nonnegative() }).nullish()
 // 固定可信服务入口；用户及模型不能控制请求主机、路径或请求头。
 async function request(path: 'search' | 'extract', body: object, signal: AbortSignal) {
   const key = process.env.TAVILY_API_KEY?.trim()
@@ -102,6 +103,7 @@ export async function tavilySearch(query: string, signal: AbortSignal) {
           content: z.string().optional(),
         }),
       ),
+      usage: z.unknown().optional(),
     })
     .safeParse(
       await request(
@@ -113,6 +115,7 @@ export async function tavilySearch(query: string, signal: AbortSignal) {
           include_answer: false,
           include_raw_content: false,
           include_images: false,
+          include_usage: true,
         },
         signal,
       ),
@@ -132,7 +135,10 @@ export async function tavilySearch(query: string, signal: AbortSignal) {
     }
   }
   if (!result.size) throw new AgentToolError('Tavily 搜索未返回可用公开来源')
-  return [...result.values()]
+  return {
+    results: [...result.values()],
+    credits: usageSchema.safeParse(parsed.data.usage).data?.credits ?? null,
+  }
 }
 
 export async function tavilyExtract(urls: string[], signal: AbortSignal) {
@@ -143,6 +149,7 @@ export async function tavilyExtract(urls: string[], signal: AbortSignal) {
     .object({
       results: z.array(z.object({ url: z.string(), raw_content: z.string().nullish() })),
       failed_results: z.array(z.object({ url: z.string() })).optional(),
+      usage: z.unknown().optional(),
     })
     .safeParse(
       await request(
@@ -151,6 +158,7 @@ export async function tavilyExtract(urls: string[], signal: AbortSignal) {
           urls: [...permitted],
           extract_depth: 'basic',
           format: 'markdown',
+          include_usage: true,
         },
         signal,
       ),
@@ -184,5 +192,6 @@ export async function tavilyExtract(urls: string[], signal: AbortSignal) {
   return {
     results: [...results.values()],
     failed: [...permitted].filter((url) => !results.has(url)),
+    credits: usageSchema.safeParse(parsed.data.usage).data?.credits ?? null,
   }
 }

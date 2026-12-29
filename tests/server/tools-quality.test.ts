@@ -280,6 +280,21 @@ it('自由编排实时事实必须具有可审查的研究、撰写与验收边�
       '查找最新产品资料',
     ),
   ).toThrow(/事实型/)
+  const direct = {
+    ...plan,
+    nodes: plan.nodes.map((n) => (n.id === 'facts' ? { ...n, tools: ['webFetch'] } : n)),
+  }
+  expect(
+    buildGeneratedDocument(direct, '总结 https://example.com/article').definition.nodes.find(
+      (n) => n.id === 'verify',
+    )?.config,
+  ).toMatchObject({ evidenceSource: 'facts' })
+  expect(() =>
+    buildGeneratedDocument(
+      { ...direct, edges: edges.filter((e) => e.from !== 'facts' || e.to !== 'verify') },
+      '总结 https://example.com/article',
+    ),
+  ).toThrow(/事实型/)
   expect(() => buildGeneratedDocument(plan, '仅润色文本不联网')).toThrow(/未明确授权/)
 })
 

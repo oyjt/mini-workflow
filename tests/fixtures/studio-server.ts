@@ -98,7 +98,13 @@ const model = new MockLanguageModelV4({
   doGenerate: async (options) => ({
     content:
       JSON.stringify(options.prompt).includes('TQ_FACTUAL') ||
-      JSON.stringify(options.prompt).includes('extracted')
+      options.prompt.some(
+        (message) =>
+          message.role === 'user' &&
+          message.content.some(
+            (part) => part.type === 'text' && part.text.includes('"status":"extracted"'),
+          ),
+      )
         ? qualityFixture(options)
         : [
             {

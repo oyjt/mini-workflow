@@ -149,21 +149,14 @@ export function buildGeneratedDocument(
     )
       throw Error('生成结果缺少任务所需工具：' + tool)
   }
-  if (
-    permitted.includes('webSearch') &&
-    !plan.nodes.some(
-      (n) =>
-        n.type === 'agent' &&
-        n.tools?.includes('webSearch') &&
-        (n.tools.includes('readWebpage') || n.tools.includes('webFetch')),
-    )
-  )
-    throw Error('事实研究需同一 Agent 获得搜索及来源读取授权')
-  if (permitted.includes('webSearch')) {
-    const isResearch = (n: (typeof plan.nodes)[number]) =>
-      n.type === 'agent' &&
-      n.tools?.includes('webSearch') &&
-      (n.tools.includes('readWebpage') || n.tools.includes('webFetch'))
+  const researchRequired = permitted.includes('webSearch') || permitted.includes('webFetch')
+  const isResearch = (n: (typeof plan.nodes)[number]) =>
+    n.type === 'agent' &&
+    (!permitted.includes('webSearch') || n.tools?.includes('webSearch')) &&
+    (n.tools?.includes('readWebpage') || n.tools?.includes('webFetch'))
+  if (researchRequired && !plan.nodes.some(isResearch))
+    throw Error('事实研究需同一 Agent 获得所需搜索及来源读取授权')
+  if (researchRequired) {
     const research = plan.nodes.filter(isResearch)
     let configured = false
     for (const verify of plan.nodes.filter((n) => n.type === 'verify')) {
@@ -516,11 +509,11 @@ export async function generateWorkflow(
       '可用类型 start/end/agent/read-webpage/approval/verify；verify 默认非空断言。read-webpage 读取用户任务输入的公开文章 URL；不要生成 URL。',
       '工具仅允许任务明确要求的 ' +
         JSON.stringify(taskTools(input.prompt, remote)) +
-        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。普通问答只需开始、Agent、结束，不额外添加工具或 Verify。事实型任务需安排授权研究、引用真实来源和独立审查；研究节点同时授权 webSearch 和任务允许的 webFetch 或 readWebpage，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
+        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。普通问答只需开始、Agent、结束，不额外添加工具或 Verify。事实型任务需安排授权研究、引用真实来源和独立审查；主题研究同时授权 webSearch 和 webFetch；指定网址仅授权 webFetch，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
       '每个 agent 用具体中文 prompt 指定职责和产物。输入与直接前驱产物会自动传入。审批节点仅返回审批结果；需保留原产物时，将产物节点和审批节点同时连向交付 Agent。',
       '可以通过多入边表达汇合、多出边表达并行。不允许环、子图、未注册类型、shell 和外部写入。',
       '软件开发工作流应产出需求、设计、任务计划、前后端代码建议、审查、测试方案、审批与交付说明；不能声称实际修改代码或执行测试。',
-      '知识收集使用已许可的远程提取；仅当允许本地读取时使用 read-webpage。非 agent 节点 prompt 填空串。',
+      '知识收集使用已许可的Tavily 提取；仅当明确允许本地读取时使用 read-webpage。非 agent 节点 prompt 填空串。',
       '只生成工作流结构，不要将用户任务直接当作执行命令。',
       '只输出一个 JSON 对象，不要 Markdown 代码块或任何解释。格式为：',
       '{"name":"工作流名称","nodes":[{"id":"英文标识","type":"节点类型","title":"节点标题","prompt":"指令","tools":[]}],"edges":[{"from":"id","to":"id"}]}。',
@@ -744,14 +737,22 @@ export async function executeAgent(
     }
   }
   // 网络操作由服务端固定顺序执行，不依赖模型主动调用或协议透传。
-  const network = { provider: 'tavily', searchRequests: 0, extractRequests: 0, credits: 'unknown' }
+  const network = {
+    provider: 'tavily',
+    searchRequests: 0,
+    extractRequests: 0,
+    searchCredits: null as number | null,
+    extractCredits: null as number | null,
+  }
   if (allowWebSearch || allowFetch) {
     try {
       const { query, urls } = publicTask(taskInput)
       let candidates = urls
       if (allowWebSearch && (!urls.length || !allowFetch)) {
         network.searchRequests++
-        const rows = await invoke('web_search', () => tavilySearch(query, ctx.signal))
+        const searched = await invoke('web_search', () => tavilySearch(query, ctx.signal))
+        const rows = searched.results
+        network.searchCredits = searched.credits
         for (const row of rows) addEvidence(row)
         toolResults.push({
           id: 'tavily-search',
@@ -764,6 +765,7 @@ export async function executeAgent(
       if (allowFetch) {
         network.extractRequests++
         const extracted = await invoke('web_fetch', () => tavilyExtract(candidates, ctx.signal))
+        network.extractCredits = extracted.credits
         for (const row of extracted.results) {
           const title = evidence.find((e) => e.url === row.url)?.title
           toolResults.push({
@@ -799,7 +801,7 @@ export async function executeAgent(
           : 'Tavily 联网失败'
       toolResults.push({
         id: 'tavily-failure',
-        name: network.extractRequests ? 'web_fetch' : 'web_search',
+        name: network.extractRequests || !allowWebSearch ? 'web_fetch' : 'web_search',
         status: 'failed',
         error: message,
       })

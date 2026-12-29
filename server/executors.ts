@@ -8,6 +8,7 @@ import {
   agentConfigSchema,
   verifyConfigSchema,
 } from '../studio/document.ts'
+import { isManualArticleInput } from '../studio/web-input.ts'
 import { executeAgent } from './ai.ts'
 import { configuredModel, modelName, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
@@ -63,8 +64,19 @@ export function createRegistry(
         throw Error('sum 需要数字数组')
       return value.reduce<number>((sum, x) => sum + (typeof x === 'number' ? x : 0), 0)
     })
-    .register('read-webpage', async ({ input, signal }) => {
+    .register('read-webpage', async ({ input, signal, config }) => {
       try {
+        if (
+          config &&
+          typeof config === 'object' &&
+          'manualOnly' in config &&
+          config.manualOnly === true &&
+          !isManualArticleInput(input)
+        )
+          throw new WebpageError(
+            '此模板仅处理用户提供原文；请粘贴正文，不进行联网',
+            'invalid_input',
+          )
         return await readWorkflowArticle(input, articleReader, signal)
       } catch (error) {
         signal.throwIfAborted()
