@@ -36,7 +36,7 @@ const source = {
 }
 const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
   new MockLanguageModelV4({
-    provider: 'mini-workflow.chat',
+    provider: 'openai.responses',
     doGenerate: async (options) => {
       const last = options.prompt.at(-1)
       const part = last?.role === 'user' && last.content.find((p) => p.type === 'text')
@@ -69,7 +69,7 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
             })),
           }),
         )
-      if (JSON.stringify(options.providerOptions ?? {}).includes('enable_search'))
+      if (options.tools?.some((t) => t.type === 'provider' && t.id === 'openai.web_search'))
         return {
           ...answer('测试材料。模型自己构造 https://fake.example/a'),
           content: [

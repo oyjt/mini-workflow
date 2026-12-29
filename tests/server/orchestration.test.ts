@@ -218,7 +218,7 @@ describe('确定性与结构化验收', () => {
       expect(run.nodes.verify?.output).toMatchObject({ mode: 'judge', passed: true })
       expect(model.doGenerateCalls[0]).toMatchObject({
         maxOutputTokens: 9000,
-        providerOptions: { miniWorkflow: { reasoningEffort: 'low' } },
+        providerOptions: { openai: { reasoningEffort: 'low', store: false, forceReasoning: true } },
       })
     } finally {
       if (previousEffort === undefined) delete process.env.AI_REASONING_EFFORT

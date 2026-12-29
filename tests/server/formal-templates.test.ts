@@ -13,7 +13,7 @@ import { createRegistry } from '../../server/executors.ts'
 import { finalArtifacts } from '../../web/src/lib/run-view.ts'
 import { runUsage } from '../../web/src/lib/run-metrics.ts'
 const model = new MockLanguageModelV4({
-  provider: 'mini-workflow.chat',
+  provider: 'openai.responses',
   modelId: 'deepseek-v4.1-flash-1214',
   doGenerate: async (options) => {
     const longText = '完成' + '上下文证据'.repeat(1000)
@@ -67,7 +67,7 @@ it('深度研究直接运行与预览使用相同的实际联网配置，不创�
     const run = (await response.json()) as WorkflowRun
     const config = (definition: typeof run.definition) =>
       agentConfigSchema.parse(definition.nodes.find((node) => node.id === 'facts')?.config)
-    expect(config(preview.definition).tools.includes('webSearch')).toBe(true)
+    expect(config(preview.definition).tools.includes('webSearch')).toBe(false)
     expect(config(run.definition)).toEqual(config(preview.definition))
     expect(store.listDocuments()).toHaveLength(0)
     for (let i = 0; i < 200 && engine.getRun(run.id).status === 'running'; i++) await delay(10)

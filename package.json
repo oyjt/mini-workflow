@@ -20,7 +20,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.112",
+    "@ai-sdk/openai": "4.0.145",
     "@dagrejs/dagre": "3.1.5",
     "@hono/node-server": "2.2.0",
     "@xyflow/react": "13.1.0",

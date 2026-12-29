@@ -28,12 +28,12 @@ describe('模型原生搜索与本地网页安全', () => {
 
   it('只对兼容连接透传参数，研究模板与 Reviewer 权限保持一致', () => {
     const deepseek = new MockLanguageModelV4({
-      provider: 'mini-workflow.chat',
+      provider: 'openai.responses',
       modelId: 'deepseek-v4.1-flash-1214',
     })
-    const other = new MockLanguageModelV4({ provider: 'mini-workflow.chat', modelId: 'other' })
+    const other = new MockLanguageModelV4({ provider: 'openai.responses', modelId: 'other' })
     expect(canRequestNativeSearch(deepseek)).toBe(true)
-    expect(defaultNativeSearch(deepseek)).toBe(true)
+    expect(defaultNativeSearch(deepseek)).toBe(false)
     expect(canRequestNativeSearch(other)).toBe(true)
     expect(defaultNativeSearch(other)).toBe(false)
     expect(canRequestNativeSearch('deepseek/deepseek-v4')).toBe(false)
@@ -160,7 +160,7 @@ it('本地网页安全错误不泄露原始地址或供应商异常', async () =
 
 it('手动输入即使启用联网的 Agent 也不使用工具，拒绝非法手动协议', async () => {
   const model = new MockLanguageModelV4({
-    provider: 'mini-workflow.chat',
+    provider: 'openai.responses',
     doGenerate: {
       content: [{ type: 'text', text: '总结' }],
       finishReason: { unified: 'stop', raw: 'stop' },
@@ -187,6 +187,6 @@ it('手动输入即使启用联网的 Agent 也不使用工具，拒绝非法手
   await executeAgent(model, { ...ctx, input: { source: 'manual', text: '原文' } })
   expect(model.doGenerateCalls[0]?.tools ?? []).toHaveLength(0)
   expect(JSON.stringify(model.doGenerateCalls[0]?.providerOptions ?? {})).not.toContain(
-    'enable_search',
+    'web_search',
   )
 })

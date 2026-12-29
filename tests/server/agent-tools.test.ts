@@ -93,7 +93,7 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
   ])
   expect(JSON.stringify(read.doGenerateCalls[1]?.prompt)).toContain('attachment-private-marker')
   expect(JSON.stringify(result.toolResults)).not.toContain('attachment-private-marker')
-  const search = new MockLanguageModelV4({ provider: 'mini-workflow.chat', doGenerate: answer() })
+  const search = new MockLanguageModelV4({ provider: 'openai.responses', doGenerate: answer() })
   await expect(executeAgent(search, ctx({ tools: ['webSearch'] }, input))).rejects.toMatchObject({
     failure: { code: 'tool_configuration' },
   })
@@ -120,7 +120,7 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
 })
 it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当证据', async () => {
   const model = new MockLanguageModelV4({
-    provider: 'mini-workflow.chat',
+    provider: 'openai.responses',
     doGenerate: {
       ...answer('模型正文声称 https://fake.example'),
       content: [
