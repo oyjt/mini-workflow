@@ -72,10 +72,15 @@ export function Settings() {
               <dd>{status.webTools?.search ? '可启用模型原生搜索' : '当前连接不可透传'}</dd>
               <dt>网页读取</dt>
               <dd>本地受限 HTTP(S)</dd>
+              <dt>文本附件</dt>
+              <dd>仅本次运行显式授权</dd>
+              <dt>计算器</dt>
+              <dd>确定性有限运算</dd>
             </dl>
             <p className="text-xs text-muted-foreground">
               使用现有模型 API，无需额外密钥。启用节点联网时传入
-              enable_search；实际支持情况取决于模型及中转站。网页正文仍在本地安全读取。
+              enable_search；可透传不等于实际搜索或获得来源。原文读取仅限指定公开 URL
+              或真实搜索来源；不自动发送附件。
             </p>
           </section>
           <section className="space-y-3 rounded-xl border bg-card p-5">

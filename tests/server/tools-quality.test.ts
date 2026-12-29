@@ -1,6 +1,11 @@
 import { it, expect } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
-import { buildBuiltinDocument, generateWorkflow, executeAgent } from '../../server/ai.ts'
+import {
+  buildBuiltinDocument,
+  buildGeneratedDocument,
+  generateWorkflow,
+  executeAgent,
+} from '../../server/ai.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
 import { taskTools } from '../../studio/templates.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
@@ -228,4 +233,69 @@ it('Judge、嵌套 Task/Start 透传附件与未授权 Agent 不发送原始附�
   const agent = new MockLanguageModelV4({ doGenerate: answer('完成') })
   await executeAgent(agent, { ...base, config: {} })
   expect(JSON.stringify(agent.doGenerateCalls)).not.toContain('private-attachment-body')
+})
+
+it('自由编排实时事实必须具有可审查的研究、撰写与验收边；纯文本不能越权', () => {
+  const nodes = [
+    { id: 'start', type: 'start', title: '开始', prompt: '', tools: [] },
+    {
+      id: 'facts',
+      type: 'agent',
+      title: '研究',
+      prompt: '研究来源',
+      tools: ['webSearch', 'readWebpage'],
+    },
+    { id: 'writer', type: 'agent', title: '撰写', prompt: '撰写', tools: [] },
+    { id: 'verify', type: 'verify', title: '验收', prompt: '', tools: [] },
+    { id: 'end', type: 'end', title: '交付', prompt: '', tools: [] },
+  ]
+  const edges = [
+    { from: 'start', to: 'facts' },
+    { from: 'facts', to: 'writer' },
+    { from: 'facts', to: 'verify' },
+    { from: 'writer', to: 'verify' },
+    { from: 'verify', to: 'end' },
+  ]
+  const plan = { name: '研究', nodes, edges }
+  expect(
+    buildGeneratedDocument(plan, '查找最新产品资料').definition.nodes.find((n) => n.id === 'verify')
+      ?.config,
+  ).toMatchObject({
+    mode: 'judge',
+    evidenceSource: 'facts',
+    source: 'writer',
+    rework: { target: 'writer', maxRounds: 2 },
+  })
+  expect(() =>
+    buildGeneratedDocument(
+      { ...plan, edges: edges.filter((e) => e.from !== 'facts' || e.to !== 'verify') },
+      '查找最新产品资料',
+    ),
+  ).toThrow(/事实型/)
+  expect(() => buildGeneratedDocument(plan, '仅润色文本不联网')).toThrow(/未明确授权/)
+})
+
+it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得权限', () => {
+  const software = buildBuiltinDocument('software', true, '软件开发：查找最新技术文档并规划接口')
+  expect(software.definition.nodes.find((n) => n.id === 'requirements')?.config).toMatchObject({
+    tools: ['webSearch', 'readWebpage'],
+  })
+  expect(software.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
+    evidenceSource: 'requirements',
+    source: 'testing',
+    rework: { target: 'testing', maxRounds: 2 },
+  })
+  const review = buildBuiltinDocument('review', false, {
+    task: '代码审查附件',
+    attachments: [{ name: 'main.ts', text: 'const n=1' }],
+  })
+  expect(review.definition.nodes.find((n) => n.id === 'materials')?.config).toMatchObject({
+    tools: ['readFile'],
+  })
+  expect(review.definition.nodes.find((n) => n.id === 'correctness')?.config).toMatchObject({
+    tools: [],
+  })
+  expect(review.definition.nodes.find((n) => n.id === 'security')?.config).toMatchObject({
+    tools: [],
+  })
 })

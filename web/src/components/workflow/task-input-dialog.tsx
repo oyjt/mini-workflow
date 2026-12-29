@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
+import { attachmentInputSchema, hasAttachments } from '../../../../studio/tool-input.ts'
 import {
   manualArticleSchema,
   MAX_ARTICLE_TEXT,
@@ -63,6 +64,8 @@ export function TaskInputDialog({
         if (!parsed.success) throw Error('粘贴正文不能为空或超过 32,000 字符，请检查来源和任务信息')
         input = z.json().parse(parsed.data)
       } else input = mode === 'json' ? z.json().parse(JSON.parse(text)) : text.trim() || null
+      if (hasAttachments(input) && !attachmentInputSchema.safeParse(input).success)
+        throw Error('附件仅支持当前运行的文本、名称唯一且总字符数不超过 64,000')
       if (webpage && !hasArticleInput(input))
         throw Error('请输入一个公开 HTTP(S) 文章网址，或使用粘贴正文模式')
       await onRun(input)
@@ -198,6 +201,31 @@ export function TaskInputDialog({
               setError('')
             }}
           />
+        )}
+        {mode === 'json' && !webpage && (
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p>
+              文本附件通过 JSON 粘贴授权；只对配置了读取附件工具的 Agent 开放，不读取本地文件路径。
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setText(
+                  JSON.stringify(
+                    {
+                      task: '分析下面的资料',
+                      attachments: [{ name: 'notes.md', text: '在此粘贴正文' }],
+                    },
+                    null,
+                    2,
+                  ),
+                )
+              }
+            >
+              插入文本附件输入示例
+            </Button>
+          </div>
         )}
         {error && (
           <div role="alert" className="text-sm text-destructive">

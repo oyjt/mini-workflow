@@ -41,6 +41,10 @@ it('工具白名单、旧字段显式 true、重复/混合/未知权限拒绝，
     'readWebpage',
   ])
   expect(agentConfigSchema.parse({ allowReadWebpage: false }).tools).toEqual([])
+  expect(agentConfigSchema.parse({ allowReadWebpage: true, allowWebSearch: true })).toMatchObject({
+    webpageScope: 'inputOnly',
+    tools: ['webSearch', 'readWebpage'],
+  })
   expect(agentConfigSchema.parse({}).tools).toEqual([])
   for (const value of [
     { tools: ['shell'] },
@@ -94,6 +98,19 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
     failure: { code: 'tool_configuration' },
   })
   expect(search.doGenerateCalls).toHaveLength(0)
+  await expect(
+    executeAgent(search, ctx({ allowReadWebpage: true, allowWebSearch: true }, '公开主题')),
+  ).rejects.toMatchObject({ failure: { code: 'input_error' } })
+  expect(search.doGenerateCalls).toHaveLength(0)
+  const calculator = new MockLanguageModelV4({
+    doGenerate: [
+      call('calculator', { operation: 'sum', values: [1, 2, 3] }),
+      answer('实际计算结果为6'),
+    ],
+  })
+  expect(
+    (await executeAgent(calculator, ctx({ tools: ['calculator'] }))).toolResults,
+  ).toMatchObject([{ name: 'calculator', status: 'succeeded', output: { result: 6 } }])
   const calc = new MockLanguageModelV4({
     doGenerate: [call('calculator', { operation: 'divide', values: [3, 0] }), answer('假成功')],
   })

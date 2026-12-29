@@ -102,6 +102,15 @@ export function buildGeneratedDocument(raw: unknown, task: unknown = ''): Parsed
     const node = defaultNode(n.type, n.id)
     if (n.tools?.some((t) => !permitted.includes(t)) || (n.type !== 'agent' && n.tools?.length))
       throw Error('生成结果申请了任务未明确授权的工具')
+    if (
+      n.type === 'read-webpage' &&
+      typeof task === 'string' &&
+      /不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|纯润色|润色|校对|格式转换|翻译|offline|no web|without search/i.test(
+        task,
+      ) &&
+      !permitted.includes('readWebpage')
+    )
+      throw Error('纯文本任务不允许生成网页读取节点')
     if (n.type === 'agent')
       node.config = agentConfigSchema.parse({ prompt: n.prompt, tools: n.tools ?? [] })
     if (n.type === 'verify') {
@@ -139,6 +148,45 @@ export function buildGeneratedDocument(raw: unknown, task: unknown = ''): Parsed
     )
   )
     throw Error('事实研究需同一 Agent 获得搜索及来源读取授权')
+  if (permitted.includes('webSearch')) {
+    const isResearch = (n: (typeof plan.nodes)[number]) =>
+      n.type === 'agent' && n.tools?.includes('webSearch') && n.tools.includes('readWebpage')
+    const research = plan.nodes.filter(isResearch)
+    let configured = false
+    for (const verify of plan.nodes.filter((n) => n.type === 'verify')) {
+      const parents = plan.edges
+        .filter((e) => e.to === verify.id)
+        .map((e) => plan.nodes.find((n) => n.id === e.from))
+      const facts = research.find((n) => parents.includes(n))
+      const writer = parents.find((n) => n?.type === 'agent' && !n.tools?.length)
+      if (!facts || !writer) continue
+      const writerNode = nodes.find((n) => n.id === writer.id)!
+      const direct = plan.edges.some((e) => e.from === facts.id && e.to === writer.id)
+      if (!direct) continue
+      const config = agentConfigSchema.parse(writerNode.config)
+      writerNode.config = agentConfigSchema.parse({
+        ...config,
+        bindings: [
+          { name: 'task', source: 'input', path: [] },
+          ...plan.edges
+            .filter((e) => e.to === writer.id)
+            .map((e) => ({ name: e.from, source: 'upstream', nodeId: e.from, path: [] })),
+        ],
+        prompt:
+          config.prompt +
+          '\n以真实来源证据为依据，明确未核验/冲突，不编造来源。最终稿引用实际已读取原文 URL。',
+      })
+      nodes.find((n) => n.id === verify.id)!.config = {
+        mode: 'judge',
+        source: writer.id,
+        evidenceSource: facts.id,
+        criteria: ['忠实完成原始任务', '事实来自实际证据、明确未核验和冲突，不编造来源'],
+        rework: { target: writer.id, maxRounds: 2 },
+      }
+      configured = true
+    }
+    if (!configured) throw Error('事实型自由工作流需要直接连接研究来源、无工具撰写及验收节点')
+  }
   return assembleDocument(
     plan.name,
     nodes,
@@ -372,7 +420,7 @@ export async function generateWorkflow(
       '可用类型 start/end/agent/read-webpage/approval/verify；verify 默认非空断言。read-webpage 读取用户任务输入的公开文章 URL；不要生成 URL。',
       '工具仅允许任务明确要求的 ' +
         JSON.stringify(taskTools(input.prompt)) +
-        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。事实型任务需安排授权研究、引用真实来源和独立审查。',
+        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。事实型任务需安排授权研究、引用真实来源和独立审查；研究节点同时授权 webSearch/readWebpage，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
       '每个 agent 用具体中文 prompt 指定职责和产物。输入与直接前驱产物会自动传入。审批节点仅返回审批结果；需保留原产物时，将产物节点和审批节点同时连向交付 Agent。',
       '可以通过多入边表达汇合、多出边表达并行。不允许环、子图、未注册类型、shell 和外部写入。',
       '软件开发工作流应产出需求、设计、任务计划、前后端代码建议、审查、测试方案、审批与交付说明；不能声称实际修改代码或执行测试。',
@@ -472,7 +520,12 @@ export async function executeAgent(
         typeof ctx.input === 'string'
           ? /https?:\/\//i.test(ctx.input)
           : Boolean(ctx.input && typeof ctx.input === 'object' && 'url' in ctx.input)
-      if (!allowWebSearch || hasExplicitUrl || issue.kind !== 'invalid_input')
+      if (
+        !allowWebSearch ||
+        config.webpageScope === 'inputOnly' ||
+        hasExplicitUrl ||
+        issue.kind !== 'invalid_input'
+      )
         throw new ExecutorFailure(issue.message, {
           code: issue.kind === 'invalid_input' ? 'input_error' : 'tool_error',
           detail: { tool: 'read-webpage', reason: issue.kind },
@@ -576,7 +629,7 @@ export async function executeAgent(
         ? searchCounts.reduce((sum, n) => sum + n, 0)
         : null
     return {
-      supported: canRequestNativeSearch(model),
+      transportSupported: canRequestNativeSearch(model),
       authorized: true,
       requested: true,
       count,
@@ -804,7 +857,13 @@ export async function executeAgent(
     )
   // 联网和网页读取均已授权时，只读取供应商实际给出的来源（不读取模型正文 URL）。
   // SSRF、每次跳转验证、响应上限与取消沿用 trusted reader；最多两条。
-  if (allowWebSearch && config.tools.includes('readWebpage') && !allowedUrl && !toolFailure) {
+  if (
+    allowWebSearch &&
+    config.tools.includes('readWebpage') &&
+    config.webpageScope !== 'inputOnly' &&
+    !allowedUrl &&
+    !toolFailure
+  ) {
     for (const url of [...nativeUrls].slice(0, 2)) {
       ctx.signal.throwIfAborted()
       const id = 'native-source-' + toolResults.length

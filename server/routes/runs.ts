@@ -55,7 +55,7 @@ export function runRoutes(service: StudioService, searchEnabled = false) {
     return c.json(service.startSnapshot(document, input), 201)
   })
   app.get('/:id', (c) => c.json(service.read(runId.parse(c.req.param('id')))))
-  app.get('/:id/lineage', (c) => c.json(service.lineage(runId.parse(c.req.param('id')))))
+  app.get('/:id/lineage', (c) => c.json(service.lineage(runId.parse(c.req.param('id')), true)))
   app.get('/:id/rework/preview/:target', (c) =>
     c.json(
       service.reworkPreview(runId.parse(c.req.param('id')), idSchema.parse(c.req.param('target'))),

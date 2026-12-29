@@ -37,22 +37,85 @@ function contentDeliveryFixture(options: Parameters<MockLanguageModelV4['doGener
   if (prompt.includes('按提纲')) return '初稿：DAG 文章'
   return '文章提纲'
 }
-const model = new MockLanguageModelV4({
-  doGenerate: async (options) => ({
-    content: [
+function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0]) {
+  const last = options.prompt.at(-1)
+  const part = last?.role === 'user' && last.content.find((p) => p.type === 'text')
+  const input = JSON.parse(part && part.type === 'text' ? part.text : '{}')
+  const schema =
+    options.responseFormat?.type === 'json'
+      ? (options.responseFormat.schema as { properties?: Record<string, unknown> })
+      : undefined
+  const realUrl = 'https://example.com/evidence'
+  if (schema?.properties?.agents)
+    return [
       {
-        type: 'text',
-        text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
-          ? 'P0_TEST_SECRET_AUTHORIZATION'
-          : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
-            ? contentDeliveryFixture(options)
-            : options.responseFormat?.type === 'json'
-              ? JSON.stringify(refinement)
-              : JSON.stringify(options.prompt).includes('明确修改为完成')
-                ? '完成'
-                : '示例文章总结：DAG 节点在依赖满足时运行。',
+        type: 'text' as const,
+        text: JSON.stringify({
+          name: '公众号事实验收测试',
+          agents: input.template.nodes
+            .filter((n: { meta: { type: string } }) => n.meta.type === 'agent')
+            .map((n: { definition: { id: string }; meta: { title: string } }) => ({
+              id: n.definition.id,
+              title: n.meta.title,
+              prompt: '只依据实际提供的测试材料',
+            })),
+        }),
       },
-    ],
+    ]
+  if (schema?.properties?.checks)
+    return [
+      {
+        type: 'text' as const,
+        text: JSON.stringify({
+          checks: input.criteria.map((_: unknown, criterionId: number) => ({
+            criterionId,
+            passed: true,
+            reason: '测试文章有证据',
+            evidence: '测试文章',
+          })),
+        }),
+      },
+    ]
+  if (JSON.stringify(options.providerOptions ?? {}).includes('enable_search'))
+    return [
+      { type: 'text' as const, text: '公开测试来源线索' },
+      {
+        type: 'source' as const,
+        sourceType: 'url' as const,
+        id: 'actual-source',
+        url: realUrl,
+        title: '真实工具协议测试来源',
+      },
+    ]
+  const isWriter = JSON.stringify(options.prompt).includes('修订与润色')
+  return [
+    {
+      type: 'text' as const,
+      text:
+        '测试文章：基于提供资料。来源 ' +
+        (isWriter && !input.revision ? 'https://fake.example/unverified' : realUrl),
+    },
+  ]
+}
+const model = new MockLanguageModelV4({
+  provider: 'mini-workflow.chat',
+  doGenerate: async (options) => ({
+    content: JSON.stringify(options.prompt).includes('TQ_FACTUAL')
+      ? qualityFixture(options)
+      : [
+          {
+            type: 'text',
+            text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+              ? 'P0_TEST_SECRET_AUTHORIZATION'
+              : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
+                ? contentDeliveryFixture(options)
+                : options.responseFormat?.type === 'json'
+                  ? JSON.stringify(refinement)
+                  : JSON.stringify(options.prompt).includes('明确修改为完成')
+                    ? '完成'
+                    : '示例文章总结：DAG 节点在依赖满足时运行。',
+          },
+        ],
     finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
       ? { unified: 'length', raw: 'length' }
       : { unified: 'stop', raw: 'stop' },

@@ -16,3 +16,5 @@
 - [v1.0 稳定化验收报告](v1-stabilization-report.md)
 
 - [Agent 工具与质量闭环审查](tools-quality-preflight.md)
+
+- [Agent 工具与质量闭环验收报告](tools-quality-report.md)

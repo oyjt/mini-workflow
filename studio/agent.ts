@@ -94,6 +94,7 @@ function normalizeLegacyTools(raw: unknown) {
     return raw
   return {
     ...rest,
+    ...(allowReadWebpage === true ? { webpageScope: 'inputOnly' } : {}),
     tools: [
       ...(allowWebSearch === true ? ['webSearch'] : []),
       ...(allowReadWebpage === true ? ['readWebpage'] : []),
@@ -116,6 +117,8 @@ export const agentConfigSchema = z.preprocess(
       model: modelIdSchema.optional(),
       maxSteps: z.int().min(1).max(8).default(4),
       tools: z.array(toolNameSchema).max(toolNames.length).default([]),
+      // 旧网页授权只允许输入 URL，惰性迁移不能扩展为搜索来源。
+      webpageScope: z.literal('inputOnly').optional(),
     })
     .superRefine((config, ctx) => {
       for (const [path, names] of [

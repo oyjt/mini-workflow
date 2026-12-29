@@ -4,7 +4,7 @@ export const attachmentNameSchema = z
   .string()
   .min(1)
   .max(120)
-  .regex(/^[^/\\:\x00-\x1f]+$/)
+  .refine((name) => !/[\\/:]/.test(name) && Array.from(name).every((ch) => ch.charCodeAt(0) >= 32))
   .refine(
     (name) =>
       !name.includes('..') &&
@@ -19,7 +19,10 @@ const attachmentSchema = z.strictObject({
     .string()
     .min(1)
     .max(32_000)
-    .refine((t) => !/[\x00\uFFFD]/.test(t), '附件必须为有效文本'),
+    .refine(
+      (t) => !t.includes(String.fromCharCode(0)) && !t.includes('\uFFFD'),
+      '附件必须为有效文本',
+    ),
 })
 /** 用户直接提交文本，不访问文件系统；名称仅为本次运行的索引。 */
 export const attachmentInputSchema = z
