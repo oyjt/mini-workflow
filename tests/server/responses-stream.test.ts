@@ -282,7 +282,19 @@ it('百炼公开 web_extractor Item/SSE 合同：真实 SDK fetch 扩展捕获�
       { type: 'response.output_item.done', output_index: 2, item: { type: 'message', id: 'msg' } },
       {
         type: 'response.completed',
-        response: { usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 } },
+        response: {
+          usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 },
+          output: [
+            { type: 'web_search_call', id: 'ws', status: 'completed', action: { type: 'search' } },
+            {
+              type: 'web_extractor_call',
+              status: 'completed',
+              goal: '提取资料',
+              output: label + '的实际摘录',
+              urls: ['https://example.com/' + (label === '甲' ? 'a' : 'b')],
+            },
+          ],
+        },
       },
     ]
     const raw = events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('')
@@ -318,6 +330,8 @@ it('百炼公开 web_extractor Item/SSE 合同：真实 SDK fetch 扩展捕获�
     const [a, b] = await Promise.all([run('甲'), run('乙')])
     expect(a.value.text).toBe('甲结果')
     expect(b.value.text).toBe('乙结果')
+    expect(a.scope.items).toHaveLength(1)
+    expect(b.scope.items).toHaveLength(1)
     expect(a.scope.items).toMatchObject([
       { status: 'succeeded', excerpt: '甲的实际摘录', urls: ['https://example.com/a'] },
     ])

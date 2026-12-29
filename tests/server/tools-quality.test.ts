@@ -312,3 +312,55 @@ it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得�
     tools: [],
   })
 })
+
+it('仅采信单一来源、未截断且和实际远程工具记录一致的摘录', async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: answer(
+      JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '与摘录一致', evidence: '测试材料' }],
+      }),
+    ),
+  })
+  const evidence = [
+    {
+      url,
+      title: '测试材料',
+      status: 'extracted',
+      summary: '测试材料',
+      publishedAt: null,
+      fetchedAt: new Date().toISOString(),
+    },
+  ]
+  const record = {
+    name: 'web_extractor',
+    status: 'succeeded',
+    output: { urls: [url], excerpt: '测试材料', truncated: false },
+  }
+  const base: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'v',
+    attempt: 1,
+    idempotencyKey: 'r:v',
+    input: issue,
+    config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    upstream: { writer: { text: '测试材料 ' + url }, facts: { evidence, toolResults: [record] } },
+    signal: new AbortController().signal,
+  }
+  expect(await executeVerify(base, model)).toMatchObject({ passed: true })
+  for (const toolResults of [
+    [],
+    [{ ...record, output: { ...record.output, urls: [url, 'https://example.com/other'] } }],
+    [{ ...record, output: { ...record.output, truncated: true } }],
+    [{ ...record, output: { ...record.output, excerpt: '不同正文' } }],
+  ]) {
+    await expect(
+      executeVerify(
+        { ...base, upstream: { ...base.upstream, facts: { evidence, toolResults } } },
+        model,
+      ),
+    ).rejects.toMatchObject({
+      failure: { detail: { failureKind: 'missing_evidence', modelCalled: false } },
+    })
+  }
+  expect(model.doGenerateCalls).toHaveLength(1)
+})

@@ -131,8 +131,18 @@ function streamFilter(body: ReadableStream<Uint8Array>, scope: ExtractorScope, r
             )
           return // SDK 当前不认识这一 Item；仅从官方完成事件记账，不把它伪装为其他工具。
         }
-        if (event.type === 'response.completed' && 'response' in event)
-          stripItems(event.response, scope, request)
+        if (event.type === 'response.completed' && 'response' in event) {
+          const filtered = stripItems(event.response, scope, request)
+          const metadata = block.split(/\r?\n/).filter((line) => !line.startsWith('data:'))
+          controller.enqueue(
+            encoder.encode(
+              [...metadata, 'data: ' + JSON.stringify({ ...event, response: filtered })].join(
+                '\n',
+              ) + '\n\n',
+            ),
+          )
+          return
+        }
       }
     }
     controller.enqueue(encoder.encode(block + '\n\n'))
