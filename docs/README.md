@@ -12,3 +12,5 @@
 - [编排增强、六阶段差距及验收](orchestration-enhancement.md)
 - [当前 Studio 使用与安全](studio-ui.md)、[网页与联网机制](network-tools.md)
 - [v1.0 稳定化实施前审查](v1-preflight-review.md)
+
+- [v1.0 稳定化验收报告](v1-stabilization-report.md)
