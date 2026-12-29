@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
@@ -33,7 +33,10 @@ const plan = {
 }
 const refinement = {
   name: '文章总结',
-  agents: [{ id: 'summary', title: '总结', prompt: '按来源总结正文' }],
+  agents: [
+    { id: 'read', title: '远程网页提取', prompt: '按来源读取' },
+    { id: 'summary', title: '总结', prompt: '按来源总结正文' },
+  ],
 }
 const usage = {
   inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
@@ -100,7 +103,16 @@ describe('AI 生成与执行', () => {
   })
   it('通过真实 SDK 结构化输出生成 DAG，校验、保存、编辑、执行任务与结果持久化', async () => {
     const model = new MockLanguageModelV4({
-      doGenerate: [answer(JSON.stringify(refinement)), answer('文章总结：依赖满足后节点就绪。')],
+      doGenerate: [
+        answer(JSON.stringify(refinement)),
+        answer('DAG 的依赖驱动调度'),
+        answer('文章总结：依赖满足后节点就绪。 https://example.com/article'),
+        answer(
+          JSON.stringify({
+            checks: [{ criterionId: 0, passed: true, reason: '依据', evidence: '文章总结' }],
+          }),
+        ),
+      ],
     })
     const store = new StudioStore(':memory:')
     const engine = new WorkflowEngine(createRegistry(model, reader), { store })
@@ -111,6 +123,12 @@ describe('AI 生成与执行', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       })
+    vi.stubGlobal('fetch', async (target: string) => {
+      expect(target).toBe('https://api.tavily.com/extract')
+      return Response.json({
+        results: [{ url: 'https://example.com/article', raw_content: 'DAG 的依赖驱动调度' }],
+      })
+    })
     try {
       const generated = await post('/api/workflows/generate', {
         prompt: '设计读取公开文章并总结的工作流',
@@ -133,15 +151,16 @@ describe('AI 生成与执行', () => {
       const run = await waitFor(engine, ((await started.json()) as WorkflowRun).id)
       expect(run.status).toBe('succeeded')
       expect(run.nodes.summary?.output).toMatchObject({
-        text: '文章总结：依赖满足后节点就绪。',
+        text: '文章总结：依赖满足后节点就绪。 https://example.com/article',
         usage: { totalTokens: 8 },
       })
       expect(run.nodes.end?.output).toMatchObject({
-        summary: { text: '文章总结：依赖满足后节点就绪。' },
+        summary: { text: '文章总结：依赖满足后节点就绪。 https://example.com/article' },
       })
       expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain('DAG 的依赖驱动调度')
       expect(store.getDocument(doc.definition.id).name).toBe('知识收集与总结')
     } finally {
+      vi.unstubAllGlobals()
       store.close()
     }
   })

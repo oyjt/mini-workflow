@@ -27,6 +27,7 @@ import { copyDocument, importDocument, exportDocument } from '../lib/import-expo
 import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { GenerateDialog } from '../components/workflow/generate-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
+import { requiresArticleInput } from '../../../studio/agent.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
 
 export function WorkflowList() {
@@ -217,7 +218,8 @@ export function WorkflowList() {
       {runningDoc && (
         <TaskInputDialog
           title={runningDoc.name}
-          webpage={runningDoc.definition.nodes.some((node) => node.executor === 'read-webpage')}
+          webpage={runningDoc.definition.nodes.some(requiresArticleInput)}
+          allowManual={runningDoc.definition.nodes.some((n) => n.executor === 'read-webpage')}
           open={true}
           onOpenChange={(open) => {
             if (!open) setRunningDoc(null)

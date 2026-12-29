@@ -43,7 +43,7 @@ export const categoryExamples: Record<Exclude<TaskCategory, 'custom'>, string> =
 }
 
 /** 依据用户明确任务授予有限工具，不通过模型自报权限；定性润色默认离线。 */
-export function taskTools(input: unknown, remote = false): AgentTool[] {
+export function taskTools(input: unknown, remote = true): AgentTool[] {
   const text =
     typeof input === 'string'
       ? input
@@ -66,18 +66,20 @@ export function taskTools(input: unknown, remote = false): AgentTool[] {
       text,
     ) && !explicitSearch
   const tools: AgentTool[] = []
-  remote = remote && !hasAttachments(input) && !/附件|文件内容|读取文件|CSV|attachment/i.test(text)
+  const privateInput = hasAttachments(input) || /附件|文件内容|读取文件|CSV|attachment/i.test(text)
   if (
     !pure &&
     !noNetwork &&
+    !privateInput &&
     (/https?:\/\//i.test(text) ||
       /读取公开网页|读取网页|网页正文|read webpage/i.test(text) ||
       (typeof input === 'object' && input !== null && 'url' in input))
   )
-    tools.push(...(remote ? (['webSearch', 'webFetch'] as const) : (['readWebpage'] as const)))
+    tools.push(remote ? 'webFetch' : 'readWebpage')
   else if (
     !pure &&
     !noNetwork &&
+    !privateInput &&
     (explicitSearch ||
       /公众号|企业动态|产品发布|新闻|汽车|事实性|技术文档|公司介绍|价格|销量|market|news/i.test(
         text,
@@ -109,7 +111,7 @@ export function classifyTask(prompt: string, category: GenerationCategory = 'aut
   )
     return 'content'
   if (
-    !taskTools(prompt).some((t) => t === 'webSearch' || t === 'readWebpage') &&
+    !taskTools(prompt).some((t) => t === 'webSearch' || t === 'webFetch' || t === 'readWebpage') &&
     /润色|校对|格式转换|格式化|翻译|改写|虚构|小说|不联网|禁止联网|不搜索|offline|no web|polish|proofread|translate/i.test(
       prompt,
     )
@@ -166,7 +168,7 @@ export function workflowTemplate(
   category: Exclude<TaskCategory, 'custom'>,
   searchEnabled = false,
   task?: unknown,
-  remote = false,
+  remote = true,
 ): WorkflowTemplate {
   const start = plain('start', 'start', '开始'),
     end = plain('end', 'end', '结束')
@@ -182,7 +184,7 @@ export function workflowTemplate(
         ['source-check'],
         research
           ? searchEnabled
-            ? '围绕主题使用模型原生搜索公开来源；逐项提炼检索实际返回的依据、出处和缺口；未获得真实检索证据时明确说明未验证，不捏造来源。'
+            ? '围绕主题使用 Tavily 搜索公开来源；逐项提炼检索实际返回的依据、出处和缺口；未获得真实检索证据时明确说明未验证，不捏造来源。'
             : '逐项分析用户提供的材料、原文依据和缺口。当前没有通用搜索工具，明确未执行联网检索，不得编造搜索结果。'
           : '核对输入的需求、约束、架构选项及可行性。',
       )
@@ -195,7 +197,7 @@ export function workflowTemplate(
           String(task ?? ''),
         )
       )
-        researchTools.push('webSearch')
+        researchTools.push('webSearch', 'webFetch')
       if (researchTools.length)
         first.definition.config = agentConfigSchema.parse({
           ...agentConfigSchema.parse(first.definition.config),
@@ -427,7 +429,11 @@ export function workflowTemplate(
       }
     }
     case 'knowledge': {
-      if (requested.includes('webFetch')) {
+      if (
+        remote &&
+        !isManualArticleInput(task) &&
+        !/不联网|不要联网|无需联网|禁止联网|offline|no web/i.test(String(task ?? ''))
+      ) {
         const read = agent(
           'read',
           '远程网页提取',
@@ -437,12 +443,12 @@ export function workflowTemplate(
         )
         read.definition.config = agentConfigSchema.parse({
           ...agentConfigSchema.parse(read.definition.config),
-          tools: ['webSearch', 'webFetch'],
+          tools: ['webFetch'],
         })
         const summary = agent(
           'summary',
           '知识总结',
-          'writer',
+          'researcher',
           ['source-check'],
           '根据实际远程摘录总结；保留来源 URL，明确并非独立核验全文，不支持的细节不要补写。',
           ['read'],

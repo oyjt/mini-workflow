@@ -82,8 +82,8 @@ export const toolNames = [
 export const toolNameSchema = z.enum(toolNames)
 export type AgentTool = z.infer<typeof toolNameSchema>
 export const toolLabels: Record<AgentTool, string> = {
-  webSearch: '模型原生搜索',
-  webFetch: '原生网页抓取',
+  webSearch: 'Tavily 搜索',
+  webFetch: 'Tavily 网页提取',
   codeInterpreter: '旧远程代码解释器（已停用）',
   readWebpage: '本地读取指定公开网页',
   readFile: '读取本次输入附件',
@@ -135,6 +135,8 @@ export const agentConfigSchema = z.preprocess(
       tools: z.array(toolNameSchema).max(toolNames.length).default([]),
       // 旧网页授权只允许输入 URL，惰性迁移不能扩展为搜索来源。
       webpageScope: z.literal('inputOnly').optional(),
+      // 旧模型原生联网权限不自动授予外部服务。
+      webProvider: z.literal('tavily').optional(),
     })
     .superRefine((config, ctx) => {
       for (const [path, names] of [
@@ -217,4 +219,12 @@ export type Assertion = z.infer<typeof assertionSchema>
 export const defaultVerifyConfig: VerifyConfig = {
   mode: 'assert',
   assertions: [{ label: '产物不能为空', path: [], op: 'non_empty' }],
+}
+
+/** 只授予网页提取而未授权搜索的节点必须由用户提供网址；不从模型文本猜测链接。 */
+export function requiresArticleInput(node: { executor?: string; config?: unknown }): boolean {
+  if (node.executor === 'read-webpage') return true
+  if (node.executor !== 'agent') return false
+  const config = agentConfigSchema.safeParse(node.config).data
+  return Boolean(config?.tools.includes('webFetch') && !config.tools.includes('webSearch'))
 }

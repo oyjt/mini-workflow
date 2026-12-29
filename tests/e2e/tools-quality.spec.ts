@@ -56,12 +56,12 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   await page.getByRole('button', { name: '时间线' }).click()
 
   expect(run.nodes.facts.output.evidence).toMatchObject([
-    { url: 'https://example.com/evidence', status: 'verified' },
+    { url: 'https://example.com/evidence', status: 'extracted' },
   ])
   const facts = page.getByRole('button', { name: /事实与材料研究/ }).first()
   await facts.click()
-  await expect(page.getByLabel('实际工具与证据')).toContainText('实际返回来源')
-  await expect(page.getByLabel('实际工具与证据')).toContainText('原文已读取')
+  await expect(page.getByLabel('实际工具与证据')).toContainText('Tavily')
+  await expect(page.getByLabel('实际工具与证据')).toContainText('远程摘录（非独立核验全文）')
   const actual = page.getByLabel('实际工具与证据')
   await actual.scrollIntoViewIfNeeded()
   await actual.locator('summary').first().click()
@@ -102,8 +102,8 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   await page.getByRole('button', { name: '仅主流程' }).click()
   await page.locator('.react-flow__node[data-id="facts"]').click()
   await page.getByRole('button', { name: '高级', exact: true }).click()
-  await expect(page.getByLabel('模型原生搜索')).toBeChecked()
-  await expect(page.getByLabel('读取指定公开网页')).toBeChecked()
+  await expect(page.getByLabel('Tavily 搜索')).toBeChecked()
+  await expect(page.getByLabel('Tavily 网页提取')).toBeChecked()
   await expect(page.getByLabel('读取本次输入附件')).not.toBeChecked()
   await expect(page.getByLabel('确定性计算器')).not.toBeChecked()
   await shot(page, 'tools-quality-permissions')

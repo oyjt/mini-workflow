@@ -94,13 +94,15 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
   expect(JSON.stringify(read.doGenerateCalls[1]?.prompt)).toContain('attachment-private-marker')
   expect(JSON.stringify(result.toolResults)).not.toContain('attachment-private-marker')
   const search = new MockLanguageModelV4({ provider: 'anthropic.messages', doGenerate: answer() })
-  await expect(executeAgent(search, ctx({ tools: ['webSearch'] }, input))).rejects.toMatchObject({
+  await expect(
+    executeAgent(search, ctx({ tools: ['webSearch'], webProvider: 'tavily' }, input)),
+  ).rejects.toMatchObject({
     failure: { code: 'tool_configuration' },
   })
   expect(search.doGenerateCalls).toHaveLength(0)
   await expect(
     executeAgent(search, ctx({ allowReadWebpage: true, allowWebSearch: true }, '公开主题')),
-  ).rejects.toMatchObject({ failure: { code: 'input_error' } })
+  ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
   expect(search.doGenerateCalls).toHaveLength(0)
   const calculator = new MockLanguageModelV4({
     doGenerate: [
@@ -118,52 +120,6 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
     failure: { code: 'tool_error' },
   })
 })
-it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当证据', async () => {
-  const model = new MockLanguageModelV4({
-    provider: 'anthropic.messages',
-    doGenerate: {
-      ...answer('模型正文声称 https://fake.example'),
-      content: [
-        { type: 'text', text: '模型正文声称 https://fake.example' },
-        {
-          type: 'tool-call',
-          toolCallId: 'ws',
-          toolName: 'web_search',
-          input: '{}',
-          providerExecuted: true,
-        },
-        {
-          type: 'tool-result',
-          toolCallId: 'ws',
-          toolName: 'web_search',
-          result: [
-            {
-              type: 'web_search_result',
-              url: 'https://example.com/source',
-              title: '来源',
-              pageAge: null,
-              encryptedContent: 'fixture',
-            },
-          ],
-        },
-        {
-          type: 'source',
-          sourceType: 'url',
-          id: '1',
-          url: 'https://example.com/source',
-          title: '来源',
-        },
-      ],
-    },
-  })
-  const result = await executeAgent(model, ctx({ tools: ['webSearch'] }))
-  expect(result.nativeSearch).toMatchObject({ authorized: true, status: 'sources' })
-  expect(result.evidence).toMatchObject([
-    { url: 'https://example.com/source', status: 'unverified', publishedAt: null },
-  ])
-  expect(JSON.stringify(result.evidence)).not.toContain('fake.example')
-})
-
 it('未验证 extractor 不请求模型，授权 code interpreter 无实际执行不得假装成功', async () => {
   const model = new MockLanguageModelV4({
     provider: 'anthropic.messages',
@@ -172,7 +128,7 @@ it('未验证 extractor 不请求模型，授权 code interpreter 无实际执�
   await expect(
     executeAgent(model, ctx({ tools: ['webFetch'] }, 'https://example.com')),
   ).rejects.toMatchObject({
-    failure: { code: 'tool_configuration', detail: { reason: 'protocol_unverified' } },
+    failure: { code: 'tool_configuration' },
   })
   expect(model.doGenerateCalls).toHaveLength(0)
   await expect(

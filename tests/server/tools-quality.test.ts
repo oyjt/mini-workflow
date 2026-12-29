@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest'
+import { it, expect, vi, afterEach } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import {
   buildBuiltinDocument,
@@ -27,14 +27,24 @@ const answer = (text: string) => ({
 })
 const url = 'https://example.com/news'
 const issue = '请生成一篇有关小米汽车近期公开事实的公众号文章'
-const source = {
-  type: 'source' as const,
-  sourceType: 'url' as const,
-  id: 'source',
-  url,
-  title: '测试材料',
+afterEach(() => vi.unstubAllGlobals())
+function networkFixture(withSource = true) {
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (target: string, init: RequestInit) => {
+    calls.push(target)
+    if (target === 'https://api.tavily.com/search')
+      return Response.json({
+        results: withSource ? [{ url, title: '测试材料', content: '搜索线索' }] : [],
+      })
+    if (target === 'https://api.tavily.com/extract') {
+      expect(JSON.parse(String(init.body)).urls).toEqual([url])
+      return Response.json({ results: [{ url, raw_content: '测试材料' }], failed_results: [] })
+    }
+    throw Error('未授权外部请求')
+  })
+  return calls
 }
-const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
+const fixture = (_withSource: boolean, articleUrl = url, revise = false) =>
   new MockLanguageModelV4({
     provider: 'anthropic.messages',
     doGenerate: async (options) => {
@@ -67,53 +77,19 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
             })),
           }),
         )
-      if (
-        options.tools?.some(
-          (t) => t.type === 'provider' && t.id === 'anthropic.web_search_20250305',
-        )
-      )
-        return {
-          ...answer('测试材料。模型自己构造 https://fake.example/a'),
-          content: [
-            { type: 'text', text: '测试材料和 https://fake.example/a' },
-            {
-              type: 'tool-call',
-              toolCallId: 'ws',
-              toolName: 'web_search',
-              input: '{}',
-              providerExecuted: true,
-            },
-            {
-              type: 'tool-result',
-              toolCallId: 'ws',
-              toolName: 'web_search',
-              result: withSource
-                ? [
-                    {
-                      type: 'web_search_result',
-                      url,
-                      title: '来源',
-                      pageAge: null,
-                      encryptedContent: 'fixture',
-                    },
-                  ]
-                : [],
-            },
-            ...(withSource ? [source] : []),
-          ],
-        }
       return answer(
         '测试材料：根据已提供资料分析，出处 ' + (revise && payload.revision ? url : articleUrl),
       )
     },
   })
 it('公众号事实工作流真实生成、仅研究节点授权并传递冻结来源；纯润色无网络', async () => {
+  const calls = networkFixture()
   const model = fixture(true)
   const { document: doc } = await generateWorkflow(model, issue)
   const agents = doc.definition.nodes
     .filter((n) => n.executor === 'agent')
     .map((n) => ({ id: n.id, config: agentConfigSchema.parse(n.config) }))
-  expect(agents.find((a) => a.id === 'facts')?.config.tools).toEqual(['webSearch', 'readWebpage'])
+  expect(agents.find((a) => a.id === 'facts')?.config.tools).toEqual(['webSearch', 'webFetch'])
   expect(agents.filter((a) => a.id !== 'facts').every((a) => a.config.tools.length === 0)).toBe(
     true,
   )
@@ -145,10 +121,11 @@ it('公众号事实工作流真实生成、仅研究节点授权并传递冻结�
   )
   const run = await engine.execute(engine.createRun(doc.definition, issue))
   expect(run.status).toBe('succeeded')
-  expect(reads).toEqual([url])
+  expect(reads).toEqual([])
+  expect(calls).toEqual(['https://api.tavily.com/search', 'https://api.tavily.com/extract'])
   expect(run.nodes.facts?.output).toMatchObject({
-    evidence: [{ url, status: 'verified', publishedAt: null }],
-    nativeSearch: { status: 'sources' },
+    evidence: [{ url, status: 'extracted', publishedAt: null }],
+    network: { searchRequests: 1, extractRequests: 1 },
   })
   expect(run.nodes.verify?.output).toMatchObject({ passed: true })
 })
@@ -157,6 +134,7 @@ it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验�
     [fixture(false), 'missing_evidence'],
     [fixture(true, 'https://fake.example/a'), 'format_error'],
   ] as const) {
+    networkFixture(kind !== 'missing_evidence')
     const engine = new WorkflowEngine(
       createRegistry(model, async (u) => ({
         url: u,
@@ -168,10 +146,13 @@ it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验�
     const doc = buildBuiltinDocument('content', true, issue)
     const run = await engine.execute(engine.createRun(doc.definition, issue))
     expect(run.status).toBe('failed')
-    expect(run.nodes.verify?.failure).toMatchObject({
-      code: 'acceptance_failed',
-      detail: { failureKind: kind },
-    })
+    if (kind === 'missing_evidence')
+      expect(run.nodes.facts?.failure).toMatchObject({ code: 'tool_error' })
+    else
+      expect(run.nodes.verify?.failure).toMatchObject({
+        code: 'acceptance_failed',
+        detail: { failureKind: kind },
+      })
   }
   const unsupported = new MockLanguageModelV4({ doGenerate: answer('假资料') })
   const context: ExecutorContext = {
@@ -180,7 +161,7 @@ it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验�
     attempt: 1,
     idempotencyKey: 'r:f',
     upstream: {},
-    config: { tools: ['webSearch', 'readWebpage'] },
+    config: { tools: ['webSearch', 'webFetch'] },
     input: issue,
     signal: new AbortController().signal,
   }
@@ -196,6 +177,7 @@ it('事实闭环：已有来源的引用错误仅返工 Writer，缺证据停止
     [fixture(false), 1, false],
     [fixture(true, 'https://fake.example/a'), 3, false],
   ] as const) {
+    const calls = networkFixture(expected !== 1)
     const store = new StudioStore(':memory:')
     let reads = 0
     const engine = new WorkflowEngine(
@@ -220,7 +202,8 @@ it('事实闭环：已有来源的引用错误仅返工 Writer，缺证据停止
       expect(versions).toHaveLength(expected)
       const latest = versions.find((r) => (r.rework?.round ?? 0) === expected - 1)!
       expect(latest.status).toBe(success ? 'succeeded' : 'failed')
-      expect(reads).toBe(expected === 1 ? 0 : 1)
+      expect(reads).toBe(0)
+      expect(calls).toHaveLength(expected === 1 ? 1 : 2)
       if (expected > 1) expect(latest.nodes.facts?.attempts).toBe(0)
       if (expected === 3)
         expect(() => service.rework(latest.id, 'revision', '继续')).toThrow(/上限/)
@@ -268,7 +251,7 @@ it('自由编排实时事实必须具有可审查的研究、撰写与验收边�
       type: 'agent',
       title: '研究',
       prompt: '研究来源',
-      tools: ['webSearch', 'readWebpage'],
+      tools: ['webSearch', 'webFetch'],
     },
     { id: 'writer', type: 'agent', title: '撰写', prompt: '撰写', tools: [] },
     { id: 'verify', type: 'verify', title: '验收', prompt: '', tools: [] },
@@ -303,7 +286,7 @@ it('自由编排实时事实必须具有可审查的研究、撰写与验收边�
 it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得权限', () => {
   const software = buildBuiltinDocument('software', true, '软件开发：查找最新技术文档并规划接口')
   expect(software.definition.nodes.find((n) => n.id === 'requirements')?.config).toMatchObject({
-    tools: ['webSearch', 'readWebpage'],
+    tools: ['webSearch', 'webFetch'],
   })
   expect(software.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
     evidenceSource: 'requirements',
@@ -377,7 +360,7 @@ it('仅采信单一来源、未截断且和实际远程工具记录一致的摘�
   expect(model.doGenerateCalls).toHaveLength(1)
 })
 
-it('自定义 Responses 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
+it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
   expect(taskTools(issue, true)).toEqual(['webSearch', 'webFetch'])
   expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
   expect(taskTools('计算平均值', true)).toEqual(['calculator'])

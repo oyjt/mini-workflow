@@ -23,6 +23,6 @@
 
 - [Responses API 统一验收报告](responses-api-report.md)
 
-- [Anthropic 原生联网工具迁移验收](anthropic-native-tools-report.md)
+- [历史 Anthropic 原生联网工具迁移验收](anthropic-native-tools-report.md)
 
 - [工作流生成兼容与 Vite 浏览器修复](generation-compat-fix.md)

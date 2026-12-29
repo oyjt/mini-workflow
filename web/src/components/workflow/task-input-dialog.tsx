@@ -25,6 +25,7 @@ export function TaskInputDialog({
   initialJson = false,
   webpage = false,
   manualFirst = false,
+  allowManual = true,
   initialUrl = '',
   initialTask = '',
 }: {
@@ -35,6 +36,7 @@ export function TaskInputDialog({
   initialJson?: boolean
   webpage?: boolean
   manualFirst?: boolean
+  allowManual?: boolean
   initialUrl?: string
   initialTask?: string
 }) {
@@ -66,6 +68,8 @@ export function TaskInputDialog({
       } else input = mode === 'json' ? z.json().parse(JSON.parse(text)) : text.trim() || null
       if (hasAttachments(input) && !attachmentInputSchema.safeParse(input).success)
         throw Error('附件仅支持当前运行的文本、名称唯一且总字符数不超过 64,000')
+      if (!allowManual && manualArticleSchema.safeParse(input).success)
+        throw Error('此工作流需要 Tavily 公开来源；手动原文请使用首页网页分析模板。')
       if (webpage && !hasArticleInput(input))
         throw Error('请输入一个公开 HTTP(S) 文章网址，或使用粘贴正文模式')
       await onRun(input)
@@ -87,35 +91,38 @@ export function TaskInputDialog({
         <DialogTitle>运行 · {title}</DialogTitle>
         <DialogDescription>
           {webpage
-            ? '读取公开文章网址，或直接粘贴原文；两种方式执行同一冻结工作流。'
+            ? allowManual
+              ? '读取公开文章网址，或直接粘贴原文。'
+              : '通过 Tavily 读取公开文章网址；手动原文请从首页网页分析模板建立新运行。'
             : '输入任务描述、文章链接或 JSON，工作流将按保存版本执行并记录结果。'}
         </DialogDescription>
         <div className="flex gap-1 rounded-lg bg-muted p-1">
-          {(webpage ? (['text', 'manual', 'json'] as const) : (['text', 'json'] as const)).map(
-            (item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => {
-                  setMode(item)
-                  setText(item === 'json' ? 'null' : '')
-                  setError('')
-                }}
-                className={
-                  'flex-1 rounded-md px-3 py-1.5 text-sm ' +
-                  (mode === item ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground')
-                }
-              >
-                {item === 'text'
-                  ? webpage
-                    ? '文章网址'
-                    : '任务 / 链接'
-                  : item === 'manual'
-                    ? '粘贴正文'
-                    : 'JSON 输入'}
-              </button>
-            ),
-          )}
+          {(webpage && allowManual
+            ? (['text', 'manual', 'json'] as const)
+            : (['text', 'json'] as const)
+          ).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => {
+                setMode(item)
+                setText(item === 'json' ? 'null' : '')
+                setError('')
+              }}
+              className={
+                'flex-1 rounded-md px-3 py-1.5 text-sm ' +
+                (mode === item ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground')
+              }
+            >
+              {item === 'text'
+                ? webpage
+                  ? '文章网址'
+                  : '任务 / 链接'
+                : item === 'manual'
+                  ? '粘贴正文'
+                  : 'JSON 输入'}
+            </button>
+          ))}
         </div>
         {mode === 'manual' ? (
           <div className="space-y-3">

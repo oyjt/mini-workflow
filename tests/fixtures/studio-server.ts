@@ -45,7 +45,9 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
     options.responseFormat?.type === 'json'
       ? (options.responseFormat.schema as { properties?: Record<string, unknown> })
       : undefined
-  const realUrl = 'https://example.com/evidence'
+  const realUrl = JSON.stringify(options.prompt).includes('https://example.com/article')
+    ? 'https://example.com/article'
+    : 'https://example.com/evidence'
   if (schema?.properties?.agents)
     return [
       {
@@ -60,6 +62,13 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
         }),
       },
     ]
+  if (
+    schema?.properties?.checks &&
+    (input.criteria as { criterion: string }[] | undefined)?.some(
+      (c) => c.criterion === '产物满足任务中明确的要求',
+    )
+  )
+    return [{ type: 'text' as const, text: '无效 Judge 输出 fixture' }]
   if (schema?.properties?.checks)
     return [
       {
@@ -72,38 +81,6 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
             evidence: '测试文章',
           })),
         }),
-      },
-    ]
-  if (options.tools?.some((t) => t.type === 'provider' && t.id === 'anthropic.web_search_20250305'))
-    return [
-      { type: 'text' as const, text: '公开测试来源线索' },
-      {
-        type: 'tool-call' as const,
-        toolCallId: 'ws',
-        toolName: 'web_search',
-        input: '{}',
-        providerExecuted: true,
-      },
-      {
-        type: 'tool-result' as const,
-        toolCallId: 'ws',
-        toolName: 'web_search',
-        result: [
-          {
-            type: 'web_search_result',
-            url: realUrl,
-            title: '来源',
-            pageAge: null,
-            encryptedContent: 'fixture',
-          },
-        ],
-      },
-      {
-        type: 'source' as const,
-        sourceType: 'url' as const,
-        id: 'actual-source',
-        url: realUrl,
-        title: '真实工具协议测试来源',
       },
     ]
   const isWriter = JSON.stringify(options.prompt).includes('修订与润色')
@@ -119,22 +96,24 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
 const model = new MockLanguageModelV4({
   provider: 'anthropic.messages',
   doGenerate: async (options) => ({
-    content: JSON.stringify(options.prompt).includes('TQ_FACTUAL')
-      ? qualityFixture(options)
-      : [
-          {
-            type: 'text',
-            text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
-              ? 'P0_TEST_SECRET_AUTHORIZATION'
-              : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
-                ? contentDeliveryFixture(options)
-                : options.responseFormat?.type === 'json'
-                  ? JSON.stringify(refinement)
-                  : JSON.stringify(options.prompt).includes('明确修改为完成')
-                    ? '完成'
-                    : '示例文章总结：DAG 节点在依赖满足时运行。',
-          },
-        ],
+    content:
+      JSON.stringify(options.prompt).includes('TQ_FACTUAL') ||
+      JSON.stringify(options.prompt).includes('extracted')
+        ? qualityFixture(options)
+        : [
+            {
+              type: 'text',
+              text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+                ? 'P0_TEST_SECRET_AUTHORIZATION'
+                : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
+                  ? contentDeliveryFixture(options)
+                  : options.responseFormat?.type === 'json'
+                    ? JSON.stringify(refinement)
+                    : JSON.stringify(options.prompt).includes('明确修改为完成')
+                      ? '完成'
+                      : '示例文章总结：DAG 节点在依赖满足时运行。',
+            },
+          ],
     finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
       ? { unified: 'length', raw: 'length' }
       : { unified: 'stop', raw: 'stop' },
@@ -145,6 +124,26 @@ const model = new MockLanguageModelV4({
     warnings: [],
   }),
 })
+// 只在 E2E 进程内接管固定 Tavily URL；不需要真实密钥、不会调用付费服务。
+const realFetch = globalThis.fetch
+globalThis.fetch = async (target, init) => {
+  const url = String(target)
+  if (url === 'https://api.tavily.com/search') {
+    return Response.json({
+      results: [{ url: 'https://example.com/evidence', title: '来源', content: '测试搜索线索' }],
+    })
+  }
+  if (url === 'https://api.tavily.com/extract') {
+    const urls: string[] = JSON.parse(String(init?.body)).urls
+    return Response.json({
+      results: urls
+        .filter((url) => !url.includes('ithome.com'))
+        .map((url) => ({ url, raw_content: 'DAG 依赖驱动调度' })),
+      failed_results: urls.filter((url) => url.includes('ithome.com')).map((url) => ({ url })),
+    })
+  }
+  return realFetch(target, init)
+}
 const store = new StudioStore(process.env.STUDIO_DB ?? ':memory:')
 const engine = new WorkflowEngine(
   createRegistry(

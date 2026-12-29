@@ -27,6 +27,7 @@ import { newWorkflowId, exportDocument } from '../lib/import-export.ts'
 import { useEffect, useState, useRef } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Save, Play } from 'lucide-react'
+import { requiresArticleInput } from '../../../studio/agent.ts'
 import { validateDocument, emptyDocument } from '../../../studio/document.ts'
 import { Button } from '../components/ui/button.tsx'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
@@ -406,7 +407,10 @@ function EditorContent() {
           title={name}
           webpage={useEditorStore
             .getState()
-            .nodes.some((node) => node.data.meta.type === 'read-webpage')}
+            .nodes.some((node) => requiresArticleInput(node.data.definition))}
+          allowManual={useEditorStore
+            .getState()
+            .nodes.some((n) => n.data.definition.executor === 'read-webpage')}
           open={runInput}
           onOpenChange={setRunInput}
           onRun={startRun}
