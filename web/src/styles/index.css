@@ -9,6 +9,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-brand: var(--brand);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -38,6 +39,8 @@
   --sidebar-accent-foreground: #34304d;
   --muted: #e9edf3;
   --muted-foreground: #626a78;
+  /* 品牌标识与交互主色分离；恢复原 Tailwind violet-600。 */
+  --brand: oklch(54.1% 0.281 293.009);
   --primary: #293344;
   --primary-foreground: #ffffff;
   --secondary: #e9edf3;
@@ -63,6 +66,8 @@
   --sidebar-accent-foreground: #eeebff;
   --muted: #2c323d;
   --muted-foreground: #aab4c4;
+  /* 深色背景采用原 Tailwind violet-400。 */
+  --brand: oklch(70.2% 0.183 293.541);
   --primary: #e1e7f0;
   --primary-foreground: #242c39;
   --secondary: #2c323d;

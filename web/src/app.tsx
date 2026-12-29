@@ -59,7 +59,7 @@ export function App() {
           to="/"
           className="flex items-center gap-2 px-2 py-1 text-base font-bold tracking-tight md:mb-6"
         >
-          <GitBranch size={24} className="text-primary" />
+          <GitBranch size={24} className="text-brand" aria-hidden="true" />
           mini-workflow
         </NavLink>
         <nav
