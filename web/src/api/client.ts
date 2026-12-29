@@ -91,6 +91,4 @@ export const workflows = {
     request(path(doc.definition.id), z.object({ deleted: z.boolean() }), 'DELETE', {
       version: doc.version,
     }),
-  validate: (doc: WorkflowDocument) =>
-    request(path(doc.definition.id) + '/validate', z.object({ valid: z.boolean() }), 'POST', doc),
 }

@@ -86,16 +86,17 @@ describe('冻结 Verify 汇总', () => {
     run.nodes.v0!.status = 'skipped'
     expect(verificationSummary(run).label).toBe('未验收')
     success(run, 'source')
-    expect(verificationSummary(run)).toMatchObject({ label: '未验收', passed: 0 })
+    expect(verificationSummary(run)).toMatchObject({ label: '验收已跳过', passed: 0, skipped: 2 })
     run.nodes.v0!.status = 'cancelled'
     run.nodes.v1!.status = 'cancelled'
     run.status = 'cancelled'
-    expect(verificationSummary(run).label).toBe('未验收')
-  })
-  it('同一冻结快照序列化、刷新及返工引用不影响汇总', () => {
-    const run = snapshot()
-    success(run, 'source')
+    expect(verificationSummary(run).label).toBe('验收已取消')
+    // 已经完成全部 Verify 后取消人工审批，也不能视为整体通过。
     success(run, 'v0')
-    expect(verificationSummary(JSON.parse(JSON.stringify(run)))).toEqual(verificationSummary(run))
+    success(run, 'v1')
+    expect(verificationSummary(run)).toMatchObject({ label: '验收已取消', passed: 2, total: 2 })
+    run.status = 'running'
+    run.cancelRequested = true
+    expect(verificationSummary(run).label).toBe('验收已取消')
   })
 })

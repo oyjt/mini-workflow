@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { emptyDocument } from '../../studio/document.ts'
+import { defaultNode, emptyDocument, validateDocument } from '../../studio/document.ts'
 import { useEditorStore } from '../../web/src/stores/editor-store.ts'
 describe('编辑器历史', () => {
   it('拖拽仅记录一次，选择/测量/视口不进入历史', () => {
@@ -77,4 +77,59 @@ it('首次居中仅改变视图，手动视口调整仍标记待保存', () => {
   expect(useEditorStore.getState().viewport).toEqual({ x: 160, y: 150, zoom: 1 })
   s.setViewport({ x: 300, y: 250, zoom: 1.1 })
   expect(useEditorStore.getState().dirty).toBe(true)
+})
+
+it('复制有字段绑定和返工目标的节点组，仅重映射真实配置引用', () => {
+  const s = useEditorStore.getState()
+  const doc = emptyDocument('copy-bindings')
+  doc.definition.nodes = [
+    defaultNode('agent', 'writer'),
+    {
+      ...defaultNode('agent', 'reviewer'),
+      config: {
+        prompt: '{{upstream.writer}} 原始文字',
+        bindings: [{ name: 'draft', source: 'upstream', nodeId: 'writer', path: ['text'] }],
+      },
+    },
+    {
+      ...defaultNode('verify', 'verify'),
+      config: {
+        mode: 'assert',
+        source: 'reviewer',
+        assertions: [{ label: '正文', path: ['text'], op: 'exists' }],
+        rework: { target: 'reviewer', maxRounds: 1 },
+      },
+    },
+  ]
+  doc.meta = {
+    writer: { type: 'agent', title: '写作' },
+    reviewer: { type: 'agent', title: '审查' },
+    verify: { type: 'verify', title: '验收' },
+  }
+  doc.layout.nodes = {
+    writer: { x: 0, y: 0 },
+    reviewer: { x: 200, y: 0 },
+    verify: { x: 400, y: 0 },
+  }
+  doc.definition.edges = [
+    { from: 'writer', to: 'reviewer' },
+    { from: 'reviewer', to: 'verify' },
+  ]
+  s.load(validateDocument(doc))
+  s.changeNodes(
+    doc.definition.nodes.map((node) => ({ type: 'select' as const, id: node.id, selected: true })),
+  )
+  s.copy()
+  s.paste()
+  const copied = useEditorStore.getState().nodes.filter((node) => node.selected)
+  const writer = copied.find((node) => node.data.meta.title === '写作')!
+  const reviewer = copied.find((node) => node.data.meta.title === '审查')!
+  expect(reviewer.data.definition.config).toMatchObject({
+    prompt: '{{upstream.writer}} 原始文字',
+    bindings: [{ nodeId: writer.id }],
+  })
+  expect(
+    copied.find((node) => node.data.meta.title === '验收')?.data.definition.config,
+  ).toMatchObject({ source: reviewer.id, rework: { target: reviewer.id } })
+  expect(validateDocument(s.document()).definition.nodes).toHaveLength(6)
 })

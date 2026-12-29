@@ -10,6 +10,7 @@ import {
 import { pathSchema } from '../../../../src/schema.ts'
 import type { StudioNode } from '../../lib/adapter.ts'
 import { Button } from '../ui/button.tsx'
+import { useEditorStore } from '../../stores/editor-store.ts'
 
 const control = 'w-full rounded-md border bg-background px-2 py-1.5 text-xs'
 type AgentConfig = z.infer<typeof agentConfigSchema>
@@ -72,6 +73,7 @@ function Field({
             setError('')
           } catch (error) {
             setError(error instanceof Error ? error.message : '无效配置')
+            useEditorStore.getState().setError('请修正无效配置；切换节点或标签将舍弃此未提交草稿')
           }
         }}
       />

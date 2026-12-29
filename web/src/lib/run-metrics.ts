@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { compileGraph } from '../../../src/graph.ts'
 import type { NodeFailure, NodeRun, WorkflowRun } from '../../../src/types.ts'
-export { usageSchema, reportUsage, runUsage, type Usage } from '../../../studio/run-usage.ts'
+export { reportUsage, runUsage, type Usage } from '../../../studio/run-usage.ts'
 
 export const verificationSchema = z.object({
   mode: z.enum(['assert', 'judge']),
@@ -15,7 +15,7 @@ export const verificationSchema = z.object({
     }),
   ),
 })
-export const failureLabels: Record<string, string> = {
+const failureLabels: Record<string, string> = {
   acceptance_failed: '验收未通过',
   invalid_output: '模型输出错误',
   model_error: '模型调用故障',
@@ -111,16 +111,20 @@ export function verificationSummary(run: WorkflowRun) {
   const total = eligible.length
   const label = !definitions.length
     ? '未配置验收'
-    : rejected
-      ? '验收未通过'
-      : abnormal
-        ? '验收执行异常'
-        : total > 0 && passed === total
-          ? '验收通过'
-          : running || (passed > 0 && pending > 0)
-            ? '验收中'
-            : pending
-              ? '待验收'
-              : '未验收'
+    : run.status === 'cancelled' || run.cancelRequested
+      ? '验收已取消'
+      : rejected
+        ? '验收未通过'
+        : abnormal
+          ? '验收执行异常'
+          : total > 0 && passed === total
+            ? '验收通过'
+            : running || (passed > 0 && pending > 0)
+              ? '验收中'
+              : pending
+                ? '待验收'
+                : total === 0 && skipped > 0
+                  ? '验收已跳过'
+                  : '未验收'
   return { label, passed, total, skipped, rejected, abnormal, pending, running }
 }

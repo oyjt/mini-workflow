@@ -3,13 +3,12 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
-import { modelMaxOutputTokens } from '../../server/models.ts'
+import { configuredModel, modelMaxOutputTokens } from '../../server/models.ts'
 import { createRegistry } from '../../server/executors.ts'
 import {
   buildGeneratedDocument,
   extractJson,
   executeAgent,
-  configuredModel,
   generateWorkflow,
 } from '../../server/ai.ts'
 import { readArticle, extractArticle, isPublicAddress, webpageUrl } from '../../server/webpage.ts'

@@ -21,6 +21,15 @@ export function createRegistry(
   resolveModel?: ModelResolver,
 ): ExecutorRegistry {
   const articleReader = reader ?? readArticle
+  const selectModel = (id?: string) => {
+    try {
+      return id ? resolveModel?.(id) : model
+    } catch {
+      throw new ExecutorFailure('模型配置不可用，请检查服务端模型白名单和连接配置', {
+        code: 'model_configuration',
+      })
+    }
+  }
   return new ExecutorRegistry()
     .register('start', ({ input }) => input)
     .register('end', ({ upstream }) => upstream)
@@ -79,7 +88,7 @@ export function createRegistry(
       if (!parsed.success)
         throw new ExecutorFailure('Agent 节点配置不合法，请检查配置', { code: 'input_error' })
       const config = parsed.data
-      const selected = config.model ? resolveModel?.(config.model) : model
+      const selected = selectModel(config.model)
       if (!selected)
         throw new ExecutorFailure('未配置 Agent 模型或模型不在服务端白名单', {
           code: 'model_configuration',
@@ -100,8 +109,7 @@ export function createRegistry(
       if (!parsed.success)
         throw new ExecutorFailure('验收节点配置不合法，请检查配置', { code: 'input_error' })
       const config = parsed.data
-      const selected =
-        config.mode === 'judge' ? (config.model ? resolveModel?.(config.model) : model) : undefined
+      const selected = config.mode === 'judge' ? selectModel(config.model) : undefined
       return executeVerify(ctx, selected ?? undefined)
     })
 }

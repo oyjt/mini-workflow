@@ -40,7 +40,7 @@ export function modelName(model: LanguageModel): string {
   return typeof model === 'string' ? model : model.modelId
 }
 
-export const DEFAULT_MAX_OUTPUT_TOKENS = 32768
+const DEFAULT_MAX_OUTPUT_TOKENS = 32768
 
 /** 节点 > 模型 > 全局；null / auto 明确使用 SDK/Provider 默认，不发送应用预算。 */
 export function modelMaxOutputTokens(

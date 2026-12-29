@@ -47,6 +47,7 @@ function JsonField({
       {label}
       <textarea
         aria-label={label}
+        aria-invalid={Boolean(error)}
         className={control + ' mt-1 min-h-24 font-mono text-xs'}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -57,6 +58,7 @@ function JsonField({
             setError('')
           } catch (e) {
             setError(e instanceof Error ? e.message : '无效 JSON')
+            useEditorStore.getState().setError('请修正无效配置；切换节点或标签将舍弃此未提交草稿')
           }
         }}
       />
@@ -645,11 +647,11 @@ function BusinessConfig({
             onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
           />
         </label>
-        {config.failAttempts > 0 && (
+        {Boolean(config.failAttempts) && (
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setConfig({ ...config, failAttempts: 0 })}
+            onClick={() => setConfig({ ...config, failAttempts: undefined })}
           >
             移除旧模拟失败配置
           </Button>
@@ -671,7 +673,7 @@ function NodeProperties({ node }: { node: StudioNode }) {
   const setDef = (patch: Partial<typeof definition>) =>
     update(node.id, { ...definition, ...patch }, meta)
   return (
-    <div>
+    <div data-node-properties>
       <div className="flex border-b text-xs">
         {(
           [

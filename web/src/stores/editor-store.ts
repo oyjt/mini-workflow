@@ -72,12 +72,27 @@ function remapConfig(
   const result = { ...config }
   if (typeof result.source === 'string' && mapping.has(result.source))
     result.source = mapping.get(result.source)!
-  if (typeof result.prompt === 'string')
-    result.prompt = result.prompt.replace(
-      /\{\{\s*upstream\.([A-Za-z][A-Za-z0-9_-]*)\s*\}\}/g,
-      (match: string, id: string) =>
-        mapping.has(id) ? '{{upstream.' + mapping.get(id) + '}}' : match,
+  // 仅重映射当前声明式节点引用；提示词是用户原文，不是历史插值协议。
+  if (Array.isArray(result.bindings))
+    result.bindings = result.bindings.map((binding) =>
+      binding &&
+      typeof binding === 'object' &&
+      !Array.isArray(binding) &&
+      binding.source === 'upstream' &&
+      typeof binding.nodeId === 'string' &&
+      mapping.has(binding.nodeId)
+        ? { ...binding, nodeId: mapping.get(binding.nodeId)! }
+        : binding,
     )
+  const rework = result.rework
+  if (
+    rework &&
+    typeof rework === 'object' &&
+    !Array.isArray(rework) &&
+    typeof rework.target === 'string' &&
+    mapping.has(rework.target)
+  )
+    result.rework = { ...rework, target: mapping.get(rework.target)! }
   return result
 }
 /** 选择、测量、缩放和运行事件不进入语义历史。 */

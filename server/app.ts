@@ -6,7 +6,7 @@ import { ZodError } from 'zod'
 import type { WorkflowEngine } from '../src/engine.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 import { workflowRoutes } from './routes/workflows.ts'
-import { configuredModel, generateWorkflow, generationSchema, buildBuiltinDocument } from './ai.ts'
+import { generateWorkflow, generationSchema, buildBuiltinDocument } from './ai.ts'
 import type { LanguageModel } from 'ai'
 import { Hono } from 'hono'
 import {
@@ -16,7 +16,12 @@ import {
   workflowTemplate,
 } from '../studio/templates.ts'
 import { listLocalSkills } from './local-skills.ts'
-import { canRequestNativeSearch, defaultNativeSearch, modelMaxOutputTokens } from './models.ts'
+import {
+  configuredModel,
+  canRequestNativeSearch,
+  defaultNativeSearch,
+  modelMaxOutputTokens,
+} from './models.ts'
 
 /** 仅允许本地浏览器；生产与 Vite 开发代理均使用同源 API。 */
 export function createApp(deps?: {
@@ -47,8 +52,11 @@ export function createApp(deps?: {
     if (error instanceof ExecutorFailure)
       return c.json({ error: error.message, ...error.failure }, 400)
     if (error instanceof StudioError) return c.json({ error: error.message }, error.status)
-    if (error instanceof ZodError || error instanceof SyntaxError || error instanceof Error)
-      return c.json({ error: error.message }, 400)
+    // 未知异常可能包含原始请求、供应商响应或服务端配置，禁止直接返回。
+    if (error instanceof ZodError || error instanceof SyntaxError)
+      return c.json({ error: '输入或配置格式不合法，请检查请求字段', code: 'input_error' }, 400)
+    if (error instanceof Error)
+      return c.json({ error: '请求未完成，请检查工作流配置、输入和当前运行状态' }, 400)
     return c.json({ error: '请求失败' }, 500)
   })
   if (deps) {

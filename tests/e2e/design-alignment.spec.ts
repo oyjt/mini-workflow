@@ -13,13 +13,11 @@ test('首页按照设计排列正式模板并使用真实生成预览确认', as
     '网页分析',
     '技术方案评估',
   ])
-  const before = (await (await request.get('/api/runs')).json()) as WorkflowRun[]
+  const before = (await (await request.get('/api/runs/summary?pageSize=1')).json()).total
   await page.getByLabel('任务描述').fill('帮我总结新闻 https://example.com/article')
   await page.getByRole('button', { name: '生成工作流并运行' }).click()
   await expect(page.getByLabel('生成工作流预览')).toBeVisible()
-  expect(((await (await request.get('/api/runs')).json()) as WorkflowRun[]).length).toBe(
-    before.length,
-  )
+  expect((await (await request.get('/api/runs/summary?pageSize=1')).json()).total).toBe(before)
   await page.getByRole('button', { name: '确认并执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   const id = page.url().split('/').at(-1)!
@@ -64,16 +62,14 @@ test('首页显示自动分类，可手选网页分析且无 URL 时仅能预览
   await expect(select.locator('option:checked')).toContainText('深度研究')
   await select.selectOption('knowledge')
   await expect(select).toHaveValue('knowledge')
-  const before = (await (await request.get('/api/runs')).json()) as WorkflowRun[]
+  const before = (await (await request.get('/api/runs/summary?pageSize=1')).json()).total
   await page.getByRole('button', { name: '生成工作流并运行' }).click()
   await expect(page.getByLabel('生成工作流预览')).toBeVisible()
   await expect(page.getByRole('dialog').getByLabel('任务类别')).toHaveValue('knowledge')
   await expect(page.getByRole('button', { name: '确认并执行' })).toBeDisabled()
   await expect(page.getByRole('button', { name: '保存并编辑' })).toBeEnabled()
   await expect(page.getByText(/网页分析需提供一个公开/)).toBeVisible()
-  expect(((await (await request.get('/api/runs')).json()) as WorkflowRun[]).length).toBe(
-    before.length,
-  )
+  expect((await (await request.get('/api/runs/summary?pageSize=1')).json()).total).toBe(before)
   await expect(page.getByLabel('生成工作流预览').locator('.react-flow__node')).toHaveCount(5)
   await page.getByRole('button', { name: '确认并执行' }).scrollIntoViewIfNeeded()
   if (process.env.STUDIO_SCREENSHOTS)
