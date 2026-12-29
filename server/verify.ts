@@ -209,6 +209,9 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         '最终稿未引用任何已成功读取的实际来源；请根据证据补充可追溯引用。',
       )
     const known = new Set(verified?.map((e) => e.url))
+    const unverified = new Set(
+      (source?.evidence ?? []).filter((e) => !known.has(e.url)).map((e) => e.url),
+    )
     for (const match of artifactText.matchAll(/https?:\/\/[^\s<>'"（）()\]，。；！？]+/gi)) {
       let url: string
       try {
@@ -220,7 +223,9 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       if (!known.has(url))
         rejectEvidence(
           'format_error',
-          '最终稿引用了不在实际证据列表的来源；请删除或核实，不允许编造引用。',
+          unverified.has(url)
+            ? `最终稿引用了未核实的来源（仅搜索线索或无法匹配真实读取回执）：${url}；请删除该引用，或实际读取原文后再引用。`
+            : `最终稿引用了不在实际证据列表的来源：${url}；请删除或核实，不允许编造引用。`,
         )
     }
     evidence = verified

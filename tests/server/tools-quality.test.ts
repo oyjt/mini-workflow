@@ -375,6 +375,59 @@ it('仅采信单一来源、未截断且和实际远程工具记录一致的摘�
   expect(model.doGenerateCalls).toHaveLength(1)
 })
 
+it('最终稿引用未核实的搜索线索时，返工原因指明网址与未核实状态', async () => {
+  const lead = 'https://example.com/lead'
+  const model = new MockLanguageModelV4({ doGenerate: answer('不应调用验收模型') })
+  const now = new Date().toISOString()
+  const evidence = [
+    {
+      url,
+      title: '测试材料',
+      status: 'extracted',
+      summary: '测试材料',
+      publishedAt: null,
+      fetchedAt: now,
+    },
+    {
+      url: lead,
+      title: '搜索线索',
+      status: 'unverified',
+      summary: '搜索线索',
+      publishedAt: null,
+      fetchedAt: now,
+    },
+  ]
+  const record = {
+    name: 'web_extractor',
+    status: 'succeeded',
+    output: { urls: [url], excerpt: '测试材料', truncated: false },
+  }
+  const base: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'v',
+    attempt: 1,
+    idempotencyKey: 'r:v',
+    input: issue,
+    config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    upstream: {
+      writer: { text: '测试材料 ' + url + '，另引用搜索线索 ' + lead },
+      facts: { evidence, toolResults: [record] },
+    },
+    signal: new AbortController().signal,
+  }
+  await expect(executeVerify(base, model)).rejects.toMatchObject({
+    failure: {
+      code: 'acceptance_failed',
+      detail: {
+        failureKind: 'format_error',
+        modelCalled: false,
+        checks: [{ reason: expect.stringMatching(/未核实.*https:\/\/example\.com\/lead/) }],
+      },
+    },
+  })
+  expect(model.doGenerateCalls).toHaveLength(0)
+})
+
 it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
   expect(taskTools(issue, true)).toEqual(['webSearch', 'webFetch'])
   expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
