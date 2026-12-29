@@ -10,6 +10,8 @@ export type StudioNode = Node<
 export type StudioEdge = Edge<{
   definition: EdgeDefinition
   route?: 'success' | 'failure' | 'skip' | 'pending'
+  /** 纯画布临时侧边走线，不写入定义或布局。 */
+  displayLane?: { direction: 'LR' | 'TB'; coordinate: number }
 }>
 export type FlowData = { nodes: StudioNode[]; edges: StudioEdge[]; viewport: Viewport }
 export function edgeId(from: string, to: string) {

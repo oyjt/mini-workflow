@@ -15,7 +15,21 @@ import { icons } from '../../nodes/registry.tsx'
 const options: StudioNodeType[] = ['agent', 'verify', 'read-webpage', 'approval', 'task', 'script']
 function InsertEdge(props: EdgeProps<StudioEdge>) {
   const [open, setOpen] = useState(false)
-  const [path, x, y] = getSmoothStepPath(props)
+  const lane = props.data?.displayLane
+  const readOnly = props.type === 'routed'
+  const [path, x, y] = lane
+    ? lane.direction === 'TB'
+      ? [
+          `M ${props.sourceX},${props.sourceY} V ${props.sourceY + 13} H ${lane.coordinate} V ${props.targetY - 13} H ${props.targetX} V ${props.targetY}`,
+          lane.coordinate,
+          (props.sourceY + props.targetY) / 2,
+        ]
+      : [
+          `M ${props.sourceX},${props.sourceY} H ${props.sourceX + 13} V ${lane.coordinate} H ${props.targetX - 13} V ${props.targetY} H ${props.targetX}`,
+          (props.sourceX + props.targetX) / 2,
+          lane.coordinate,
+        ]
+    : getSmoothStepPath(props)
   return (
     <>
       <BaseEdge
@@ -29,7 +43,7 @@ function InsertEdge(props: EdgeProps<StudioEdge>) {
         <div
           className={
             'nodrag nopan absolute flex items-center gap-1 ' +
-            (props.selected ? 'pointer-events-auto' : 'pointer-events-none')
+            (props.selected && !readOnly ? 'pointer-events-auto' : 'pointer-events-none')
           }
           style={{ transform: 'translate(-50%, -50%) translate(' + x + 'px,' + y + 'px)' }}
         >
@@ -38,7 +52,7 @@ function InsertEdge(props: EdgeProps<StudioEdge>) {
               {props.label}
             </span>
           )}
-          {props.selected && (
+          {props.selected && !readOnly && (
             <div className="relative">
               <button
                 type="button"
@@ -82,4 +96,4 @@ function InsertEdge(props: EdgeProps<StudioEdge>) {
     </>
   )
 }
-export const editorEdgeTypes: EdgeTypes = { insertable: InsertEdge }
+export const editorEdgeTypes: EdgeTypes = { insertable: InsertEdge, routed: InsertEdge }

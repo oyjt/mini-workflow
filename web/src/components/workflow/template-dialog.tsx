@@ -64,7 +64,7 @@ export function TemplateDialog({
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogTitle>内置正式模板</DialogTitle>
         <DialogDescription>
           模板独立于用户工作流，预览不会保存或执行。真实 AI 节点需要服务端模型。
@@ -76,7 +76,7 @@ export function TemplateDialog({
         )}
         {draft ? (
           <>
-            <div className="h-72 border rounded">
+            <div className="h-[min(40vh,400px)] min-h-56 border rounded">
               <Suspense fallback={<p className="p-3 text-xs">正在加载预览…</p>}>
                 <DraftPreview document={draft} />
               </Suspense>

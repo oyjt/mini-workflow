@@ -162,7 +162,7 @@ function EditorContent() {
           bounds.height,
           0.1,
           1.2,
-          0.12,
+          window.innerWidth < 768 ? { top: 60, bottom: 55, left: 16, right: 16 } : '8%',
         ),
       )
   }
