@@ -1,3 +1,6 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs.tsx'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../ui/collapsible.tsx'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/table.tsx'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -64,28 +67,31 @@ function DataValue({ value }: { value: unknown }) {
       )
         return (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted">
-                <tr>
+            <Table className="w-full text-left text-sm">
+              <TableHeader className="bg-muted">
+                <TableRow>
                   {fields.map((field) => (
-                    <th key={field} className="p-2 font-medium">
+                    <TableHead key={field} className="p-2 font-medium">
                       {field}
-                    </th>
+                    </TableHead>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {records.map((row, i) => (
-                  <tr key={i} className="border-b">
+                  <TableRow key={i} className="border-b">
                     {fields.map((field) => (
-                      <td key={field} className="p-2 align-top">
+                      <TableCell
+                        key={field}
+                        className="p-2 align-top whitespace-normal break-words"
+                      >
                         <DataValue value={row[field]} />
-                      </td>
+                      </TableCell>
                     ))}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )
     }
@@ -119,20 +125,21 @@ function RawJson({ value }: { value: unknown }) {
   const [open, setOpen] = useState(false)
   if (value === undefined) return null
   return (
-    <details
-      className="rounded-md border bg-muted/20 p-2"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="cursor-pointer text-xs text-muted-foreground">原始 JSON（调试）</summary>
-      {open && (
-        <>
-          <ContentActions name="原始数据" value={value} format="json" icons />
-          <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
-            {JSON.stringify(value, null, 2)}
-          </pre>
-        </>
-      )}
-    </details>
+    <Collapsible className="rounded-md border bg-muted/20 p-2" open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="text-xs text-muted-foreground">
+        原始 JSON（调试）
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-2">
+        {open && (
+          <>
+            <ContentActions name="原始数据" value={value} format="json" icons />
+            <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
+              {JSON.stringify(value, null, 2)}
+            </pre>
+          </>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 export function ContentView({
@@ -152,30 +159,32 @@ export function ContentView({
   const [expanded, setExpanded] = useState(false)
   if (previewTabs)
     return (
-      <section className="min-w-0 space-y-2">
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(value as 'preview' | 'json')}
+        activationMode="manual"
+        className="min-w-0 gap-2"
+      >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-semibold">{title}</h3>
           {typeof actions === 'function' ? actions(tab) : actions}
         </div>
-        <div className="flex border-b text-xs" aria-label="输出格式">
+        <TabsList
+          variant="line"
+          className="h-auto w-full justify-start rounded-none border-b px-0 py-0"
+          aria-label="输出格式"
+        >
           {(['preview', 'json'] as const).map((item) => (
-            <button
+            <TabsTrigger
               key={item}
-              type="button"
-              aria-pressed={tab === item}
-              className={
-                'border-b-2 px-3 py-2 font-medium ' +
-                (tab === item
-                  ? 'border-foreground bg-muted'
-                  : 'border-transparent text-muted-foreground')
-              }
-              onClick={() => setTab(item)}
+              value={item}
+              className="h-8 flex-none rounded-none px-3 text-xs"
             >
               {item === 'preview' ? '预览 (Markdown)' : '原始输出 (JSON)'}
-            </button>
+            </TabsTrigger>
           ))}
-        </div>
-        <div className="min-w-0 rounded-md border bg-background p-3">
+        </TabsList>
+        <TabsContent value={tab} className="min-w-0 rounded-md border bg-background p-3">
           {tab === 'preview' ? (
             <DataValue value={value} />
           ) : (
@@ -183,8 +192,8 @@ export function ContentView({
               {JSON.stringify(raw, null, 2) ?? '暂无数据'}
             </pre>
           )}
-        </div>
-      </section>
+        </TabsContent>
+      </Tabs>
     )
   const long = (JSON.stringify(value)?.length ?? 0) > 4000
   if (long && !expanded)

@@ -1,3 +1,15 @@
+import { Badge } from '../components/ui/badge.tsx'
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from '../components/ui/table.tsx'
+import { Checkbox } from '../components/ui/checkbox.tsx'
+import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx'
+import { Input } from '../components/ui/input.tsx'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -111,13 +123,13 @@ export function RunList() {
       </header>
       <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex h-9 min-w-44 flex-1 items-center gap-2 rounded-md border bg-card px-3">
+          <div className="flex h-9 min-w-44 flex-1 items-center gap-2 rounded-md border bg-card px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
             <Search size={16} className="shrink-0 text-muted-foreground" />
-            <input
+            <Input
               aria-label="搜索任务名称或工作流"
               maxLength={200}
               placeholder="搜索任务名称或工作流…"
-              className="min-w-0 flex-1 bg-transparent! text-sm outline-none"
+              className="min-w-0 flex-1 border-0 bg-transparent! px-0 shadow-none focus-visible:ring-0 focus-visible:outline-none text-sm"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -125,7 +137,7 @@ export function RunList() {
               }}
             />
           </div>
-          <select
+          <NativeSelect
             aria-label="工作流筛选"
             value={workflow}
             onChange={(e) => {
@@ -134,14 +146,14 @@ export function RunList() {
             }}
             className={control + ' max-w-40'}
           >
-            <option value="">全部工作流</option>
+            <NativeSelectOption value="">全部工作流</NativeSelectOption>
             {names.map((name) => (
-              <option key={name} value={name}>
+              <NativeSelectOption key={name} value={name}>
                 {name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             aria-label="状态筛选"
             value={filter}
             onChange={(e) => {
@@ -150,16 +162,16 @@ export function RunList() {
             }}
             className={control}
           >
-            <option value="">全部状态</option>
+            <NativeSelectOption value="">全部状态</NativeSelectOption>
             {Object.entries(runLabels).map(([key, label]) => (
-              <option value={key} key={key}>
+              <NativeSelectOption value={key} key={key}>
                 {key === 'succeeded' ? '已完成' : label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-xs text-muted-foreground">开始</span>
-            <input
+            <Input
               type="date"
               aria-label="开始日期"
               value={start}
@@ -170,7 +182,7 @@ export function RunList() {
               className={control + ' w-36'}
             />
             <span className="text-xs text-muted-foreground">结束</span>
-            <input
+            <Input
               type="date"
               aria-label="结束日期"
               value={end}
@@ -203,16 +215,15 @@ export function RunList() {
                 : '暂无运行记录'}
             </div>
           ) : (
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead className="bg-muted/60 text-xs font-medium">
-                <tr>
-                  <th className="px-3">
-                    <input
-                      type="checkbox"
+            <Table className="w-full min-w-[760px] text-left text-sm">
+              <TableHeader className="bg-muted/60 text-xs font-medium">
+                <TableRow>
+                  <TableHead className="px-3">
+                    <Checkbox
                       aria-label="选择当前可删除记录"
                       disabled={!visibleIds.length}
                       checked={allChecked}
-                      onChange={() =>
+                      onCheckedChange={() =>
                         setSelected((ids) =>
                           allChecked
                             ? ids.filter((id) => !visibleIds.includes(id))
@@ -220,31 +231,30 @@ export function RunList() {
                         )
                       }
                     />
-                  </th>
+                  </TableHead>
                   {['任务名称', '工作流', '状态', '开始时间', '耗时', 'Token', '操作'].map(
                     (label) => (
-                      <th className="px-3 py-3 whitespace-nowrap" key={label}>
+                      <TableHead className="px-3 py-3 whitespace-nowrap" key={label}>
                         {label}
-                      </th>
+                      </TableHead>
                     ),
                   )}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {rows.map((run) => {
                   const usage = run.usage
                   return (
-                    <tr key={run.id} className="border-t hover:bg-muted/30">
-                      <td className="px-3">
-                        <input
-                          type="checkbox"
+                    <TableRow key={run.id} className="border-t hover:bg-muted/30">
+                      <TableCell className="px-3">
+                        <Checkbox
                           aria-label={'选择 ' + run.id.slice(0, 8)}
                           disabled={!run.canDelete}
                           checked={picked.includes(run.id)}
-                          onChange={() => toggle(run.id)}
+                          onCheckedChange={() => toggle(run.id)}
                         />
-                      </td>
-                      <td className="max-w-72 px-3 py-3">
+                      </TableCell>
+                      <TableCell className="max-w-72 px-3 py-3">
                         <Link
                           to={'/runs/' + run.id}
                           className="flex items-center gap-2 font-medium hover:underline"
@@ -253,25 +263,26 @@ export function RunList() {
                           <FileText size={15} className="shrink-0 text-muted-foreground" />
                           <span className="truncate">{run.title}</span>
                         </Link>
-                      </td>
-                      <td className="max-w-40 px-3 py-3">
-                        <span
-                          className="inline-block max-w-full truncate rounded-md bg-muted px-2 py-1 text-xs"
+                      </TableCell>
+                      <TableCell className="max-w-40 px-3 py-3">
+                        <Badge
+                          variant="secondary"
+                          className="inline-block max-w-full truncate rounded-md px-2 py-1 text-xs"
                           title={run.workflowName}
                         >
                           {run.workflowName}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
                         <RunStatusLabel status={run.status} />
-                      </td>
-                      <td className="px-3 py-3 text-xs whitespace-nowrap tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-3 text-xs whitespace-nowrap tabular-nums">
                         {startedAtLabel(run.createdAt)}
-                      </td>
-                      <td className="px-3 py-3 text-xs whitespace-nowrap tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-3 text-xs whitespace-nowrap tabular-nums">
                         {durationLabel(run)}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
                         className="px-3 py-3 text-xs whitespace-nowrap tabular-nums"
                         title={
                           usage.partial ? '部分模型调用未报告 Token' : '实际报告的 Token 使用量'
@@ -280,8 +291,8 @@ export function RunList() {
                         {usage.totalTokens === null
                           ? '—'
                           : (usage.partial ? '≥' : '') + usage.totalTokens.toLocaleString()}
-                      </td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell className="px-3 py-2">
                         <div className="flex items-center gap-1">
                           <Link
                             to={'/runs/' + run.id}
@@ -295,12 +306,12 @@ export function RunList() {
                             onError={setError}
                           />
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   )
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </div>
         <p className="text-xs text-muted-foreground">
@@ -322,7 +333,7 @@ export function RunList() {
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>共 {total} 条</span>
-            <select
+            <NativeSelect
               aria-label="每页条数"
               value={pageSize}
               className="h-8 rounded-md border bg-card px-2"
@@ -332,11 +343,11 @@ export function RunList() {
               }}
             >
               {[10, 20, 50].map((size) => (
-                <option key={size} value={size}>
+                <NativeSelectOption key={size} value={size}>
                   每页 {size}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
             <Button
               size="icon-sm"
               variant="outline"

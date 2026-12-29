@@ -127,7 +127,7 @@ test('服务端分页跨页选择完整返工谱系、原子删除，首页只�
   await page.getByLabel('选择 ' + parent.slice(0, 8)).check()
   await expect(page.getByText('已选择 2 项')).toBeVisible()
   await page.getByRole('button', { name: '批量删除 (2)' }).click()
-  await expect(page.getByRole('dialog').getByText('删除 2 条运行记录？')).toBeVisible()
+  await expect(page.getByRole('alertdialog').getByText('删除 2 条运行记录？')).toBeVisible()
   await expect(page.getByRole('button', { name: '确认删除' })).toBeEnabled()
   if (process.env.STUDIO_SCREENSHOTS)
     await page.screenshot({

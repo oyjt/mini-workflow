@@ -1,3 +1,12 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs.tsx'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.tsx'
+import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx'
+import { Input } from '../components/ui/input.tsx'
 import { EditorRecentRun } from '../components/workflow/editor-recent-run.tsx'
 import {
   Dialog,
@@ -177,21 +186,27 @@ function EditorContent() {
       </div>
     )
   return (
-    <div className="flex h-full flex-col">
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => setActiveTab(value as typeof activeTab)}
+      activationMode="manual"
+      className="h-full gap-0"
+    >
       <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-4 py-2">
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon-sm"
           onClick={() => (dirty ? setNavConfirm(true) : navigate('/workflows'))}
           aria-label="返回工作流"
-          className="rounded-md border p-1.5"
         >
           <ArrowLeft size={16} />
-        </button>
-        <input
+        </Button>
+        <Input
           aria-label="工作流名称"
           value={name}
           onChange={(e) => useEditorStore.getState().rename(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1 py-1.5 text-base font-semibold hover:border-border focus:border-border sm:max-w-lg"
+          className="min-w-0 flex-1 rounded-md border-transparent bg-transparent! px-1 py-1.5 text-base shadow-none font-semibold hover:border-border focus:border-border sm:max-w-lg"
         />
         <span className="ml-auto hidden text-xs text-muted-foreground sm:block">
           {saving ? '保存中…' : dirty ? '未保存' : '已保存'}
@@ -209,87 +224,47 @@ function EditorContent() {
         <Button size="sm" disabled={saving} onClick={() => void save()}>
           <Save size={15} /> 保存
         </Button>
-        <div className="relative">
-          <Button
-            size="icon-sm"
-            variant="outline"
-            aria-label="更多操作"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((open) => !open)}
-          >
-            <MoreHorizontal size={18} />
-          </Button>
-          {moreOpen && (
-            <div className="absolute top-10 right-0 z-50 w-40 space-y-1 rounded-lg border bg-card p-1.5 shadow-lg">
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={() => {
-                  validate()
-                  setMoreOpen(false)
-                }}
-              >
-                <CheckCircle2 size={15} /> 校验
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={() => {
-                  exportDocument(useEditorStore.getState().document())
-                  setMoreOpen(false)
-                }}
-              >
-                导出
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label="复制节点"
-                className="w-full justify-start"
-                onClick={() => {
-                  useEditorStore.getState().copy()
-                  setMoreOpen(false)
-                }}
-              >
-                <Copy size={16} /> 复制节点
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label="粘贴节点"
-                className="w-full justify-start"
-                onClick={() => {
-                  useEditorStore.getState().paste()
-                  setMoreOpen(false)
-                }}
-              >
-                <Clipboard size={16} /> 粘贴节点
-              </Button>
-            </div>
-          )}
-        </div>
+        <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon-sm" variant="outline" aria-label="更多操作">
+              <MoreHorizontal size={18} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={validate}>
+              <CheckCircle2 size={15} /> 校验
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => exportDocument(useEditorStore.getState().document())}>
+              导出
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              aria-label="复制节点"
+              onSelect={() => useEditorStore.getState().copy()}
+            >
+              <Copy size={16} /> 复制节点
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              aria-label="粘贴节点"
+              onSelect={() => useEditorStore.getState().paste()}
+            >
+              <Clipboard size={16} /> 粘贴节点
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1 border-b bg-card px-3">
-        <div className="flex self-stretch text-xs">
-          {(['edit', 'runs'] as const).map((tab) => (
-            <button
-              type="button"
-              key={tab}
-              aria-pressed={activeTab === tab}
-              onClick={() => setActiveTab(tab)}
-              className={
-                'border-b-2 px-4 py-2 font-medium ' +
-                (activeTab === tab
-                  ? 'border-foreground'
-                  : 'border-transparent text-muted-foreground')
-              }
-            >
-              {tab === 'edit' ? '编辑' : '运行记录'}
-            </button>
-          ))}
-        </div>
+        <TabsList
+          variant="line"
+          className="h-auto self-stretch rounded-none px-0 py-0"
+          aria-label="工作流视图"
+        >
+          <TabsTrigger value="edit" className="h-9 rounded-none px-4 text-xs">
+            编辑
+          </TabsTrigger>
+          <TabsTrigger value="runs" className="h-9 rounded-none px-4 text-xs">
+            运行记录
+          </TabsTrigger>
+        </TabsList>
         {activeTab === 'edit' && (
           <div className="flex flex-wrap items-center gap-1 py-1">
             <Button
@@ -314,30 +289,32 @@ function EditorContent() {
             </Button>
             <label className="flex items-center gap-1 text-xs">
               <LayoutGrid size={14} />
-              <select
+              <NativeSelect
                 aria-label="自动布局"
-                className="rounded-md border px-1.5 py-1 text-xs"
+                size="sm"
+                className="text-xs"
                 value=""
                 onChange={(e) => {
                   if (e.target.value === 'LR' || e.target.value === 'TB') autoLayout(e.target.value)
                 }}
               >
-                <option value="">自动布局</option>
-                <option value="LR">从左向右</option>
-                <option value="TB">从上向下</option>
-              </select>
+                <NativeSelectOption value="">自动布局</NativeSelectOption>
+                <NativeSelectOption value="LR">从左向右</NativeSelectOption>
+                <NativeSelectOption value="TB">从上向下</NativeSelectOption>
+              </NativeSelect>
             </label>
-            <select
+            <NativeSelect
               aria-label="布局间距"
               title="布局间距"
               value={spacing}
               onChange={(e) => setSpacing(e.target.value)}
-              className="rounded-md border px-1.5 py-1 text-xs"
+              size="sm"
+              className="text-xs"
             >
-              <option value="compact">紧凑</option>
-              <option value="normal">标准</option>
-              <option value="wide">宽松</option>
-            </select>
+              <NativeSelectOption value="compact">紧凑</NativeSelectOption>
+              <NativeSelectOption value="normal">标准</NativeSelectOption>
+              <NativeSelectOption value="wide">宽松</NativeSelectOption>
+            </NativeSelect>
             <Button
               aria-label="切换节点面板"
               title="切换节点面板"
@@ -359,49 +336,51 @@ function EditorContent() {
           </div>
         )}
       </div>
-      {activeTab === 'edit' ? (
-        <div className="min-h-0 flex-1">
-          <Group orientation="horizontal">
-            {left && (
-              <>
-                <Panel id="palette" defaultSize="180px" minSize="145px" maxSize="300px">
-                  <div className="h-full overflow-hidden bg-card">
-                    <NodePalette />
-                  </div>
-                </Panel>
-                <Separator className="w-px bg-border hover:bg-primary/40" />
-              </>
-            )}
-            <Panel id="canvas" minSize="240px">
-              <div ref={canvasRef} className="relative h-full min-w-0 bg-background">
-                <WorkflowCanvas />
-                {error && (
-                  <div
-                    role="status"
-                    className="absolute bottom-4 left-4 max-w-[80%] rounded-md border bg-card px-4 py-2 text-xs shadow"
-                  >
-                    {error}
-                  </div>
-                )}
-              </div>
-            </Panel>
-            {right && (
-              <>
-                <Separator className="w-px bg-border hover:bg-primary/40" />
-                <Panel id="properties" defaultSize="330px" minSize="240px" maxSize="480px">
-                  <div className="h-full overflow-hidden bg-card">
-                    <PropertyPanel onClose={() => setRight(false)} />
-                  </div>
-                </Panel>
-              </>
-            )}
-          </Group>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-auto bg-card">
-          <EditorRecentRun workflowId={editingId} />
-        </div>
-      )}
+      <TabsContent value={activeTab} className="flex min-h-0 flex-1 flex-col">
+        {activeTab === 'edit' ? (
+          <div className="min-h-0 flex-1">
+            <Group orientation="horizontal">
+              {left && (
+                <>
+                  <Panel id="palette" defaultSize="180px" minSize="145px" maxSize="300px">
+                    <div className="h-full overflow-hidden bg-card">
+                      <NodePalette />
+                    </div>
+                  </Panel>
+                  <Separator className="w-px bg-border hover:bg-ring/40" />
+                </>
+              )}
+              <Panel id="canvas" minSize="240px">
+                <div ref={canvasRef} className="relative h-full min-w-0 bg-background">
+                  <WorkflowCanvas />
+                  {error && (
+                    <div
+                      role="status"
+                      className="absolute bottom-4 left-4 max-w-[80%] rounded-md border bg-card px-4 py-2 text-xs shadow"
+                    >
+                      {error}
+                    </div>
+                  )}
+                </div>
+              </Panel>
+              {right && (
+                <>
+                  <Separator className="w-px bg-border hover:bg-ring/40" />
+                  <Panel id="properties" defaultSize="330px" minSize="240px" maxSize="480px">
+                    <div className="h-full overflow-hidden bg-card">
+                      <PropertyPanel onClose={() => setRight(false)} />
+                    </div>
+                  </Panel>
+                </>
+              )}
+            </Group>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto bg-card">
+            <EditorRecentRun workflowId={editingId} />
+          </div>
+        )}
+      </TabsContent>
       {runInput && (
         <TaskInputDialog
           title={name}
@@ -435,7 +414,7 @@ function EditorContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }
 

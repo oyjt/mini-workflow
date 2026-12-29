@@ -21,3 +21,5 @@
 - Agent 只允许静态 tools 白名单；旧布尔字段仅显式 true 读取兼容。不得把模型正文冒充真实来源、自动向搜索传附件，或绕过 SSRF/审批/返工次数限制。事实验收必须以实际工具来源为依据；只有真实用户授权才可调用收费模型。
 
 - AI 统一使用官方 Anthropic Messages Provider 与 ToolLoopAgent；不重新引入 Responses 或 Chat Completions、独立搜索服务或本地任意代码。远程工具必须显式授权、真实结果留痕，不得伪造来源、取消保护或自动重放。未经授权不调用真实付费模型。
+
+- Studio 基础控件优先复用 `web/src/components/ui` 的官方 shadcn/ui New York v4 Radix 组件及 Tailwind 语义 tokens，保持浅色蓝灰、暗色对应主题、紫色焦点/选中；业务状态色独立。保留 React Flow 业务节点、图及执行安全，不重复抽象已有基础控件。

@@ -1,3 +1,12 @@
+import { Badge } from '../components/ui/badge.tsx'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs.tsx'
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from '../components/ui/collapsible.tsx'
+import { Textarea } from '../components/ui/textarea.tsx'
+import { Input } from '../components/ui/input.tsx'
 import { useReactFlow } from '@xyflow/react'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
@@ -136,7 +145,9 @@ function VerificationView({ value }: { value: unknown }) {
         <span className="font-semibold">
           {report.mode === 'assert' ? 'Assert 验收' : 'LLM Judge 验收'}
         </span>
-        <span className={report.passed ? 'text-emerald-600' : 'text-destructive'}>
+        <span
+          className={report.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'}
+        >
           {report.passed ? '通过' : '未通过'}
         </span>
       </div>
@@ -310,13 +321,15 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
                 .safeParse(tool.output).data
               return (
                 item && (
-                  <details>
-                    <summary className="cursor-pointer">
+                  <Collapsible>
+                    <CollapsibleTrigger className="cursor-pointer">
                       实际远程摘录{item.truncated || item.shortened ? '（已截取部分正文）' : ''}
-                    </summary>
-                    <p className="break-all whitespace-pre-wrap">{item.urls.join('\n')}</p>
-                    <p className="whitespace-pre-wrap break-words">{item.excerpt}</p>
-                  </details>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="pt-2">
+                      <p className="break-all whitespace-pre-wrap">{item.urls.join('\n')}</p>
+                      <p className="whitespace-pre-wrap break-words">{item.excerpt}</p>
+                    </CollapsibleContent>
+                  </Collapsible>
                 )
               )
             })()}
@@ -340,21 +353,23 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
         </div>
       ))}
       {data?.evidence?.map((item) => (
-        <details key={item.url} className="rounded border p-2">
-          <summary className="cursor-pointer font-medium">
+        <Collapsible key={item.url} className="rounded border p-2">
+          <CollapsibleTrigger className="font-medium">
             {item.title} ·{' '}
             {item.status === 'verified'
               ? '原文已读取'
               : item.status === 'extracted'
                 ? '远程摘录（非独立核验全文）'
                 : '未核验原文'}
-          </summary>
-          <p className="break-all text-muted-foreground">{item.url}</p>
-          <p>
-            发布日期：{item.publishedAt ?? '未知'}；获取时间：{item.fetchedAt}
-          </p>
-          <p className="break-words whitespace-pre-wrap mt-1">{item.summary.slice(0, 4000)}</p>
-        </details>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-2">
+            <p className="break-all text-muted-foreground">{item.url}</p>
+            <p>
+              发布日期：{item.publishedAt ?? '未知'}；获取时间：{item.fetchedAt}
+            </p>
+            <p className="break-words whitespace-pre-wrap mt-1">{item.summary.slice(0, 4000)}</p>
+          </CollapsibleContent>
+        </Collapsible>
       ))}
     </section>
   )
@@ -405,10 +420,12 @@ function OutputView({
         typeof value === 'object' &&
         'structured' in value &&
         value.structured !== undefined && (
-          <details className="rounded border p-2 text-xs">
-            <summary className="cursor-pointer">结构化字段</summary>
-            <JsonView title="结构化字段" value={value.structured} />
-          </details>
+          <Collapsible className="rounded border p-2 text-xs">
+            <CollapsibleTrigger className="cursor-pointer">结构化字段</CollapsibleTrigger>
+            <CollapsibleContent className="pt-2">
+              <JsonView title="结构化字段" value={value.structured} />
+            </CollapsibleContent>
+          </Collapsible>
         )}
       {usage && <UsageView usage={usage} />}
       {value !== null &&
@@ -585,7 +602,16 @@ function RunDetailContent() {
     setConfirm(null)
   }
   return (
-    <div className="flex min-h-full min-w-0 flex-col lg:h-full">
+    <Tabs
+      value={view}
+      onValueChange={(key) => {
+        const next = key as typeof view
+        setView(next)
+        if (next === 'result') setSelected('')
+      }}
+      activationMode="manual"
+      className="flex min-h-full min-w-0 flex-col gap-0 lg:h-full"
+    >
       <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b bg-card px-5 py-2">
         <Link aria-label="返回执行记录" to="/runs" className="rounded-md border p-1.5">
           <ArrowLeft size={16} />
@@ -664,27 +690,34 @@ function RunDetailContent() {
       </div>
       <section className="m-4 grid shrink-0 gap-3 rounded-xl border bg-muted/30 p-4 xl:grid-cols-[minmax(0,1fr)_auto]">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-violet-500/10 text-violet-600">
+          <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-muted text-primary">
             <FolderOpen size={24} />
           </div>
           <div className="min-w-0 space-y-2">
             <h2 className="truncate text-base font-semibold" title={rawInput}>
               {title}
             </h2>
-            {urlText && <p className="truncate text-xs text-blue-600">{urlText}</p>}
+            {urlText && (
+              <p className="truncate text-xs text-blue-700 dark:text-blue-300">{urlText}</p>
+            )}
             <div className="flex flex-wrap gap-2">
-              <span className="rounded-md bg-muted px-2 py-1 text-xs">{doc.name}</span>
-              <span
+              <Badge variant="secondary">{doc.name}</Badge>
+              <Badge
+                variant="outline"
                 data-testid="run-status"
                 className={
                   'rounded-md px-2 py-1 text-xs font-medium ' +
                   (run.status === 'succeeded'
-                    ? 'bg-emerald-500/10 text-emerald-700'
-                    : 'bg-card text-foreground')
+                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    : run.status === 'failed'
+                      ? 'border-destructive/30 text-destructive'
+                      : run.status === 'waiting_approval' || run.status === 'uncertain'
+                        ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                        : 'bg-card text-foreground')
                 }
               >
                 {runLabels[run.status]}
-              </span>
+              </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
               开始时间：{startedAtLabel(run.createdAt)} ·{' '}
@@ -718,7 +751,7 @@ function RunDetailContent() {
                   'text-base ' +
                   (label === '质量验收'
                     ? verification.label === '验收通过'
-                      ? 'text-emerald-600'
+                      ? 'text-emerald-700 dark:text-emerald-400'
                       : verification.rejected || verification.abnormal
                         ? 'text-destructive'
                         : 'text-foreground'
@@ -748,36 +781,23 @@ function RunDetailContent() {
         </div>
       )}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card px-4">
-        {(
-          [
-            ['timeline', '时间线', List],
-            ['dag', 'DAG 流程', GitBranch],
-            ['result', '运行结果', FileText],
-          ] as const
-        ).map(([key, label, Icon]) => (
-          <Button
-            key={key}
-            variant="ghost"
-            className={
-              'rounded-none border-b-2 px-3 ' +
-              (view === key
-                ? 'border-foreground text-foreground'
-                : 'border-transparent text-muted-foreground')
-            }
-            size="sm"
-            aria-pressed={view === key}
-            onClick={() => {
-              setView(key)
-              if (key === 'result') setSelected('')
-            }}
-          >
-            <Icon />
-            {label}
-          </Button>
-        ))}
+        <TabsList variant="line" className="h-auto rounded-none px-0 py-0" aria-label="运行视图">
+          {(
+            [
+              ['timeline', '时间线', List],
+              ['dag', 'DAG 流程', GitBranch],
+              ['result', '运行结果', FileText],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <TabsTrigger key={key} value={key} className="h-9 rounded-none px-3 text-xs">
+              <Icon size={15} />
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           {connection === 'connected' ? (
-            <Wifi size={14} className="text-emerald-600" />
+            <Wifi size={14} className="text-emerald-700 dark:text-emerald-400" />
           ) : (
             <WifiOff size={14} />
           )}
@@ -788,7 +808,8 @@ function RunDetailContent() {
               : '正在重连'}
         </span>
       </div>
-      <div
+      <TabsContent
+        value={view}
         className={
           'grid min-h-0 min-w-0 flex-1 lg:overflow-hidden ' +
           (view === 'result'
@@ -833,9 +854,9 @@ function RunDetailContent() {
                     className={
                       'relative rounded-lg border bg-background p-2.5 ' +
                       (selected === node.id
-                        ? 'border-primary ring-1 ring-primary/20'
+                        ? 'border-ring ring-1 ring-ring/35'
                         : node.status === 'running'
-                          ? 'border-primary/60 bg-primary/5'
+                          ? 'border-blue-500/60 bg-blue-500/5'
                           : '')
                     }
                   >
@@ -928,12 +949,16 @@ function RunDetailContent() {
                 )
               })}
             </div>
-            <details className="mt-5 rounded-lg border">
-              <summary className="cursor-pointer p-3 text-xs font-medium">完整执行事件</summary>
-              <div className="max-h-80 overflow-auto">
-                <RunLogPanel events={events} />
-              </div>
-            </details>
+            <Collapsible className="mt-5 rounded-lg border">
+              <CollapsibleTrigger className="p-3 text-xs font-medium">
+                完整执行事件
+              </CollapsibleTrigger>
+              <CollapsibleContent className="pt-2">
+                <div className="max-h-80 overflow-auto">
+                  <RunLogPanel events={events} />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </section>
         )}
         <aside ref={aside} className="min-w-0 bg-card p-4 sm:p-5 lg:overflow-auto">
@@ -1044,7 +1069,7 @@ function RunDetailContent() {
                 )}
                 <label className="block text-xs">
                   人工反馈 / 重执行依据
-                  <textarea
+                  <Textarea
                     aria-label="返工反馈"
                     className="w-full rounded border p-2"
                     maxLength={4000}
@@ -1122,7 +1147,7 @@ function RunDetailContent() {
               )}
               {node.status === 'waiting_approval' && (
                 <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
-                  <div className="flex gap-2 text-sm font-semibold text-amber-600">
+                  <div className="flex gap-2 text-sm font-semibold text-amber-700 dark:text-amber-400">
                     <ShieldCheck size={17} />
                     等待人工审批
                   </div>
@@ -1147,15 +1172,17 @@ function RunDetailContent() {
               )}
               {node.status === 'uncertain' && (
                 <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
-                  <h3 className="text-sm font-semibold text-amber-600">核实外部执行结果</h3>
-                  <input
+                  <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                    核实外部执行结果
+                  </h3>
+                  <Input
                     aria-label="核实依据"
                     placeholder="填写核实依据"
                     className="w-full rounded border p-2 text-xs"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
-                  <textarea
+                  <Textarea
                     aria-label="核实输出"
                     className="w-full rounded border p-2 font-mono text-xs"
                     value={result}
@@ -1345,7 +1372,7 @@ function RunDetailContent() {
             </div>
           )}
         </aside>
-      </div>
+      </TabsContent>
       {fallback && (
         <TaskInputDialog
           title={tavilyArticleFailed ? '使用网页分析模板处理手动原文（新运行）' : doc.name}
@@ -1392,7 +1419,7 @@ function RunDetailContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }
 

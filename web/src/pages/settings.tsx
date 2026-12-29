@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Bot, Globe, Shield, BookOpen, RefreshCw } from 'lucide-react'
 import { workflows } from '../api/client.ts'
+import { Card } from '../components/ui/card.tsx'
+import { Badge } from '../components/ui/badge.tsx'
 import { Button } from '../components/ui/button.tsx'
 type Status = Awaited<ReturnType<typeof workflows.aiStatus>>
 export function Settings() {
@@ -37,12 +39,14 @@ export function Settings() {
         <p className="text-muted-foreground">加载配置…</p>
       ) : (
         <>
-          <section className="space-y-3 rounded-xl border bg-card p-4">
+          <Card className="gap-3 p-4 shadow-xs">
             <h2 className="flex items-center gap-2 font-semibold">
               <Bot size={18} />
               模型
             </h2>
-            <p className="text-sm">{status.configured ? '已配置 AI 模型' : '尚未配置 AI 模型'}</p>
+            <Badge variant="secondary">
+              {status.configured ? '已配置 AI 模型' : '尚未配置 AI 模型'}
+            </Badge>
             <ul className="space-y-1 text-sm text-muted-foreground">
               {status.models.map((model) => {
                 const budget = status.outputBudgets.find((entry) => entry.model === model)
@@ -61,8 +65,8 @@ export function Settings() {
               端点的基础地址）；输出预算由 AI_MAX_OUTPUT_TOKENS 和 AI_MODEL_OUTPUT_TOKENS
               设置，重启后生效。节点可单独覆盖。
             </p>
-          </section>
-          <section className="space-y-3 rounded-xl border bg-card p-5">
+          </Card>
+          <Card className="gap-3 p-5 shadow-xs">
             <h2 className="flex items-center gap-2 font-semibold">
               <Globe size={18} />
               联网工具
@@ -87,8 +91,8 @@ export function Settings() {
               与模型连接解耦，公开联网须明确授权。服务端 TAVILY_API_KEY 可选；
               未配置时采用免密模式。配置不代表实际联网成功。不发送附件、不自动回退。
             </p>
-          </section>
-          <section className="space-y-3 rounded-xl border bg-card p-5">
+          </Card>
+          <Card className="gap-3 p-5 shadow-xs">
             <h2 className="flex items-center gap-2 font-semibold">
               <BookOpen size={18} />
               本地 Skills
@@ -102,8 +106,8 @@ export function Settings() {
             ) : (
               <p className="text-sm text-muted-foreground">未发现本地技能。</p>
             )}
-          </section>
-          <section className="space-y-3 rounded-xl border bg-card p-5">
+          </Card>
+          <Card className="gap-3 p-5 shadow-xs">
             <h2 className="flex items-center gap-2 font-semibold">
               <Shield size={18} />
               安全边界
@@ -111,7 +115,7 @@ export function Settings() {
             <p className="text-sm text-muted-foreground">
               密钥仅保存在服务端；工具权限由节点配置控制，运行历史保存在本地 SQLite 中。
             </p>
-          </section>
+          </Card>
         </>
       )}
     </section>

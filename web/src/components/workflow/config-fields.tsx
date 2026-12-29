@@ -1,3 +1,5 @@
+import { NativeSelect, NativeSelectOption } from '../ui/native-select.tsx'
+import { Input } from '../ui/input.tsx'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import {
@@ -12,7 +14,7 @@ import type { StudioNode } from '../../lib/adapter.ts'
 import { Button } from '../ui/button.tsx'
 import { useEditorStore } from '../../stores/editor-store.ts'
 
-const control = 'w-full rounded-md border bg-background px-2 py-1.5 text-xs'
+const control = 'w-full bg-background text-xs md:text-xs'
 type AgentConfig = z.infer<typeof agentConfigSchema>
 type VerifyConfig = z.infer<typeof verifyConfigSchema>
 type Binding = z.infer<typeof bindingSchema>
@@ -52,8 +54,8 @@ function Field({
   return (
     <label className="block space-y-1 text-xs">
       {label}
-      <input
-        className={control}
+      <Input
+        className={control + ' h-8 px-2'}
         aria-label={label}
         aria-invalid={Boolean(error)}
         list={list}
@@ -126,7 +128,7 @@ function PathField({
       />
       <datalist id={list}>
         {options.map((option) => (
-          <option key={option} value={option} />
+          <NativeSelectOption key={option} value={option} />
         ))}
       </datalist>
     </>
@@ -175,7 +177,9 @@ export function AgentFields({
             />
             <label className="block text-xs">
               来源
-              <select
+              <NativeSelect
+                size="sm"
+                containerClassName="w-full"
                 aria-label={'变量来源 ' + (index + 1)}
                 className={control + ' mt-1'}
                 value={binding.source === 'input' ? '' : binding.nodeId}
@@ -196,13 +200,13 @@ export function AgentFields({
                   )
                 }
               >
-                <option value="">工作流输入</option>
+                <NativeSelectOption value="">工作流输入</NativeSelectOption>
                 {parents.map((parent) => (
-                  <option key={parent.id} value={parent.id}>
+                  <NativeSelectOption key={parent.id} value={parent.id}>
                     {parent.data.meta.title}（{parent.id}）
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <PathField
               label={'变量路径 ' + (index + 1)}
@@ -384,18 +388,20 @@ export function VerifyFields({
             />
             <label className="block text-xs">
               操作
-              <select
+              <NativeSelect
+                size="sm"
+                containerClassName="w-full"
                 aria-label={'断言操作 ' + (index + 1)}
                 className={control + ' mt-1'}
                 value={rule.op}
                 onChange={(e) => update(ruleWithOp(rule, e.target.value as Assertion['op']))}
               >
                 {Object.entries(operations).map(([op, label]) => (
-                  <option key={op} value={op}>
+                  <NativeSelectOption key={op} value={op}>
                     {label}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             {'value' in rule &&
               (rule.op === 'min_length' || rule.op === 'max_length' ? (
@@ -408,7 +414,9 @@ export function VerifyFields({
                 <>
                   <label className="block text-xs">
                     值类型
-                    <select
+                    <NativeSelect
+                      size="sm"
+                      containerClassName="w-full"
                       className={control + ' mt-1'}
                       value={
                         rule.value === null
@@ -435,12 +443,12 @@ export function VerifyFields({
                         )
                       }
                     >
-                      <option value="string">文本</option>
-                      <option value="number">数字</option>
-                      <option value="boolean">布尔值</option>
-                      <option value="null">空值</option>
-                      <option value="json">JSON 对象/数组</option>
-                    </select>
+                      <NativeSelectOption value="string">文本</NativeSelectOption>
+                      <NativeSelectOption value="number">数字</NativeSelectOption>
+                      <NativeSelectOption value="boolean">布尔值</NativeSelectOption>
+                      <NativeSelectOption value="null">空值</NativeSelectOption>
+                      <NativeSelectOption value="json">JSON 对象/数组</NativeSelectOption>
+                    </NativeSelect>
                   </label>
                   {rule.value !== null && (
                     <Field

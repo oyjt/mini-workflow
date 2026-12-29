@@ -1,3 +1,5 @@
+import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx'
+import { Textarea } from '../components/ui/textarea.tsx'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -39,7 +41,7 @@ const cards = [
   {
     id: 'software',
     icon: Code2,
-    color: 'bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-300',
+    color: 'bg-muted text-primary',
     description: '需求分析、方案设计与实现规划',
   },
   {
@@ -136,34 +138,34 @@ export function Home() {
             void generate()
           }}
         >
-          <textarea
+          <Textarea
             aria-label="任务描述"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             maxLength={8000}
             disabled={generating}
             placeholder="描述你要完成的任务，例如：帮我总结这篇新闻及网址…"
-            className="min-h-16 w-full resize-y border-0 bg-transparent! px-2 py-1.5 text-sm outline-none focus-visible:outline-none"
+            className="min-h-16 w-full resize-y border-0 bg-transparent! px-2 py-1.5 text-sm shadow-none focus-visible:ring-0 focus-visible:outline-none"
           />
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               任务类别
-              <select
+              <NativeSelect
                 aria-label="任务类别"
                 value={category}
                 disabled={generating}
                 onChange={(e) => setCategory(generationCategorySchema.parse(e.target.value))}
                 className="rounded-md border bg-background px-2 py-1 text-foreground"
               >
-                <option value="auto">
+                <NativeSelectOption value="auto">
                   自动识别{prompt.trim() ? ' · ' + categoryLabels[classifyTask(prompt)] : ''}
-                </option>
+                </NativeSelectOption>
                 {Object.entries(categoryLabels).map(([key, label]) => (
-                  <option value={key} key={key}>
+                  <NativeSelectOption value={key} key={key}>
                     {label}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <Button
               type="submit"
