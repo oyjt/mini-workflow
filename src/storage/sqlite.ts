@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { NodeAttempt, NodeRun, ParsedWorkflow, WorkflowEvent, WorkflowRun } from '../types.ts'
 import type { RunStore } from './memory.ts'
 import { deriveEvents } from './events.ts'
-import { assertRunMutation } from '../state.ts'
+import { assertRunMutation } from './mutation-guard.ts'
 
 const schema = `
 CREATE TABLE IF NOT EXISTS workflow_runs (

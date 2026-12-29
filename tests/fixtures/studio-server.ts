@@ -124,17 +124,15 @@ const model = new MockLanguageModelV4({
       : [
           {
             type: 'text',
-            text: JSON.stringify(options.prompt).includes('GEN_FALLBACK')
-              ? '{"name":"无效细化","agents":[{"id":"unknown","title":"不可信","prompt":"测试错误"}]}'
-              : JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
-                ? 'P0_TEST_SECRET_AUTHORIZATION'
-                : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
-                  ? contentDeliveryFixture(options)
-                  : options.responseFormat?.type === 'json'
-                    ? JSON.stringify(refinement)
-                    : JSON.stringify(options.prompt).includes('明确修改为完成')
-                      ? '完成'
-                      : '示例文章总结：DAG 节点在依赖满足时运行。',
+            text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+              ? 'P0_TEST_SECRET_AUTHORIZATION'
+              : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
+                ? contentDeliveryFixture(options)
+                : options.responseFormat?.type === 'json'
+                  ? JSON.stringify(refinement)
+                  : JSON.stringify(options.prompt).includes('明确修改为完成')
+                    ? '完成'
+                    : '示例文章总结：DAG 节点在依赖满足时运行。',
           },
         ],
     finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
