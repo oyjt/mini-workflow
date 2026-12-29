@@ -58,7 +58,7 @@ export function classifyTask(prompt: string, category: GenerationCategory = 'aut
 }
 
 type TemplateNode = { definition: NodeDefinition; meta: NodeMeta }
-export interface WorkflowTemplate {
+interface WorkflowTemplate {
   name: string
   nodes: TemplateNode[]
   edges: EdgeDefinition[]

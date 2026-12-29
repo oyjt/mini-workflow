@@ -36,7 +36,7 @@ scheduler_owner 使用本机 PID/token；活动 PID 拒绝第二 owner，进程�
 | 真实 SQLite 重开、快照不漂移、尝试及事件唯一、事务回滚 | storage.test.ts |
 | 失败重试、指数退避不占并发槽、预算、协作式超时、取消退避、未知外部效果 | retry.test.ts |
 | 真实 SIGKILL 与独立 Node 进程重启；成功结果不重跑；非幂等外部 marker 不重放；人工核实；外部幂等键；预算耗尽；审批落盘后进程被杀；活 owner 拒绝 close/recover | recovery.test.ts / fixtures/crash-worker.ts |
-| 软件研发 Mock DAG 和审核后交付 | coding-workflow.test.ts |
-| 真 ToolLoopAgent + MockLanguageModelV4 工具循环，核心无 AI SDK | ai-sdk-executor.test.ts |
+| 正式模板真实 SDK fixture 调用、研发前后端和验收/审批/交付 | server/formal-templates.test.ts / control.test.ts |
+| 产品 ToolLoopAgent + MockLanguageModelV4 工具循环，核心无 AI SDK | server/ai.test.ts / server/ai-failures.test.ts |
 
-运行 `pnpm check`：oxlint、oxfmt 格式、严格 TypeScript、Vitest、声明与 JS 构建。所有示例默认完全离线，真实崩溃测试产生临时数据库和 marker 后清理。示例中的 mock 产物和审批不是真实研发结果或真实人类授权。
+运行 `pnpm check`：oxlint、oxfmt 格式、严格 TypeScript、Vitest、声明与 JS 构建。所有测试默认完全离线，真实崩溃测试产生临时数据库和 marker 后清理。测试中的 mock 产物和审批不是真实研发结果或真实人类授权。

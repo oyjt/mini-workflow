@@ -115,7 +115,7 @@ function DataValue({ value }: { value: unknown }) {
     </dl>
   )
 }
-export function RawJson({ value }: { value: unknown }) {
+function RawJson({ value }: { value: unknown }) {
   const [open, setOpen] = useState(false)
   if (value === undefined) return null
   return (

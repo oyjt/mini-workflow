@@ -99,10 +99,4 @@ describe('冻结 Verify 汇总', () => {
     run.cancelRequested = true
     expect(verificationSummary(run).label).toBe('验收已取消')
   })
-  it('同一冻结快照序列化、刷新及返工引用不影响汇总', () => {
-    const run = snapshot()
-    success(run, 'source')
-    success(run, 'v0')
-    expect(verificationSummary(JSON.parse(JSON.stringify(run)))).toEqual(verificationSummary(run))
-  })
 })

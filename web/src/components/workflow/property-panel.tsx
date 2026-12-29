@@ -647,11 +647,11 @@ function BusinessConfig({
             onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
           />
         </label>
-        {config.failAttempts > 0 && (
+        {Boolean(config.failAttempts) && (
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setConfig({ ...config, failAttempts: 0 })}
+            onClick={() => setConfig({ ...config, failAttempts: undefined })}
           >
             移除旧模拟失败配置
           </Button>

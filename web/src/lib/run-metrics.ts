@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { compileGraph } from '../../../src/graph.ts'
 import type { NodeFailure, NodeRun, WorkflowRun } from '../../../src/types.ts'
-export { usageSchema, reportUsage, runUsage, type Usage } from '../../../studio/run-usage.ts'
+export { reportUsage, runUsage, type Usage } from '../../../studio/run-usage.ts'
 
 export const verificationSchema = z.object({
   mode: z.enum(['assert', 'judge']),
@@ -15,7 +15,7 @@ export const verificationSchema = z.object({
     }),
   ),
 })
-export const failureLabels: Record<string, string> = {
+const failureLabels: Record<string, string> = {
   acceptance_failed: '验收未通过',
   invalid_output: '模型输出错误',
   model_error: '模型调用故障',

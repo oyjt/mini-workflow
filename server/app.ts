@@ -6,7 +6,7 @@ import { ZodError } from 'zod'
 import type { WorkflowEngine } from '../src/engine.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 import { workflowRoutes } from './routes/workflows.ts'
-import { configuredModel, generateWorkflow, generationSchema, buildBuiltinDocument } from './ai.ts'
+import { generateWorkflow, generationSchema, buildBuiltinDocument } from './ai.ts'
 import type { LanguageModel } from 'ai'
 import { Hono } from 'hono'
 import {
@@ -16,7 +16,12 @@ import {
   workflowTemplate,
 } from '../studio/templates.ts'
 import { listLocalSkills } from './local-skills.ts'
-import { canRequestNativeSearch, defaultNativeSearch, modelMaxOutputTokens } from './models.ts'
+import {
+  configuredModel,
+  canRequestNativeSearch,
+  defaultNativeSearch,
+  modelMaxOutputTokens,
+} from './models.ts'
 
 /** 仅允许本地浏览器；生产与 Vite 开发代理均使用同源 API。 */
 export function createApp(deps?: {

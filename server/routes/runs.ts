@@ -24,7 +24,6 @@ const reconcile = z.discriminatedUnion('action', [
 ])
 export function runRoutes(service: StudioService, searchEnabled = false) {
   const app = new Hono()
-  app.get('/', (c) => c.json(service.store.list()))
   app.get('/summary', (c) =>
     c.json(service.runSummaryPage(runSummaryQuerySchema.parse(c.req.query()))),
   )
@@ -64,16 +63,6 @@ export function runRoutes(service: StudioService, searchEnabled = false) {
       .strictObject({ target: idSchema, feedback: z.string().trim().min(1).max(4000) })
       .parse(await c.req.json())
     return c.json(service.rework(runId.parse(c.req.param('id')), body.target, body.feedback), 201)
-  })
-  app.get('/:id/rework', (c) => {
-    const id = runId.parse(c.req.param('id'))
-    service.read(id)
-    return c.json(
-      service.store
-        .list()
-        .filter((run) => run.rework?.parentId === id)
-        .map((run) => ({ id: run.id, status: run.status, rework: run.rework })),
-    )
   })
   app.post('/:id/pause', async (c) => {
     z.strictObject({}).parse(await c.req.json())

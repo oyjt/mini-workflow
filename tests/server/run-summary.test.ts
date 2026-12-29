@@ -5,9 +5,8 @@ import { StudioStore } from '../../server/storage.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { defaultNode, emptyDocument, validateDocument } from '../../studio/document.ts'
 import { runUsage } from '../../web/src/lib/run-metrics.ts'
-import type { WorkflowRun } from '../../src/types.ts'
 
-it('105 条长产物历史以稳定参数化分页返回摘要；详情与旧全量接口兼容', async () => {
+it('105 条长产物历史以稳定参数化分页返回摘要；完整详情独立读取', async () => {
   const store = new StudioStore(':memory:')
   const engine = new WorkflowEngine(createRegistry(null), { store })
   const app = createApp({ store, engine, model: null })
@@ -34,10 +33,11 @@ it('105 条长产物历史以稳定参数化分页返回摘要；详情与旧全
       )
       expect((await engine.execute(id)).status).toBe('succeeded')
     }
-    const legacyResponse = await app.request('http://localhost/api/runs')
-    const legacyText = await legacyResponse.text()
-    const legacy = JSON.parse(legacyText) as WorkflowRun[]
-    expect(legacy).toHaveLength(105)
+    const expected = store
+      .list()
+      .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
+    expect(expected).toHaveLength(105)
+    expect((await app.request('http://localhost/api/runs')).status).toBe(404)
     const read = vi.spyOn(store, 'read'),
       list = vi.spyOn(store, 'list')
     const response = await app.request('http://localhost/api/runs/summary?page=1&pageSize=5')
@@ -51,21 +51,10 @@ it('105 条长产物历史以稳定参数化分页返回摘要；详情与旧全
     expect(text).not.toMatch(/"definition"|"input"|"nodes"|"attemptHistory"/)
     expect(read).toHaveBeenCalledTimes(5)
     expect(list).not.toHaveBeenCalled()
-    const expected = legacy.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
     expect(data.items.map((item: { id: string }) => item.id)).toEqual(
       expected.slice(0, 5).map((run) => run.id),
     )
     expect(data.items[0].usage).toEqual(runUsage(expected[0]!))
-    console.info(
-      'P1-D 实测 JSON UTF-8 字节：旧全量',
-      Buffer.byteLength(legacyText),
-      '摘要5条',
-      Buffer.byteLength(text),
-      '记录总数',
-      data.total,
-      '实际页读取',
-      read.mock.calls.length,
-    )
     const second = await (
       await app.request('http://localhost/api/runs/summary?page=2&pageSize=5')
     ).json()

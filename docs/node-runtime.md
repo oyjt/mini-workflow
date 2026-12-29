@@ -23,7 +23,7 @@ SQLite 引擎由 Node.js 自身提供，并非 npm 依赖。旧引擎缺少后�
 
 - `@types/node` 由 24.19.5 调整至 ^22.0.0；实际锁定版本见 pnpm-lock.yaml。保持 AI SDK v7（ai 7.1.20）及其他运行时依赖版本。
 - 锁文件中的直接/间接依赖 Node engines 均满足候选 22.13.0：AI SDK >=22；Vite/rolldown >=22.12.0（部分 WASM 可选依赖 >=22.13.0）；pnpm 11.25.0 >=22.13.0。提高功能最低版本是直接运行 TS 入口和子进程的必要条件，而非盲目调整依赖。
-- CI 精简为 22.18.0（最低功能兼容）、22.x（最新维护版）、24.x（最新 LTS），均执行冻结锁安装、SQLite 版本检测、lint/typecheck/test/build。真实浏览器 E2E 仅在 24.x 执行，避免重复下载浏览器与执行相同页面测试。22.23.2 仍用于本地兼容开发；22.13.0 不支持结论已验证，无需重复探针；26.x 按发版或需要手动验证。
+- 现行 v1 稳定化 CI 精简为 22.18.0（最低功能兼容）和 24.x（LTS），22.x 不重复跑补丁矩阵，均执行冻结锁安装、SQLite 版本检测、lint/typecheck/test/build。真实浏览器 E2E 仅在 24.x 执行，避免重复下载浏览器与执行相同页面测试。22.23.2 仍用于本地兼容开发；22.13.0 不支持结论已验证，无需重复探针；26.x 按发版或需要手动验证。
 
 参考：[Node 原生 TypeScript](https://nodejs.org/api/typescript.html) · [Node 22.13.0](https://nodejs.org/en/blog/release/v22.13.0) · [Node 22.18.0](https://nodejs.org/en/blog/release/v22.18.0) · [SQLite CVE](https://sqlite.org/cves.html) · [Node 2026 年 12 月安全更新](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)。
 

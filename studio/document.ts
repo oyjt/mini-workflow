@@ -59,48 +59,42 @@ export const scriptConfigSchema = z.strictObject({
 export const taskConfigSchema = z.strictObject({
   value: z.json().optional(),
   delayMs: z.int().min(0).max(60000).default(100),
-  failAttempts: z.int().min(0).max(100).default(0),
+  failAttempts: z.int().min(0).max(100).optional(),
 })
 
-export const palette: Record<
-  StudioNodeType,
-  { label: string; description: string; group: string }
-> = {
-  start: { label: '开始', description: '传入工作流输入', group: '流程控制' },
-  end: { label: '结束', description: '汇总上游输出', group: '流程控制' },
-  condition: { label: '条件分支', description: '安全 JSON 条件判断', group: '流程控制' },
-  approval: { label: '人工审批', description: '暂停并等待决定', group: '流程控制' },
-  task: { label: '普通任务', description: '执行已注册任务', group: '执行节点' },
-  script: { label: '受限脚本', description: '仅内置纯数据操作', group: '执行节点' },
-  verify: { label: '验收', description: '确定性断言或 LLM 逐项评判', group: 'AI 与工具' },
-  agent: { label: 'AI Agent', description: '真实模型、任务推理及工具调用', group: 'AI 与工具' },
+export const palette: Record<StudioNodeType, { label: string; description: string }> = {
+  start: { label: '开始', description: '传入工作流输入' },
+  end: { label: '结束', description: '汇总上游输出' },
+  condition: { label: '条件分支', description: '安全 JSON 条件判断' },
+  approval: { label: '人工审批', description: '暂停并等待决定' },
+  task: { label: '普通任务', description: '执行已注册任务' },
+  script: { label: '受限脚本', description: '仅内置纯数据操作' },
+  verify: { label: '验收', description: '确定性断言或 LLM 逐项评判' },
+  agent: { label: 'AI Agent', description: '真实模型、任务推理及工具调用' },
   'read-webpage': {
     label: '网页阅读',
     description: '提取任务输入的公开网页正文',
-    group: 'AI 与工具',
   },
   'demo-agent': {
     label: '旧演示节点（已停用）',
     description: '旧数据保留，不能执行',
-    group: '历史',
   },
 }
 export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
+  if (type === 'demo-agent') throw Error('旧演示节点已停用')
   if (type === 'approval') return { id, kind: 'approval' }
   const config: NodeDefinition['config'] =
     type === 'agent'
       ? { prompt: '', maxSteps: 4, allowReadWebpage: false }
       : type === 'verify'
         ? structuredClone(defaultVerifyConfig)
-        : type === 'demo-agent'
-          ? { prompt: '', delayMs: 100, simulateFailure: false }
-          : type === 'task'
-            ? { delayMs: 100, failAttempts: 0 }
-            : type === 'script'
-              ? { operation: 'identity' }
-              : type === 'condition'
-                ? { rule: { op: 'eq', path: ['ok'], value: true } }
-                : {}
+        : type === 'task'
+          ? { delayMs: 100 }
+          : type === 'script'
+            ? { operation: 'identity' }
+            : type === 'condition'
+              ? { rule: { op: 'eq', path: ['ok'], value: true } }
+              : {}
   return {
     id,
     kind: 'task',

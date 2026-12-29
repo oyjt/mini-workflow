@@ -21,7 +21,7 @@ Phase 1：`pnpm dev` 启动 Vite 5173 与 Hono 3210；`pnpm build && pnpm start`
 - `server/service.ts` 只组织入口，状态转换仍由 WorkflowEngine。重启扫描 interruptedIds 调用 recover，暂停/取消/不确定保持原政策；幂等且有预算才允许恢复，人工核实需 reason。运行列表以及只读画布不修改模板。
 - `server/routes/runs.ts`：持久化 workflow event ID、Last-Event-ID（也支持 after cursor），先订阅后从 SQLite 读取历史，提交后通知只唤醒；循环比较 generation 防止 replay/subscribe/等待竞态，分批发送事件、权威 snapshot，关闭连接清理订阅。15 秒仅心跳/快照，不用来模拟进度。Run Store 校验 run ID、递增 cursor 去重；EventSource 原生断线重连。
 - `web/src/pages`：模板列表、工作流画布、运行列表、只读运行详情；路由拆包 lazy load 画布，浏览器只导入纯 core 类型/schema/graph，不包含 node:sqlite。
-- API：`GET/POST /api/workflows`，`GET/PUT/DELETE /api/workflows/:id`（版本校验），`POST /api/workflows/:id/validate`、`POST /api/workflows/:id/runs`；`GET /api/runs`、`GET /api/runs/:id`、`GET /api/runs/:id/events`，`POST /api/runs/:id/{pause,resume,cancel}`、`POST /api/runs/:id/nodes/:nodeId/{approve,reconcile}`。所有修改接口 JSON、Zod 校验，Host/Origin 校验以及 2MB body limit。
+- API：`GET/POST /api/workflows`，`GET/PUT/DELETE /api/workflows/:id`（版本校验），`POST /api/workflows/:id/validate`、`POST /api/workflows/:id/runs`；`GET /api/runs/summary`（分页摘要）、`GET /api/runs/latest`（已保存工作流最新摘要）、`GET /api/runs/:id`、`GET /api/runs/:id/events`，`POST /api/runs/:id/{pause,resume,cancel}`、`POST /api/runs/:id/nodes/:nodeId/{approve,reconcile}`。运行关联使用 `GET /api/runs/:id/lineage`；不再提供全量运行列表或重复子版本列表。所有修改接口 JSON、Zod 校验，Host/Origin 校验以及 2MB body limit。
 
 ## v0.6 AI 功能
 

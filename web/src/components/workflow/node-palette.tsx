@@ -7,7 +7,7 @@ import { useEditorStore } from '../../stores/editor-store.ts'
 export function NodePalette() {
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const groups: { label: string; types: StudioNodeType[] }[] = [
+  const groups: { label: string; types: Exclude<StudioNodeType, 'demo-agent'>[] }[] = [
     { label: '基础', types: ['start', 'end', 'task'] },
     { label: 'AI', types: ['agent', 'verify'] },
     { label: '工具', types: ['read-webpage', 'script', 'condition', 'approval'] },
@@ -83,7 +83,6 @@ export function NodePalette() {
                           task: 'text-muted-foreground',
                           script: 'text-muted-foreground',
                           condition: 'text-muted-foreground',
-                          'demo-agent': 'text-muted-foreground',
                         }[type]
                       }
                     />

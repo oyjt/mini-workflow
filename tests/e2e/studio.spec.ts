@@ -276,6 +276,8 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await page.locator('[data-node-id=verify]').click()
   await expect(page.getByLabel('验收结果')).toContainText('未通过')
   await expect(page.getByLabel('验收结果')).toContainText('必须有缺失字段')
+  await expect(page.getByTestId('verification-status')).toHaveText('验收未通过')
+  await screenshot(page, 'v1-assert-failure')
   await page.getByRole('button', { name: 'DAG 流程' }).click()
   await expect(node(page, 'end')).toContainText('已跳过')
   await page.goto(url)
@@ -384,7 +386,13 @@ test('任务首页六类模板直接执行、三视图及批量删除', async ({
   await expect(
     page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
   ).toBeVisible()
+  await expect(page.getByText('总 Token', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await screenshot(page, '06-timeline-result')
+  await page.getByRole('button', { name: '原始输出 (JSON)', exact: true }).click()
+  await expect(page.locator('main aside pre').filter({ hasText: '示例文章总结' })).toBeVisible()
+  await screenshot(page, 'v1-run-json')
+  await page.getByRole('button', { name: '预览 (Markdown)', exact: true }).click()
   await page.getByRole('button', { name: 'DAG 流程' }).click()
   await expect(page.locator('.react-flow__node')).toHaveCount(5)
   await screenshot(page, '07-dag')

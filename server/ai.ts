@@ -21,7 +21,6 @@ import {
   reasoningOptions,
   canRequestNativeSearch,
 } from './models.ts'
-export { configuredModel } from './models.ts'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import dagre from '@dagrejs/dagre'

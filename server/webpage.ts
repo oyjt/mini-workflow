@@ -29,7 +29,7 @@ export class WebpageError extends Error {
 }
 
 /** DNS 查询本身不能取消；取消时立即结束本次等待，且绝不发起目标连接。 */
-export async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   let cancel: (() => void) | undefined
   const aborted = new Promise<never>((_, reject) => {
     cancel = () => reject(signal.reason)
@@ -44,7 +44,6 @@ export async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Pr
 }
 
 const MAX_BYTES = 1_000_000
-export const MAX_TEXT = MAX_ARTICLE_TEXT
 const fakeIpMessage =
   'DNS 返回保留测试地址（可能是代理 Fake-IP）。请配置域名真实 DNS 解析；不会连接保留 IP。可粘贴正文创建新运行。原生搜索并非指定网页正文读取。'
 
@@ -81,7 +80,7 @@ export function webpageUrl(value: string): URL {
   url.hash = ''
   return url
 }
-export function isBenchmarkAddress(value: string): boolean {
+function isBenchmarkAddress(value: string): boolean {
   try {
     const ip = ipaddr.process(value)
     return ip.kind() === 'ipv4'
@@ -131,7 +130,12 @@ export function extractArticle(html: string, url: string) {
       '网页没有足够可读取正文（可能需要登录或 JavaScript），请粘贴原文',
       'empty_body',
     )
-  return { url, title, text: source.slice(0, MAX_TEXT), truncated: source.length > MAX_TEXT }
+  return {
+    url,
+    title,
+    text: source.slice(0, MAX_ARTICLE_TEXT),
+    truncated: source.length > MAX_ARTICLE_TEXT,
+  }
 }
 
 export type ReadArticle = (

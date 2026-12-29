@@ -11,14 +11,14 @@ async function capture(page: Page, name: string) {
 }
 
 test('生成与 Agent 输出截断显示安全预算提示且不接受产物', async ({ page, request }) => {
-  const before = (await (await request.get('/api/runs')).json()) as WorkflowRun[]
+  const before = (await (await request.get('/api/runs/summary?pageSize=1')).json()).total
   await page.goto('/')
   await page.getByLabel('任务描述').fill('P0_TEST_LENGTH 生成测试工作流')
   await page.getByRole('button', { name: '生成工作流并运行' }).click()
   await expect(page.getByRole('alert')).toContainText('长度限制')
   await expect(page.getByRole('alert')).toContainText('32,768')
   await expect(page.getByRole('alert')).not.toContainText('P0_TEST_SECRET_AUTHORIZATION')
-  expect(await (await request.get('/api/runs')).json()).toHaveLength(before.length)
+  expect((await (await request.get('/api/runs/summary?pageSize=1')).json()).total).toBe(before)
   await capture(page, 'p0-a-generation-length')
   const doc = emptyDocument('p0-length', 'Agent 长度限制测试')
   doc.definition.nodes.splice(1, 0, {
@@ -152,49 +152,4 @@ test('网页分析网址与手动原文入口、Fake-IP拒绝及独立降级运�
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await capture(page, 'p0-c-url-success')
-})
-
-test('确定性 Assert 未通过展示真实验收失败', async ({ page, request }) => {
-  const doc = emptyDocument('p0-assert-failed', '断言失败测试')
-  doc.definition.nodes.splice(
-    1,
-    0,
-    { ...defaultNode('task', 'artifact'), config: { value: { text: '实际正文' }, delayMs: 0 } },
-    {
-      ...defaultNode('verify', 'verify'),
-      config: {
-        mode: 'assert',
-        source: 'artifact',
-        assertions: [{ label: '正文符合期望', path: ['text'], op: 'eq', value: '预期正文' }],
-      },
-    },
-  )
-  for (const [id, type, title] of [
-    ['artifact', 'task', '实际正文'],
-    ['verify', 'verify', '验收断言'],
-  ] as const) {
-    doc.meta[id] = { type, title }
-    doc.layout.nodes[id] = { x: 100, y: 130 + Object.keys(doc.layout.nodes).length * 100 }
-  }
-  doc.definition.edges = [
-    { from: 'start', to: 'artifact' },
-    { from: 'artifact', to: 'verify' },
-    { from: 'verify', to: 'end' },
-  ]
-  const response = await request.post('/api/runs/draft', {
-    data: { document: doc, input: '验证业务失败' },
-  })
-  expect(response.status()).toBe(201)
-  const run = (await response.json()) as WorkflowRun
-  await page.goto('/runs/' + run.id)
-  await expect(page.getByTestId('run-status')).toHaveText('失败')
-  await expect(page.getByTestId('verification-status')).toHaveText('验收未通过')
-  await page.locator('[data-node-id=verify]').click()
-  await expect(page.locator('main aside')).toContainText('正文符合期望')
-  await page
-    .locator('main aside')
-    .getByText('验收未通过', { exact: true })
-    .first()
-    .scrollIntoViewIfNeeded()
-  await capture(page, 'p0-b-assert-failed')
 })

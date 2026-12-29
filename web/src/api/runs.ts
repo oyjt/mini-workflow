@@ -64,7 +64,6 @@ export const runs = {
     request('/runs/template/' + encodeURIComponent(category), runSchema, 'POST', { input }),
   startDraft: (document: ParsedDocument, input: JsonValue) =>
     request('/runs/draft', runSchema, 'POST', { document, input }),
-  list: () => request('/runs', z.array(runSchema)),
   summary: (query: Partial<RunSummaryQuery> = {}, signal?: AbortSignal) => {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(query))
@@ -86,8 +85,6 @@ export const runs = {
     }),
   rework: (id: string, target: string, feedback: string) =>
     request(path(id) + '/rework', runSchema, 'POST', { target, feedback }),
-  children: (id: string) =>
-    request(path(id) + '/rework', z.array(z.object({ id: z.string(), status: z.string() }))),
   control: (id: string, action: 'pause' | 'resume' | 'cancel') =>
     request(path(id) + '/' + action, runSchema, 'POST', {}),
   approve: (id: string, nodeId: string, approved: boolean) =>
