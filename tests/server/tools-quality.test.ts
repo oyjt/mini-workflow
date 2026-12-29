@@ -49,13 +49,11 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
         return answer(
           JSON.stringify({
             name: '小米文章流程',
-            agents: payload.template.nodes
-              .filter((n: { meta: { type: string } }) => n.meta.type === 'agent')
-              .map((n: { definition: { id: string }; meta: { title: string } }) => ({
-                id: n.definition.id,
-                title: n.meta.title,
-                prompt: '使用真实材料，不生成未经证实的断言',
-              })),
+            agents: payload.agents.map((n: { id: string; title: string }) => ({
+              id: n.id,
+              title: n.title,
+              prompt: '使用真实材料，不生成未经证实的断言',
+            })),
           }),
         )
       if (schema?.properties?.checks)
@@ -111,7 +109,7 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
   })
 it('公众号事实工作流真实生成、仅研究节点授权并传递冻结来源；纯润色无网络', async () => {
   const model = fixture(true)
-  const doc = await generateWorkflow(model, issue)
+  const { document: doc } = await generateWorkflow(model, issue)
   const agents = doc.definition.nodes
     .filter((n) => n.executor === 'agent')
     .map((n) => ({ id: n.id, config: agentConfigSchema.parse(n.config) }))

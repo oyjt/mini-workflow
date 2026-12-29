@@ -123,7 +123,8 @@ export function createApp(deps?: {
           category,
           searchEnabled,
         )
-        return c.json(draft)
+        c.header('X-Workflow-Generation', draft.source)
+        return c.json(draft.document)
       } catch (error) {
         const failure =
           error instanceof ExecutorFailure

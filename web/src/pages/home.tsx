@@ -27,7 +27,6 @@ import {
   generationCategorySchema,
   type GenerationCategory,
 } from '../../../studio/templates.ts'
-import type { ParsedDocument } from '../../../studio/document.ts'
 import type { RunSummary } from '../../../studio/run-summary.ts'
 
 const cards = [
@@ -79,7 +78,7 @@ export function Home() {
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [draft, setDraft] = useState<ParsedDocument | null>(null)
+  const [draft, setDraft] = useState<Awaited<ReturnType<typeof workflows.generate>> | null>(null)
   const [generating, setGenerating] = useState(false)
   const [copying, setCopying] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -291,7 +290,8 @@ export function Home() {
           }}
           initialPrompt={prompt}
           initialCategory={category}
-          initialDraft={draft}
+          initialDraft={draft.document}
+          initialGeneration={draft.source}
           onCreated={(doc) => navigate('/workflows/' + doc.definition.id)}
         />
       )}
