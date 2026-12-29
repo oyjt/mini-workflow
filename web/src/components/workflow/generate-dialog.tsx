@@ -175,7 +175,7 @@ export function GenerateDialog({
           </div>
         )}
         {draft && (
-          <div className="h-64 rounded border" aria-label="生成工作流预览">
+          <div className="h-[min(40vh,400px)] min-h-56 rounded border" aria-label="生成工作流预览">
             <Suspense fallback={<p className="p-3 text-xs">正在加载预览…</p>}>
               <DraftPreview document={draft} />
             </Suspense>

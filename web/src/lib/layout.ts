@@ -1,4 +1,5 @@
 import dagre from '@dagrejs/dagre'
+import { redundantDisplayEdges } from '../../../studio/display-edges.ts'
 import type { StudioNode, StudioEdge } from './adapter.ts'
 /** Dagre 中心坐标换算为 React Flow 左上角，以实际 measured 尺寸优先。 */
 export function layoutNodes(
@@ -19,7 +20,11 @@ export function layoutNodes(
     sizes.set(node.id, size)
     graph.setNode(node.id, size)
   }
-  for (const edge of edges) graph.setEdge(edge.source, edge.target)
+  const redundant = redundantDisplayEdges(
+    nodes.map((n) => n.data.definition),
+    edges.map((e) => e.data?.definition ?? { from: e.source, to: e.target }),
+  )
+  for (const edge of edges) if (!redundant.has(edge.id)) graph.setEdge(edge.source, edge.target)
   dagre.layout(graph)
   return nodes.map((n) => {
     const p = graph.node(n.id),

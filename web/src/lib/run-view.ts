@@ -1,6 +1,7 @@
 import type { WorkflowRun, WorkflowEvent, JsonValue } from '../../../src/types.ts'
 import { documentSchema, inferType } from '../../../studio/document.ts'
 import { toFlow } from './adapter.ts'
+import type { FlowData } from './adapter.ts'
 import type { WorkflowDocument } from '../../../studio/document.ts'
 export function runDocument(run: WorkflowRun): WorkflowDocument {
   const frozen = documentSchema.safeParse(run.metadata)
@@ -25,7 +26,7 @@ export function runDocument(run: WorkflowRun): WorkflowDocument {
   }
 }
 /** 连线以持久化路由决定着色；只读画布不写 editor store。 */
-export function runFlow(run: WorkflowRun, events: WorkflowEvent[], selected = '') {
+export function runFlow(run: WorkflowRun, events: WorkflowEvent[], selected = ''): FlowData {
   const flow = toFlow(runDocument(run))
   const routes = new Map<string, string>()
   for (const e of events) {
@@ -49,6 +50,10 @@ export function runFlow(run: WorkflowRun, events: WorkflowEvent[], selected = ''
       const route = routes.get(e.id)
       return {
         ...e,
+        data: {
+          ...e.data!,
+          route: route === 'success' || route === 'failure' || route === 'skip' ? route : 'pending',
+        },
         animated: route === 'success' && run.nodes[e.target]?.status === 'running',
         style: {
           stroke:

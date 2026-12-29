@@ -37,6 +37,7 @@ import {
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import dagre from '@dagrejs/dagre'
+import { redundantDisplayEdges } from '../studio/display-edges.ts'
 import { compileGraph } from '../src/graph.ts'
 import {
   defaultNode,
@@ -239,9 +240,11 @@ function assembleDocument(
   }
   const layout = new dagre.graphlib.Graph()
     .setDefaultEdgeLabel(() => ({}))
-    .setGraph({ rankdir: 'TB', nodesep: 56, ranksep: 42 })
+    .setGraph({ rankdir: 'TB', nodesep: 56, ranksep: 48 })
   for (const n of nodes) layout.setNode(n.id, { width: 216, height: 66 })
-  for (const edge of edges) layout.setEdge(edge.from, edge.to)
+  const redundant = redundantDisplayEdges(nodes, edges)
+  for (const edge of edges)
+    if (!redundant.has(edge.from + ':' + edge.to)) layout.setEdge(edge.from, edge.to)
   dagre.layout(layout)
   return validateDocument({
     name,

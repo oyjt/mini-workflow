@@ -1,4 +1,4 @@
-import { useRef, useMemo, useEffect } from 'react'
+import { useRef, useMemo, useEffect, useState } from 'react'
 import {
   MarkerType,
   MiniMap,
@@ -11,7 +11,7 @@ import {
   getViewportForBounds,
   SelectionMode,
 } from '@xyflow/react'
-import { Maximize, Minus, Plus } from 'lucide-react'
+import { Maximize, Minus, Plus, GitBranch } from 'lucide-react'
 import type { Connection } from '@xyflow/react'
 import { Canvas } from '../ai-elements/canvas.tsx'
 import { editorEdgeTypes } from './insert-edge.tsx'
@@ -19,7 +19,11 @@ import { nodeTypes } from '../../nodes/registry.tsx'
 import { useEditorStore } from '../../stores/editor-store.ts'
 import { connectionError } from '../../lib/adapter.ts'
 import type { FlowData, StudioEdge, StudioNode } from '../../lib/adapter.ts'
+import { redundantDisplayEdges } from '../../../../studio/display-edges.ts'
+import { layoutNodes } from '../../lib/layout.ts'
 import { nodeTypeSchema } from '../../../../studio/document.ts'
+
+const mobileFitPadding = { top: 60, bottom: 55, left: 16, right: 16 }
 
 export function WorkflowCanvas({
   readonly = false,
@@ -38,10 +42,70 @@ export function WorkflowCanvas({
     connect = useEditorStore((s) => s.connect),
     reconnect = useEditorStore((s) => s.reconnect),
     setViewport = useEditorStore((s) => s.setViewport)
-  const editingEdges = useMemo(
-    () => edges.map((edge) => ({ ...edge, type: 'insertable' })),
-    [edges],
+  const [showAll, setShowAll] = useState(false)
+  const [previewSelection, setPreviewSelection] = useState('')
+  const [organized, setOrganized] = useState(false)
+  const actualNodes = flow?.nodes ?? nodes
+  const actualEdges = flow?.edges ?? edges
+  const direction = actualNodes[0]?.data.direction ?? 'TB'
+  const redundant = useMemo(
+    () =>
+      redundantDisplayEdges(
+        actualNodes.map((n) => n.data.definition),
+        actualEdges.map((e) => e.data?.definition ?? { from: e.source, to: e.target }),
+      ),
+    [actualNodes, actualEdges],
   )
+  const displayNodes = useMemo(
+    () => (readonly && organized ? layoutNodes(actualNodes, actualEdges, direction) : actualNodes),
+    [readonly, organized, actualNodes, actualEdges, direction],
+  )
+  const selection = useMemo(
+    () =>
+      new Set([
+        ...displayNodes.filter((n) => n.selected).map((n) => n.id),
+        ...(readonly && !onSelect && previewSelection ? [previewSelection] : []),
+      ]),
+    [displayNodes, readonly, onSelect, previewSelection],
+  )
+  const displayEdges = useMemo(() => {
+    // 全部边一直留在 store 和冻结快照。仅派生当前画布可见边，避免保存/删除误处理。
+    const side =
+      direction === 'TB'
+        ? Math.max(
+            0,
+            ...displayNodes.map((n) => n.position.x + (n.measured?.width ?? n.width ?? 216)),
+          )
+        : Math.max(
+            0,
+            ...displayNodes.map((n) => n.position.y + (n.measured?.height ?? n.height ?? 66)),
+          )
+    let ordinal = 0
+    return actualEdges.flatMap((e) => {
+      if (!redundant.has(e.id)) return [{ ...e, type: readonly ? e.type : 'insertable' }]
+      const lane = side + 32 + ordinal++ * 18
+      // 失败/跳过路由仍显示其真实状态，不把异常掩盖成主流程成功。
+      if (
+        !showAll &&
+        !e.selected &&
+        !selection.has(e.source) &&
+        !selection.has(e.target) &&
+        !['failure', 'skip'].includes(e.data?.route ?? '')
+      )
+        return []
+      return [
+        {
+          ...e,
+          type: readonly ? 'routed' : 'insertable',
+          data: { ...e.data!, displayLane: { direction, coordinate: lane } },
+          style: { ...e.style, strokeDasharray: e.style?.strokeDasharray ?? '5 4' },
+        },
+      ]
+    })
+  }, [actualEdges, displayNodes, direction, redundant, showAll, selection, readonly])
+  const hidden = actualEdges.length - displayEdges.length
+  // React Flow 13 的数字 padding 是像素，不是旧版比例。小屏预留上下工具条。
+  const fitPadding = window.innerWidth < 768 ? mobileFitPadding : ('8%' as const)
   const reconnecting = useRef<string | undefined>(undefined)
   const instance = useReactFlow<StudioNode, StudioEdge>()
   const zoom = useViewport().zoom
@@ -63,11 +127,18 @@ export function WorkflowCanvas({
     if (defaultView && state.nodes.length) {
       const measured = instance.getNodes()
       state.setViewport(
-        getViewportForBounds(getNodesBounds(measured), bounds.width, bounds.height, 0.1, 1.1, 0.15),
+        getViewportForBounds(
+          getNodesBounds(measured),
+          bounds.width,
+          bounds.height,
+          0.1,
+          1.1,
+          fitPadding,
+        ),
         false,
       )
     }
-  }, [readonly, initialized, editingId, instance])
+  }, [readonly, initialized, editingId, instance, fitPadding])
   return (
     <div
       ref={container}
@@ -89,8 +160,8 @@ export function WorkflowCanvas({
       }}
     >
       <Canvas<StudioNode, StudioEdge>
-        nodes={flow?.nodes ?? nodes}
-        edges={readonly ? (flow?.edges ?? edges) : editingEdges}
+        nodes={displayNodes}
+        edges={displayEdges}
         edgeTypes={editorEdgeTypes}
         nodeTypes={nodeTypes}
         defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } }}
@@ -114,7 +185,13 @@ export function WorkflowCanvas({
                 return !connectionError(c as Connection, s.nodes, s.edges, reconnecting.current)
               },
             })}
-        onNodeClick={(_, n) => onSelect?.(n.id)}
+        onNodeClick={(_, n) => {
+          if (readonly && !onSelect) setPreviewSelection(n.id)
+          onSelect?.(n.id)
+        }}
+        onPaneClick={() => {
+          if (readonly && !onSelect) setPreviewSelection('')
+        }}
         panOnDrag={true}
         selectionOnDrag={false}
         nodesDraggable={!readonly}
@@ -123,11 +200,49 @@ export function WorkflowCanvas({
         elementsSelectable
         deleteKeyCode={null}
         fitView={readonly}
+        fitViewOptions={{ padding: fitPadding }}
         minZoom={0.1}
         maxZoom={2.5}
         selectionMode={SelectionMode.Partial}
         proOptions={{ hideAttribution: true }}
       >
+        {redundant.size > 0 && (
+          <Panel position="top-left">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1.5 text-xs shadow-sm max-w-[min(95vw,360px)]">
+              <GitBranch size={14} className="text-muted-foreground" />
+              <span
+                className="px-1 text-muted-foreground"
+                aria-live="polite"
+                title="折叠跨层直连，仅改变画布展示；执行及数据依赖完整保留。侧边虚线代表跨层依赖，颜色保留实际状态。"
+              >
+                {hidden > 0 ? `已折叠 ${hidden} 条依赖` : '全部依赖可见'}
+              </span>
+              <button
+                type="button"
+                className="rounded px-2 py-1 hover:bg-muted"
+                aria-pressed={showAll}
+                onClick={() => setShowAll(!showAll)}
+              >
+                {showAll ? '仅主流程' : '显示全部连线'}
+              </button>
+              {readonly && onSelect && (
+                <button
+                  type="button"
+                  className="rounded px-2 py-1 hover:bg-muted"
+                  aria-pressed={organized}
+                  onClick={() => {
+                    setOrganized(!organized)
+                    requestAnimationFrame(
+                      () => void instance.fitView({ padding: fitPadding, duration: 200 }),
+                    )
+                  }}
+                >
+                  {organized ? '原始布局' : '整理视图'}
+                </button>
+              )}
+            </div>
+          </Panel>
+        )}
         <Panel position="bottom-left">
           <div className="flex items-center gap-1 rounded-lg border bg-card p-1 text-xs shadow-sm">
             <button
@@ -135,7 +250,7 @@ export function WorkflowCanvas({
               title="适应画布"
               aria-label="适应画布"
               className="rounded p-1.5 hover:bg-muted"
-              onClick={() => void instance.fitView({ padding: 0.15, duration: 200 })}
+              onClick={() => void instance.fitView({ padding: fitPadding, duration: 200 })}
             >
               <Maximize size={15} />
             </button>

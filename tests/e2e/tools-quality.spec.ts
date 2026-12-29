@@ -17,7 +17,16 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   await page.getByRole('button', { name: '生成工作流并运行' }).click()
   await expect(page.getByLabel('生成工作流预览')).toBeVisible()
   await expect(page.getByLabel('生成工作流预览').getByText('事实与材料研究')).toBeVisible()
+  const preview = page.getByLabel('生成工作流预览')
+  await expect(preview.getByText('已折叠 6 条依赖')).toBeVisible()
+  await expect(preview.locator('.react-flow__edge')).toHaveCount(7)
   await shot(page, 'tools-quality-generated')
+  await preview.getByRole('button', { name: '显示全部连线' }).click()
+  await expect(preview.locator('.react-flow__edge')).toHaveCount(13)
+  await shot(page, 'dag-expanded-preview')
+  await preview.getByRole('button', { name: '仅主流程' }).click()
+  await expect(preview.locator('.react-flow__edge')).toHaveCount(7)
+
   await page.getByRole('button', { name: '确认并执行' }).click()
   await page.waitForURL(/\/runs\//)
   await expect(page.getByTestId('run-status')).toHaveText('失败')
@@ -34,6 +43,18 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   await shot(page, 'tools-quality-reviewed')
   const run = await (await request.get('/api/runs/' + page.url().split('/').at(-1))).json()
   expect(run.nodes.facts.attempts).toBe(0)
+  expect(run.definition.edges).toHaveLength(13)
+  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await expect(page.getByText('已折叠 6 条依赖')).toBeVisible()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(7)
+  await shot(page, 'dag-run-main')
+  await page.getByRole('button', { name: '整理视图' }).click()
+  await expect(page.getByRole('button', { name: '原始布局' })).toBeVisible()
+  const unchanged = await (await request.get('/api/runs/' + run.id)).json()
+  expect(unchanged.metadata.layout).toEqual(run.metadata.layout)
+  expect(unchanged.definition.edges).toEqual(run.definition.edges)
+  await page.getByRole('button', { name: '时间线' }).click()
+
   expect(run.nodes.facts.output.evidence).toMatchObject([
     { url: 'https://example.com/evidence', status: 'verified' },
   ])
@@ -51,6 +72,34 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
     await (await request.post('/api/workflows', { data: run.metadata })).json(),
   )
   await page.goto('/workflows/' + doc.definition.id)
+  await expect(page.locator('.react-flow__edge')).toHaveCount(7)
+  await page.getByLabel('自动布局').selectOption('LR')
+  await page.getByLabel('自动布局').selectOption('TB')
+  await page.getByRole('button', { name: '适应画布' }).click()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(7)
+  await shot(page, 'dag-editor-main')
+  await page.locator('.react-flow__node[data-id="facts"]').click()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(11)
+  await page.getByRole('button', { name: '显示全部连线' }).click()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(13)
+  await shot(page, 'dag-editor-expanded')
+  const dependency = page.locator('.react-flow__edge[data-id="facts:draft"] .react-flow__edge-path')
+  const point = await dependency.evaluate((element) => {
+    const path = element as SVGPathElement
+    const p = path.getPointAtLength(path.getTotalLength() / 2)
+    return new DOMPoint(p.x, p.y).matrixTransform(path.getScreenCTM()!).toJSON() as {
+      x: number
+      y: number
+    }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(page.getByRole('button', { name: '删除连线' })).toBeVisible()
+  await page.getByRole('button', { name: '删除连线' }).click()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(12)
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.locator('.react-flow__edge')).toHaveCount(13)
+
+  await page.getByRole('button', { name: '仅主流程' }).click()
   await page.locator('.react-flow__node[data-id="facts"]').click()
   await page.getByRole('button', { name: '高级', exact: true }).click()
   await expect(page.getByLabel('模型原生搜索')).toBeChecked()
@@ -58,4 +107,21 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   await expect(page.getByLabel('读取本次输入附件')).not.toBeChecked()
   await expect(page.getByLabel('确定性计算器')).not.toBeChecked()
   await shot(page, 'tools-quality-permissions')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect
+    .poll(
+      async () =>
+        (await (await request.get('/api/workflows/' + doc.definition.id)).json()).definition.edges,
+    )
+    .toEqual(doc.definition.edges)
+  // 缩小屏幕与深色保留主流程和查看入口。
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(page.locator('.react-flow__node')).toHaveCount(8)
+  await page.getByRole('button', { name: '适应画布' }).click()
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('切换主题').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.getByRole('button', { name: '显示全部连线' })).toBeVisible()
+  await shot(page, 'dag-mobile-dark')
 })
