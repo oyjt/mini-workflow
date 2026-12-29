@@ -28,13 +28,14 @@
 | Card | #FFFFFF | #20242C |
 | Popover | #FFFFFF | #242832 |
 | Foreground | #252B36 | #E8ECF3 |
+| Brand（Logo） | Tailwind violet-600（OKLCH 54.1% 0.281 293.009） | Tailwind violet-400（OKLCH 70.2% 0.183 293.541） |
 | Primary | #293344 | #E1E7F0 |
 | Ring | #8B80E8 | #9F96EF |
 | Accent | #EEECF6 | #353044 |
 | Border | #DCE1E9 | #363E4C |
 | Input | #CFD6E1 | #4B5565 |
 
-保持已确认四页面视觉和布局，不重做信息架构。统一 8–9 高度的基础输入、低饱和蓝灰描边、圆角和轻阴影，紫仅用于焦点、选中与淡紫灰交互背景，不参与成功/失败/等待审批等业务状态；成功绿色、失败红色、审批琥珀色、运行蓝色，深色提供相应可读文本。保留浅色、深色、跟随系统、移动导航及编辑器按需开启节点/属性面板。
+保持已确认四页面视觉和布局，不重做信息架构。统一 8–9 高度的基础输入、低饱和蓝灰描边、圆角和轻阴影，紫用于品牌 Logo、焦点、选中与淡紫灰交互背景，不参与成功/失败/等待审批等业务状态；成功绿色、失败红色、审批琥珀色、运行蓝色，深色提供相应可读文本。保留浅色、深色、跟随系统、移动导航及编辑器按需开启节点/属性面板。
 
 ## 改造边界及验收
 
@@ -45,3 +46,7 @@
 仍保留既有 Vite chunk >500 kB / React 编译器指令及 SQLite 实验性提示；本轮不扩范围优化打包结构，也不声称辅助技术（实际屏幕阅读器、iOS 真机）全量审计。最终实际检查、截图与 PR CI 以该 PR 验收证据为准。
 
 实际验收：Node.js 22.23.2，`pnpm check`（Lint、格式、TypeScript、34 个文件/168 项 Vitest、生产构建）全部通过；真实 Chromium E2E 22/22 通过，约 1.1 分钟。真实命令 `pnpm dev` 和 `pnpm start` 均通过独立临时库编辑保存刷新，未配置模型。（关闭测试服务是故意终止，不是启动故障。）移动 390×844 的首页、工作流列表/编辑器、运行记录/详情及设置，浅/深色均等到真实业务内容可见后截图；页面根宽不超视口，宽表格保留内部横向滚动。首屏 JS gzip 182.69→187.41 kB（+4.72 kB）；CSS gzip 8.87→11.32 kB（+2.45 kB），无新增运行时依赖。
+
+品牌色回归修复：合并 PR #20 时将共享侧栏/移动导航 GitBranch 图标由 `text-violet-600 dark:text-violet-400` 改成了 `text-primary`，Logo 因而随深蓝灰主色变色。独立语义 Token `brand` 恢复原有浅/深紫色，其余主按钮、状态色、焦点 Ring 与布局不变。沿用既有真实浏览器主题验收，检查桌面及移动端六页面 Logo 的 SVG 实际 color/stroke、Primary、Ring。
+
+品牌修复验证（Node 22.23.2）：`pnpm check` 全通过（168 项 Vitest）；现有 shadcn Studio Playwright 场景通过，桌面/移动六页面浅、深主题均核对 Logo 的实际 SVG color/stroke。真实 `pnpm dev` 和 `pnpm start` 均在 1440px / 390px 实际浏览器验证原 violet-600 与 violet-400，pageerror=[]，未启用模型。Primary 与 Ring 保持现有值。

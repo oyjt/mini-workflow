@@ -17,6 +17,33 @@ async function checkViewport(page: Page) {
     .toBeLessThanOrEqual(page.viewportSize()!.width)
 }
 
+/** 独立品牌色保持原 violet-600 / violet-400，不随主按钮配色变化。 */
+async function checkBrand(page: Page, dark: boolean) {
+  const logo = page.getByRole('link', { name: 'mini-workflow', exact: true }).locator('svg')
+  const expected = dark ? 'oklch(70.2% 0.183 293.541)' : 'oklch(54.1% 0.281 293.009)'
+  const normalized = await page.evaluate((color) => {
+    const probe = document.createElement('span')
+    probe.style.color = color
+    document.body.appendChild(probe)
+    const value = getComputedStyle(probe).color
+    probe.remove()
+    return value
+  }, expected)
+  await expect(logo).toBeVisible()
+  await expect(logo).toHaveCSS('color', normalized)
+  await expect(logo).toHaveCSS('stroke', normalized)
+  const palette = await page.evaluate(() => {
+    const tokens = getComputedStyle(document.documentElement)
+    return {
+      primary: tokens.getPropertyValue('--primary').trim(),
+      ring: tokens.getPropertyValue('--ring').trim(),
+    }
+  })
+  expect(palette).toEqual(
+    dark ? { primary: '#e1e7f0', ring: '#9f96ef' } : { primary: '#293344', ring: '#8b80e8' },
+  )
+}
+
 test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单、审批式删除、明暗及移动页面', async ({
   page,
   request,
@@ -35,6 +62,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
       ),
     )
     .toBe('#f8f9fb')
+  await checkBrand(page, false)
   await screenshot(page, 'shadcn-home-light')
 
   const template = documentSchema.parse(
@@ -128,6 +156,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
   await expect(page.locator('html')).toHaveClass(/dark/)
+  await checkBrand(page, true)
   await screenshot(page, 'shadcn-home-dark')
   await page.goto('/workflows')
   await expect(page.getByRole('heading', { name: '我的工作流' })).toBeVisible()
@@ -162,6 +191,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
     await page.goto(url)
     await verifyPage(file)
     await expect(page.locator('html')).toHaveClass(/dark/)
+    await checkBrand(page, true)
     await screenshot(page, 'shadcn-mobile-dark-' + file)
   }
   await page.getByTitle('切换主题').click()
@@ -170,6 +200,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
     await page.goto(url)
     await verifyPage(file)
     await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await checkBrand(page, false)
     await screenshot(page, 'shadcn-mobile-light-' + file)
   }
   expect(errors).toEqual([])
