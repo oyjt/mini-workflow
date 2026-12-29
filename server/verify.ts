@@ -203,31 +203,52 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       typeof artifact.text === 'string'
         ? artifact.text
         : serialized
-    if (!verified?.some((e) => artifactText.includes(e.url)))
-      rejectEvidence(
-        'format_error',
-        '最终稿未引用任何已成功读取的实际来源；请根据证据补充可追溯引用。',
-      )
+    // 回执校验仍使用完整 URL；展示/返工原因不复制查询参数或超长路径。
     const known = new Set(verified?.map((e) => e.url))
     const unverified = new Set(
       (source?.evidence ?? []).filter((e) => !known.has(e.url)).map((e) => e.url),
     )
+    const displayUrl = (url: URL) => {
+      const address = url.origin + url.pathname
+      return address.slice(0, 200) + (address.length > 200 || url.search ? '…' : '')
+    }
+    let hasVerifiedCitation = false
     for (const match of artifactText.matchAll(/https?:\/\/[^\s<>'"（）()\]，。；！？]+/gi)) {
-      let url: string
+      let url: URL
       try {
-        url = webpageUrl(match[0]).href
+        url = webpageUrl(match[0])
       } catch {
         rejectEvidence('format_error', '最终稿包含无法验证的来源网址')
         continue
       }
-      if (!known.has(url))
-        rejectEvidence(
-          'format_error',
-          unverified.has(url)
-            ? `最终稿引用了未核实的来源（仅搜索线索或无法匹配真实读取回执）：${url}；请删除该引用，或实际读取原文后再引用。`
-            : `最终稿引用了不在实际证据列表的来源：${url}；请删除或核实，不允许编造引用。`,
-        )
+      if (known.has(url.href)) {
+        hasVerifiedCitation = true
+        continue
+      }
+      // 裸 URL 末尾的英文标点也可能是合法路径。仅用于指出可能的搜索线索，
+      // 不得借此把实际不同的 URL 当作已核验引用。
+      let lead = unverified.has(url.href)
+      if (!lead && /[.,;!]+$/.test(match[0])) {
+        try {
+          lead = unverified.has(webpageUrl(match[0].replace(/[.,;!]+$/, '')).href)
+        } catch {
+          // 非法地址不能作为证据。
+        }
+      }
+      const suggestion =
+        '请删除该引用或替换为实际已读取的来源；证据不足时明确缺口，要求补充可靠资料。'
+      rejectEvidence(
+        'format_error',
+        lead
+          ? `最终稿引用了未核实的来源（仅搜索线索或无法匹配真实读取回执）：${displayUrl(url)}；${suggestion}`
+          : `最终稿引用了不在实际证据列表的来源：${displayUrl(url)}；${suggestion}如是句末标点，请用 Markdown 链接明确网址边界。`,
+      )
     }
+    if (!hasVerifiedCitation)
+      rejectEvidence(
+        'format_error',
+        '最终稿未引用任何已成功读取的实际来源；请根据证据补充可追溯引用。',
+      )
     evidence = verified
   }
   if (

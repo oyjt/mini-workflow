@@ -20,3 +20,8 @@ TAVILY_API_KEY=
 - 原文提取失败可从网页分析页选择粘贴正文，明确新建手动原文模板运行，用户原文不等于独立联网核验，手动模板拒绝 URL 读取；不静默回退，不伪造证据。旧本地网页、附件和确定性计算器保留其原权限。
 
 参考：[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)、[Keyless](https://docs.tavily.com/documentation/keyless)。本轮未使用付费模型或真实密钥。
+
+
+### 来源引用与返工
+
+验收先检查实际读取回执；完全缺少可信来源时停止自动返工。已有真实来源但稿件引用未核验线索或未知网址时，先报告具体引用问题，再检查有效引用是否存在，无须调用验收模型。错误反馈仅展示限长的域名及路径，不复制 URL 查询参数；内部比对仍使用完整网址，不降低验收标准。裸 URL 的英文句末标点可能是合法路径，不能自动删除后判定通过；请使用 Markdown 链接明确边界。返工节点只可删除错误引用或替换已有核验来源；事实不足需明确缺口并请用户补充资料，不重新授权或自动联网。

@@ -241,6 +241,7 @@ it('Judge、嵌套 Task/Start 透传附件与未授权 Agent 不发送原始附�
   const agent = new MockLanguageModelV4({ doGenerate: answer('完成') })
   await executeAgent(agent, { ...base, config: {} })
   expect(JSON.stringify(agent.doGenerateCalls)).not.toContain('private-attachment-body')
+  expect(JSON.stringify(agent.doGenerateCalls)).toContain('status 为 unverified 的条目仅为搜索线索')
 })
 
 it('自由编排实时事实必须具有可审查的研究、撰写与验收边；纯文本不能越权', () => {
@@ -415,15 +416,45 @@ it('最终稿引用未核实的搜索线索时，返工原因指明网址与未�
     },
     signal: new AbortController().signal,
   }
-  await expect(executeVerify(base, model)).rejects.toMatchObject({
-    failure: {
-      code: 'acceptance_failed',
-      detail: {
-        failureKind: 'format_error',
-        modelCalled: false,
-        checks: [{ reason: expect.stringMatching(/未核实.*https:\/\/example\.com\/lead/) }],
+  for (const text of ['测试材料 ' + url + '，另引用搜索线索 ' + lead, lead, lead + '.']) {
+    await expect(
+      executeVerify({ ...base, upstream: { ...base.upstream, writer: { text } } }, model),
+    ).rejects.toMatchObject({
+      failure: {
+        code: 'acceptance_failed',
+        detail: {
+          failureKind: 'format_error',
+          modelCalled: false,
+          checks: [{ reason: expect.stringMatching(/未核实.*https:\/\/example\.com\/lead/) }],
+        },
       },
-    },
+    })
+  }
+  const secret = 'https://example.com/lead?token=private-test-token'
+  const longUrl = 'https://example.com/' + 'a'.repeat(500)
+  for (const candidate of [secret, longUrl]) {
+    const error = await executeVerify(
+      { ...base, upstream: { ...base.upstream, writer: { text: candidate } } },
+      model,
+    ).catch((error: unknown) => error)
+    const serialized = JSON.stringify(error)
+    expect(serialized).not.toContain('private-test-token')
+    expect(serialized).not.toContain(longUrl)
+    expect(serialized).toContain('https://example.com/')
+    expect(serialized).toContain('替换为实际已读取的来源')
+  }
+  await expect(
+    executeVerify({ ...base, upstream: { ...base.upstream, writer: { text: url + '.' } } }, model),
+  ).rejects.toMatchObject({
+    failure: { detail: { failureKind: 'format_error', modelCalled: false } },
+  })
+  await expect(
+    executeVerify(
+      { ...base, upstream: { ...base.upstream, facts: { evidence, toolResults: [] } } },
+      model,
+    ),
+  ).rejects.toMatchObject({
+    failure: { detail: { failureKind: 'missing_evidence', modelCalled: false } },
   })
   expect(model.doGenerateCalls).toHaveLength(0)
 })
