@@ -43,7 +43,6 @@ export function WorkflowCanvas({
     reconnect = useEditorStore((s) => s.reconnect),
     setViewport = useEditorStore((s) => s.setViewport)
   const [showAll, setShowAll] = useState(false)
-  const [previewSelection, setPreviewSelection] = useState('')
   const [organized, setOrganized] = useState(false)
   const actualNodes = flow?.nodes ?? nodes
   const actualEdges = flow?.edges ?? edges
@@ -59,14 +58,6 @@ export function WorkflowCanvas({
   const displayNodes = useMemo(
     () => (readonly && organized ? layoutNodes(actualNodes, actualEdges, direction) : actualNodes),
     [readonly, organized, actualNodes, actualEdges, direction],
-  )
-  const selection = useMemo(
-    () =>
-      new Set([
-        ...displayNodes.filter((n) => n.selected).map((n) => n.id),
-        ...(readonly && !onSelect && previewSelection ? [previewSelection] : []),
-      ]),
-    [displayNodes, readonly, onSelect, previewSelection],
   )
   const displayEdges = useMemo(() => {
     // 全部边一直留在 store 和冻结快照。仅派生当前画布可见边，避免保存/删除误处理。
@@ -84,15 +75,10 @@ export function WorkflowCanvas({
     return actualEdges.flatMap((e) => {
       if (!redundant.has(e.id)) return [{ ...e, type: readonly ? e.type : 'insertable' }]
       const lane = side + 32 + ordinal++ * 18
-      // 失败/跳过路由仍显示其真实状态，不把异常掩盖成主流程成功。
-      if (
-        !showAll &&
-        !e.selected &&
-        !selection.has(e.source) &&
-        !selection.has(e.target) &&
-        !['failure', 'skip'].includes(e.data?.route ?? '')
-      )
-        return []
+      // 冗余跨层边仅由显式开关展开，节点选择不改变主流程。
+      // 非冗余主线、条件及真实汇合仍完整呈现其实际状态。
+      if (!showAll) return []
+      return []
       return [
         {
           ...e,
@@ -102,7 +88,7 @@ export function WorkflowCanvas({
         },
       ]
     })
-  }, [actualEdges, displayNodes, direction, redundant, showAll, selection, readonly])
+  }, [actualEdges, displayNodes, direction, redundant, showAll, readonly])
   const hidden = actualEdges.length - displayEdges.length
   // React Flow 13 的数字 padding 是像素，不是旧版比例。小屏预留上下工具条。
   const fitPadding = window.innerWidth < 768 ? mobileFitPadding : ('8%' as const)
@@ -185,13 +171,7 @@ export function WorkflowCanvas({
                 return !connectionError(c as Connection, s.nodes, s.edges, reconnecting.current)
               },
             })}
-        onNodeClick={(_, n) => {
-          if (readonly && !onSelect) setPreviewSelection(n.id)
-          onSelect?.(n.id)
-        }}
-        onPaneClick={() => {
-          if (readonly && !onSelect) setPreviewSelection('')
-        }}
+        onNodeClick={(_, n) => onSelect?.(n.id)}
         panOnDrag={true}
         selectionOnDrag={false}
         nodesDraggable={!readonly}
