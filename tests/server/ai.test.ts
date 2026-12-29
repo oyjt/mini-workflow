@@ -414,6 +414,8 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
     }
     const tools = body.tools as { type: string; name?: string }[] | undefined
     const output: unknown[] = []
+    const inputText = JSON.stringify(body.input)
+    const xiaomi = inputText.includes('小米汽车')
     const search = tools?.some((t) => t.type === 'web_search')
     if (search)
       output.push({
@@ -427,11 +429,27 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
         },
       })
     const extractor = tools?.some((t) => t.type === 'web_extractor')
+    if (extractor && inputText.includes('协议不支持')) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          error: {
+            type: 'invalid_request_error',
+            code: 'unsupported_tool',
+            message: 'fixture-only',
+          },
+        }),
+      )
+      return
+    }
     if (extractor)
       output.push({
         type: 'web_extractor_call',
         goal: 'https://example.com/source',
-        output: '实际远程协议测试摘录',
+        output: inputText.includes('空摘录') ? '' : '实际远程协议测试摘录',
+        ...(inputText.includes('混合来源')
+          ? { urls: ['https://example.com/source', 'https://example.com/other'] }
+          : {}),
       })
     const code = tools?.some((t) => t.type === 'code_interpreter')
     if (code)
@@ -465,22 +483,32 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
               ? JSON.stringify(
                   schema.properties?.checks
                     ? {
-                        checks: [
-                          {
-                            criterionId: 0,
-                            passed: true,
-                            reason: '实际摘录有依据',
-                            evidence: '实际远程协议测试摘录',
-                          },
-                        ],
+                        checks: Array.from({ length: xiaomi ? 3 : 1 }, (_, criterionId) => ({
+                          criterionId,
+                          passed: true,
+                          reason: 'fixture 协议验证，不代表实际事实',
+                          evidence: '实际远程协议测试摘录',
+                        })),
                       }
                     : schema.properties?.nodes
                       ? { ...plan, nodes: plan.nodes.map((n) => ({ ...n, tools: [] })) }
-                      : refinement,
+                      : xiaomi
+                        ? {
+                            name: '小米汽车公众号（协议测试）',
+                            agents: ['facts', 'outline', 'draft', 'reviewer', 'revision'].map(
+                              (id) => ({
+                                id,
+                                title: id,
+                                prompt: 'fixture 仅验证编排协议，不代表实际小米事实',
+                              }),
+                            ),
+                          }
+                        : refinement,
                 )
               : local
                 ? '计算结果5'
-                : JSON.stringify(body.input).includes('知识总结') ||
+                : xiaomi ||
+                    JSON.stringify(body.input).includes('知识总结') ||
                     JSON.stringify(body.input).includes('根据实际远程摘录总结')
                   ? '实际远程协议测试摘录 https://example.com/source（非全文）'
                   : '本地协议测试结果',
@@ -640,6 +668,49 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
       evidence: [{ status: 'extracted', url: 'https://example.com/source' }],
     })
     expect(run.nodes.verify?.output).toMatchObject({ passed: true })
+
+    // 通过真实官方 SDK HTTP + WorkflowEngine 验证完整事实编排，网页与文稿仅是本地 fixture。
+    const task = '生成一篇关于小米汽车的微信公众号文章'
+    const generated = await generateWorkflow(model, task)
+    const before = bodies.length
+    const contentRun = await engine.execute(engine.createRun(generated.definition, task))
+    expect(contentRun.status, contentRun.nodes.verify?.error).toBe('succeeded')
+    expect(contentRun.nodes.facts?.output).toMatchObject({
+      nativeSearch: { count: 3 },
+      nativeExtraction: { count: 2 },
+      evidence: [{ status: 'extracted' }],
+    })
+    expect(contentRun.nodes.verify?.output).toMatchObject({ passed: true })
+    expect(
+      bodies.slice(before).filter((b) => Array.isArray(b.tools) && b.tools.length),
+    ).toHaveLength(1)
+    const multi = await executeAgent(model, {
+      ...ctx,
+      input: '混合来源公开资料',
+      config: { tools: ['webSearch', 'webExtractor'] },
+    })
+    expect(multi.evidence.every((e) => e.status === 'unverified')).toBe(true)
+    await expect(
+      executeAgent(model, {
+        ...ctx,
+        input: '空摘录公开资料',
+        config: { tools: ['webSearch', 'webExtractor'] },
+      }),
+    ).rejects.toMatchObject({ failure: { code: 'tool_error' } })
+    await expect(
+      executeAgent(model, {
+        ...ctx,
+        input: '协议不支持',
+        config: { tools: ['webSearch', 'webExtractor'] },
+      }),
+    ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
+    await expect(
+      executeAgent(model, {
+        ...ctx,
+        input: 'http://198.18.1.83',
+        config: { tools: ['webSearch', 'webExtractor'] },
+      }),
+    ).rejects.toMatchObject({ failure: { code: 'input_error' } })
 
     expect(bodies[0]?.max_output_tokens).toBe(32768)
     await executeAgent(model, { ...ctx, config: { maxOutputTokens: 65536 } })

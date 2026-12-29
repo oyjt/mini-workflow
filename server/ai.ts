@@ -17,6 +17,7 @@ import {
 } from './tools.ts'
 import {
   generateText,
+  APICallError,
   Output,
   ToolLoopAgent,
   NoObjectGeneratedError,
@@ -443,7 +444,7 @@ export async function generateWorkflow(
       '可用类型 start/end/agent/read-webpage/approval/verify；verify 默认非空断言。read-webpage 读取用户任务输入的公开文章 URL；不要生成 URL。',
       '工具仅允许任务明确要求的 ' +
         JSON.stringify(taskTools(input.prompt, remote)) +
-        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。事实型任务需安排授权研究、引用真实来源和独立审查；研究节点同时授权 webSearch 和任务允许的 webExtractor 或 readWebpage，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
+        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。普通问答只需开始、Agent、结束，不额外添加工具或 Verify。事实型任务需安排授权研究、引用真实来源和独立审查；研究节点同时授权 webSearch 和任务允许的 webExtractor 或 readWebpage，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
       '每个 agent 用具体中文 prompt 指定职责和产物。输入与直接前驱产物会自动传入。审批节点仅返回审批结果；需保留原产物时，将产物节点和审批节点同时连向交付 Agent。',
       '可以通过多入边表达汇合、多出边表达并行。不允许环、子图、未注册类型、shell 和外部写入。',
       '软件开发工作流应产出需求、设计、任务计划、前后端代码建议、审查、测试方案、审批与交付说明；不能声称实际修改代码或执行测试。',
@@ -510,8 +511,11 @@ export async function executeAgent(
       }
     }
   }
-  if (allowCodeInterpreter && (files || config.tools.includes('readFile')))
-    throw new ExecutorFailure('远程代码解释器不能自动传输本次附件或与附件读取混用', {
+  if (
+    allowCodeInterpreter &&
+    (files || config.tools.some((t) => ['readFile', 'readWebpage', 'calculator'].includes(t)))
+  )
+    throw new ExecutorFailure('远程代码解释器不能自动传输本次附件或与本地 Function Tool 混用', {
       code: 'tool_configuration',
     })
   if (allowWebSearch && files)
@@ -969,9 +973,49 @@ export async function executeAgent(
       ),
       abortSignal: ctx.signal,
     })
+  const nativeExtraction = () => ({
+    count:
+      extraction.usage.length && extraction.usage.every((x) => x.extractor !== null)
+        ? extraction.usage.reduce((a, b) => a + (b.extractor ?? 0), 0)
+        : null,
+    observedItems: extraction.items.length,
+  })
+  const recordExtraction = () => {
+    if (!allowExtractor) return
+    for (const item of extraction.items) {
+      if (
+        toolResults.some((r) => r && typeof r === 'object' && !Array.isArray(r) && r.id === item.id)
+      )
+        continue
+      toolResults.push({
+        id: item.id,
+        name: 'web_extractor',
+        status: item.status,
+        output: { urls: item.urls, excerpt: item.excerpt, truncated: item.truncated },
+      })
+      if (
+        (item.status === 'succeeded' || item.status === 'returned') &&
+        item.urls.length === 1 &&
+        !item.truncated
+      )
+        addEvidence({ url: item.urls[0]!, summary: item.excerpt, extracted: true })
+      else for (const url of item.urls) addEvidence({ url })
+    }
+  }
   const result = await (allowExtractor ? withExtractor(extraction, runAgent) : runAgent()).catch(
     (error: unknown) => {
       ctx.signal.throwIfAborted()
+      recordExtraction()
+      const unsupported =
+        APICallError.isInstance(error) &&
+        [400, 422].includes(error.statusCode ?? 0) &&
+        z
+          .object({
+            error: z.object({
+              code: z.enum(['unsupported_tool', 'invalid_tool', 'unsupported_parameter']),
+            }),
+          })
+          .safeParse(error.data).success
       // 不记录供应商异常名称、正文、响应或请求头。
       const errorUsage = NoObjectGeneratedError.isInstance(error)
         ? measuredUsage(error.usage)
@@ -995,9 +1039,11 @@ export async function executeAgent(
             ? toolFailure.message
             : invalidOutput
               ? 'Agent 结构化输出不符合字段协议，请检查模型能力或调整字段配置。'
-              : allowWebSearch
-                ? 'AI Agent 执行失败，请确认模型服务商支持 Responses web_search，或关闭节点联网。'
-                : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
+              : unsupported
+                ? '远程工具或参数不受当前连接支持，请核对实际 Responses 协议。'
+                : allowWebSearch
+                  ? 'AI Agent 执行失败，请确认模型服务商支持 Responses web_search，或关闭节点联网。'
+                  : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
       throw new ExecutorFailure(message, {
         code:
           finishReason === 'length'
@@ -1006,13 +1052,16 @@ export async function executeAgent(
               ? 'tool_error'
               : invalidOutput
                 ? 'invalid_output'
-                : 'model_error',
+                : unsupported
+                  ? 'tool_configuration'
+                  : 'model_error',
         detail: {
           model: modelName(model),
           usagePartial: true,
           maxOutputTokens: maxOutputTokens ?? null,
           ...(finishReason ? { finishReason } : {}),
           ...(allowWebSearch ? { nativeSearch: nativeSearch() } : {}),
+          ...(allowExtractor ? { nativeExtraction: nativeExtraction() } : {}),
           evidence,
           toolResults,
           ...(toolFailure
@@ -1030,22 +1079,8 @@ export async function executeAgent(
       })
     },
   )
+  recordExtraction()
   if (allowExtractor) {
-    for (const item of extraction.items) {
-      toolResults.push({
-        id: item.id,
-        name: 'web_extractor',
-        status: item.status,
-        output: { urls: item.urls, excerpt: item.excerpt, truncated: item.truncated },
-      })
-      if (
-        (item.status === 'succeeded' || item.status === 'returned') &&
-        item.urls.length === 1 &&
-        !item.truncated
-      )
-        addEvidence({ url: item.urls[0]!, summary: item.excerpt, extracted: true })
-      else for (const url of item.urls) addEvidence({ url })
-    }
     if (
       extraction.invalid ||
       !extraction.items.some((item) => item.status === 'succeeded' || item.status === 'returned')
@@ -1061,6 +1096,8 @@ export async function executeAgent(
   )
   if (
     remoteCalls.size > limit ||
+    (nativeSearch().count ?? 0) > limit ||
+    (nativeExtraction().count ?? 0) > extraction.limit ||
     [...remoteCalls].some(([id]) => !completedRemote.has(id)) ||
     (allowCodeInterpreter && !completedCode)
   ) {
@@ -1147,6 +1184,9 @@ export async function executeAgent(
           usage: measuredUsage(result.totalUsage),
           finishReason: result.finishReason,
           toolResults,
+          evidence,
+          ...(allowWebSearch ? { nativeSearch: nativeSearch() } : {}),
+          ...(allowExtractor ? { nativeExtraction: nativeExtraction() } : {}),
           ...(toolFailure
             ? {
                 tool: failedTool,
@@ -1195,17 +1235,7 @@ export async function executeAgent(
     role: config.role,
     usage: measuredUsage(result.totalUsage),
     ...(allowWebSearch ? { nativeSearch: nativeSearch() } : {}),
-    ...(allowExtractor
-      ? {
-          nativeExtraction: {
-            count:
-              extraction.usage.length && extraction.usage.every((x) => x.extractor !== null)
-                ? extraction.usage.reduce((a, b) => a + (b.extractor ?? 0), 0)
-                : null,
-            observedItems: extraction.items.length,
-          },
-        }
-      : {}),
+    ...(allowExtractor ? { nativeExtraction: nativeExtraction() } : {}),
     evidence,
     toolResults,
     tools: result.steps.flatMap((step) =>
