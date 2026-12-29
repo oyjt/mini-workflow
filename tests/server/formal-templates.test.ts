@@ -13,7 +13,7 @@ import { createRegistry } from '../../server/executors.ts'
 import { finalArtifacts } from '../../web/src/lib/run-view.ts'
 import { runUsage } from '../../web/src/lib/run-metrics.ts'
 const model = new MockLanguageModelV4({
-  provider: 'openai.responses',
+  provider: 'anthropic.messages',
   modelId: 'deepseek-v4.1-flash-1214',
   doGenerate: async (options) => {
     const longText = '完成' + '上下文证据'.repeat(1000)

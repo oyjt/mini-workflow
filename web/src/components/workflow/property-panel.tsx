@@ -215,11 +215,11 @@ function AgentTools({
     webSearch: status?.webTools?.search
       ? '连接可以透传，真实调用和来源以实际结果为准。'
       : '当前连接未配置或不可透传原生搜索；运行将提示，而不会改用模型记忆。',
-    webExtractor:
-      status?.webTools?.extractor === 'documented'
+    webFetch:
+      status?.webTools?.nativeFetch === 'documented'
         ? '依据公开中转协议；同时授权原生搜索，实际支持须验证。失败不会自动回退。'
         : '当前没有可用中转配置；保留本地受限读取。',
-    codeInterpreter: 'Responses 原生远程分析（不上传文件，请确认服务商支持）。',
+    codeInterpreter: '旧权限已停用，取消后可按需明确选择确定性计算器。',
     readWebpage: '只读任务指定 URL，或同时授权搜索时读取供应商真实来源，最多两条，保留 SSRF 防护。',
     readFile: '只读取当前运行 JSON 输入的文本附件，不访问本机路径。',
     calculator: '有限四则、百分比、求和、平均值和最值；不执行代码。',
@@ -227,27 +227,29 @@ function AgentTools({
   return (
     <fieldset className="space-y-2 rounded-md border p-2">
       <legend className="px-1 text-xs font-medium">工具权限</legend>
-      {toolNames.map((t) => (
-        <label key={t} className="flex items-start gap-2 text-xs">
-          <input
-            type="checkbox"
-            aria-label={toolLabels[t]}
-            checked={value.includes(t)}
-            disabled={
-              reviewer ||
-              (t === 'webExtractor' && !value.includes('webSearch') && !value.includes(t)) ||
-              (t === 'webSearch' && value.includes('webExtractor'))
-            }
-            onChange={(e) =>
-              onChange(e.target.checked ? [...value, t] : value.filter((x) => x !== t))
-            }
-          />
-          <span>
-            <span className="font-medium">{toolLabels[t]}</span>
-            <span className="block text-[11px] text-muted-foreground">{help[t]}</span>
-          </span>
-        </label>
-      ))}
+      {toolNames
+        .filter((t) => t !== 'codeInterpreter' || value.includes(t))
+        .map((t) => (
+          <label key={t} className="flex items-start gap-2 text-xs">
+            <input
+              type="checkbox"
+              aria-label={toolLabels[t]}
+              checked={value.includes(t)}
+              disabled={
+                reviewer ||
+                (t === 'webFetch' && !value.includes('webSearch') && !value.includes(t)) ||
+                (t === 'webSearch' && value.includes('webFetch'))
+              }
+              onChange={(e) =>
+                onChange(e.target.checked ? [...value, t] : value.filter((x) => x !== t))
+              }
+            />
+            <span>
+              <span className="font-medium">{toolLabels[t]}</span>
+              <span className="block text-[11px] text-muted-foreground">{help[t]}</span>
+            </span>
+          </label>
+        ))}
       {reviewer && (
         <p className="text-xs text-muted-foreground">
           独立 Reviewer 只审查已传入产物，不使用工具。

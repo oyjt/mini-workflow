@@ -93,7 +93,7 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
   ])
   expect(JSON.stringify(read.doGenerateCalls[1]?.prompt)).toContain('attachment-private-marker')
   expect(JSON.stringify(result.toolResults)).not.toContain('attachment-private-marker')
-  const search = new MockLanguageModelV4({ provider: 'openai.responses', doGenerate: answer() })
+  const search = new MockLanguageModelV4({ provider: 'anthropic.messages', doGenerate: answer() })
   await expect(executeAgent(search, ctx({ tools: ['webSearch'] }, input))).rejects.toMatchObject({
     failure: { code: 'tool_configuration' },
   })
@@ -120,7 +120,7 @@ it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进�
 })
 it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当证据', async () => {
   const model = new MockLanguageModelV4({
-    provider: 'openai.responses',
+    provider: 'anthropic.messages',
     doGenerate: {
       ...answer('模型正文声称 https://fake.example'),
       content: [
@@ -136,7 +136,15 @@ it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当
           type: 'tool-result',
           toolCallId: 'ws',
           toolName: 'web_search',
-          result: { sources: [{ type: 'url', url: 'https://example.com/source' }] },
+          result: [
+            {
+              type: 'web_search_result',
+              url: 'https://example.com/source',
+              title: '来源',
+              pageAge: null,
+              encryptedContent: 'fixture',
+            },
+          ],
         },
         {
           type: 'source',
@@ -158,18 +166,18 @@ it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当
 
 it('未验证 extractor 不请求模型，授权 code interpreter 无实际执行不得假装成功', async () => {
   const model = new MockLanguageModelV4({
-    provider: 'openai.responses',
+    provider: 'anthropic.messages',
     doGenerate: answer('模型猜测的结果'),
   })
   await expect(
-    executeAgent(model, ctx({ tools: ['webExtractor'] }, 'https://example.com')),
+    executeAgent(model, ctx({ tools: ['webFetch'] }, 'https://example.com')),
   ).rejects.toMatchObject({
     failure: { code: 'tool_configuration', detail: { reason: 'protocol_unverified' } },
   })
   expect(model.doGenerateCalls).toHaveLength(0)
   await expect(
     executeAgent(model, ctx({ tools: ['codeInterpreter'] }, '计算')),
-  ).rejects.toMatchObject({ failure: { code: 'tool_error' } })
+  ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
   await expect(
     executeAgent(
       model,
@@ -179,5 +187,5 @@ it('未验证 extractor 不请求模型，授权 code interpreter 无实际执�
       ),
     ),
   ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
-  expect(model.doGenerateCalls).toHaveLength(1)
+  expect(model.doGenerateCalls).toHaveLength(0)
 })

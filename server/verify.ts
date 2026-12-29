@@ -152,7 +152,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
           (e.status === 'extracted' &&
             source.toolResults?.some((r) => {
               if (
-                r.name !== 'web_extractor' ||
+                !['web_extractor', 'web_fetch'].includes(r.name) ||
                 (r.status !== 'succeeded' && r.status !== 'returned')
               )
                 return false

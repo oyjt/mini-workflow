@@ -15,10 +15,10 @@ import {
   categoryExamples,
   workflowTemplate,
 } from '../studio/templates.ts'
-import { canExtract } from './responses-extractor.ts'
 import { listLocalSkills } from './local-skills.ts'
 import {
   configuredModel,
+  configuredNativeFetch,
   canRequestNativeSearch,
   defaultNativeSearch,
   modelMaxOutputTokens,
@@ -63,7 +63,7 @@ export function createApp(deps?: {
   if (deps) {
     const model = deps.model === undefined ? configuredModel() : deps.model
     const searchEnabled = defaultNativeSearch(model)
-    const remote = canExtract(model)
+    const remote = configuredNativeFetch(model)
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
     app.get('/api/ai/status', (c) =>
       c.json({
@@ -79,7 +79,7 @@ export function createApp(deps?: {
         webTools: {
           search: canRequestNativeSearch(model),
           fetch: 'local',
-          extractor: remote ? 'documented' : 'unavailable',
+          nativeFetch: canRequestNativeSearch(model) ? 'documented' : 'unavailable',
         },
       }),
     )

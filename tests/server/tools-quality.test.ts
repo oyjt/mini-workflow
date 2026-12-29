@@ -36,7 +36,7 @@ const source = {
 }
 const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
   new MockLanguageModelV4({
-    provider: 'openai.responses',
+    provider: 'anthropic.messages',
     doGenerate: async (options) => {
       const last = options.prompt.at(-1)
       const part = last?.role === 'user' && last.content.find((p) => p.type === 'text')
@@ -69,7 +69,11 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
             })),
           }),
         )
-      if (options.tools?.some((t) => t.type === 'provider' && t.id === 'openai.web_search'))
+      if (
+        options.tools?.some(
+          (t) => t.type === 'provider' && t.id === 'anthropic.web_search_20250305',
+        )
+      )
         return {
           ...answer('测试材料。模型自己构造 https://fake.example/a'),
           content: [
@@ -85,7 +89,17 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
               type: 'tool-result',
               toolCallId: 'ws',
               toolName: 'web_search',
-              result: { sources: withSource ? [{ type: 'url', url }] : [] },
+              result: withSource
+                ? [
+                    {
+                      type: 'web_search_result',
+                      url,
+                      title: '来源',
+                      pageAge: null,
+                      encryptedContent: 'fixture',
+                    },
+                  ]
+                : [],
             },
             ...(withSource ? [source] : []),
           ],
@@ -366,14 +380,14 @@ it('仅采信单一来源、未截断且和实际远程工具记录一致的摘�
 })
 
 it('自定义 Responses 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
-  expect(taskTools(issue, true)).toEqual(['webSearch', 'webExtractor'])
+  expect(taskTools(issue, true)).toEqual(['webSearch', 'webFetch'])
   expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
-  expect(taskTools('计算平均值', true)).toEqual(['codeInterpreter'])
+  expect(taskTools('计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('不联网计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('读取 CSV 附件并计算平均值', true)).toEqual(['readFile', 'calculator'])
   const doc = buildBuiltinDocument('content', false, issue, true)
   expect(doc.definition.nodes.find((n) => n.id === 'facts')?.config).toMatchObject({
-    tools: ['webSearch', 'webExtractor'],
+    tools: ['webSearch', 'webFetch'],
   })
   expect(
     doc.definition.nodes
