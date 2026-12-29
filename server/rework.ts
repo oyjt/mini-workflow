@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { compileGraph } from '../src/graph.ts'
 import {
   agentConfigSchema,
-  hasNetworkTools,
+  hasReplayRestrictedTools,
   modelIdSchema,
   outputTokenBudgetSchema,
   verifyConfigSchema,
@@ -53,10 +53,10 @@ export function createRework(
     !selected ||
     !manualTargets.includes(selected.executor ?? '') ||
     (automatic && selected.executor !== 'agent') ||
-    (selected.executor === 'agent' && hasNetworkTools(selected.config))
+    (selected.executor === 'agent' && hasReplayRestrictedTools(selected.config))
   )
     throw new StudioError(
-      '仅支持手工重执行无网页工具 Agent、Verify 或确定性数据节点；自动返工仅支持 Agent',
+      '仅支持手工重执行无远程或网页工具 Agent、Verify 或确定性数据节点；自动返工仅支持 Agent',
     )
   if (!['succeeded', 'failed'].includes(previous.nodes[target]?.status ?? ''))
     throw new StudioError('目标节点必须已完成尝试')
@@ -86,7 +86,7 @@ export function createRework(
     }
     if (
       !safeExecutors.includes(node.executor ?? '') ||
-      (node.executor === 'agent' && hasNetworkTools(node.config)) ||
+      (node.executor === 'agent' && hasReplayRestrictedTools(node.config)) ||
       (node.executor === 'task' &&
         typeof node.config === 'object' &&
         node.config !== null &&

@@ -80,6 +80,19 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
     return [
       { type: 'text' as const, text: '公开测试来源线索' },
       {
+        type: 'tool-call' as const,
+        toolCallId: 'ws',
+        toolName: 'web_search',
+        input: '{}',
+        providerExecuted: true,
+      },
+      {
+        type: 'tool-result' as const,
+        toolCallId: 'ws',
+        toolName: 'web_search',
+        result: { sources: [{ type: 'url', url: realUrl }] },
+      },
+      {
         type: 'source' as const,
         sourceType: 'url' as const,
         id: 'actual-source',

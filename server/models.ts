@@ -1,4 +1,5 @@
 import { createOpenAI } from '@ai-sdk/openai'
+import { extractorFetch, registerExtractorModel } from './responses-extractor.ts'
 import type { LanguageModel, LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import { ExecutorFailure } from '../src/executor.ts'
@@ -35,7 +36,14 @@ export function configuredModel(env = process.env, requested?: string): Language
     url.pathname.endsWith('/responses')
   )
     throw Error('AI_BASE_URL 必须是合法 HTTP(S) 基础地址，不含 /responses')
-  return createOpenAI({ baseURL, apiKey }).responses(name)
+  const custom = url.hostname !== 'api.openai.com'
+  const model = createOpenAI({
+    baseURL,
+    apiKey,
+    ...(custom ? { fetch: extractorFetch } : {}),
+  }).responses(name)
+  if (custom) registerExtractorModel(model)
+  return model
 }
 export type ModelResolver = (id: string) => LanguageModel | undefined
 

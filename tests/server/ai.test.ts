@@ -425,6 +425,25 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
           sources: [{ type: 'url', url: 'https://example.com/source' }],
         },
       })
+    const extractor = tools?.some((t) => t.type === 'web_extractor')
+    if (extractor)
+      output.push({
+        type: 'web_extractor_call',
+        status: 'completed',
+        goal: '提取公开资料',
+        output: '实际远程协议测试摘录',
+        urls: ['https://example.com/source'],
+      })
+    const code = tools?.some((t) => t.type === 'code_interpreter')
+    if (code)
+      output.push({
+        type: 'code_interpreter_call',
+        id: 'ci_1',
+        status: 'completed',
+        container_id: 'test-container',
+        code: 'print(2+3)',
+        outputs: [{ type: 'logs', logs: '5' }],
+      })
     const local = tools?.some((t) => t.type === 'function' && t.name === 'calculator')
     const hasFunctionOutput = JSON.stringify(body.input).includes('function_call_output')
     if (local && !hasFunctionOutput)
@@ -509,6 +528,45 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
       { name: 'calculator', status: 'succeeded', output: { result: 5 } },
     ])
     expect(calculated.text).toBe('计算结果5')
+    const interpreted = await executeAgent(model, {
+      ...ctx,
+      config: { tools: ['codeInterpreter'] },
+    })
+    expect(interpreted.toolResults).toMatchObject([
+      {
+        name: 'code_interpreter',
+        status: 'succeeded',
+        output: { outputs: [{ type: 'logs', logs: '5' }] },
+      },
+    ])
+    expect(bodies.at(-1)).toMatchObject({
+      tools: [
+        {
+          type: 'code_interpreter',
+          container: { type: 'auto', network_policy: { type: 'disabled' } },
+        },
+      ],
+    })
+    expect(JSON.stringify(bodies.at(-1))).not.toContain('file_ids')
+    const extracted = await executeAgent(
+      model,
+      { ...ctx, config: { tools: ['webSearch', 'webExtractor'] } },
+      async () => {
+        throw Error('不允许隐式本地读取')
+      },
+    )
+    expect(extracted.evidence).toMatchObject([
+      { url: 'https://example.com/source', status: 'extracted', summary: '实际远程协议测试摘录' },
+    ])
+    expect(extracted.toolResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'web_extractor', status: 'succeeded' }),
+      ]),
+    )
+    expect(bodies.at(-1)).toMatchObject({
+      enable_thinking: true,
+      tools: [{ type: 'web_search' }, { type: 'web_extractor' }],
+    })
     expect(paths.every((p) => p === '/v1/responses')).toBe(true)
     expect(
       bodies.every((b) => !('messages' in b) && !('enable_search' in b) && b.store === false),

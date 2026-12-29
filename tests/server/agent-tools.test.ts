@@ -126,6 +126,19 @@ it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当
       content: [
         { type: 'text', text: '模型正文声称 https://fake.example' },
         {
+          type: 'tool-call',
+          toolCallId: 'ws',
+          toolName: 'web_search',
+          input: '{}',
+          providerExecuted: true,
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'ws',
+          toolName: 'web_search',
+          result: { sources: [{ type: 'url', url: 'https://example.com/source' }] },
+        },
+        {
           type: 'source',
           sourceType: 'url',
           id: '1',
@@ -141,4 +154,30 @@ it('原生搜索来源只接受真实 SDK 元数据，模型文本 URL 不充当
     { url: 'https://example.com/source', status: 'unverified', publishedAt: null },
   ])
   expect(JSON.stringify(result.evidence)).not.toContain('fake.example')
+})
+
+it('未验证 extractor 不请求模型，授权 code interpreter 无实际执行不得假装成功', async () => {
+  const model = new MockLanguageModelV4({
+    provider: 'openai.responses',
+    doGenerate: answer('模型猜测的结果'),
+  })
+  await expect(
+    executeAgent(model, ctx({ tools: ['webExtractor'] }, 'https://example.com')),
+  ).rejects.toMatchObject({
+    failure: { code: 'tool_configuration', detail: { reason: 'protocol_unverified' } },
+  })
+  expect(model.doGenerateCalls).toHaveLength(0)
+  await expect(
+    executeAgent(model, ctx({ tools: ['codeInterpreter'] }, '计算')),
+  ).rejects.toMatchObject({ failure: { code: 'tool_error' } })
+  await expect(
+    executeAgent(
+      model,
+      ctx(
+        { tools: ['codeInterpreter'] },
+        { task: '分析', attachments: [{ name: 'secret.txt', text: 'private' }] },
+      ),
+    ),
+  ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
+  expect(model.doGenerateCalls).toHaveLength(1)
 })

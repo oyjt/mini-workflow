@@ -74,6 +74,19 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
           ...answer('测试材料。模型自己构造 https://fake.example/a'),
           content: [
             { type: 'text', text: '测试材料和 https://fake.example/a' },
+            {
+              type: 'tool-call',
+              toolCallId: 'ws',
+              toolName: 'web_search',
+              input: '{}',
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'ws',
+              toolName: 'web_search',
+              result: { sources: withSource ? [{ type: 'url', url }] : [] },
+            },
             ...(withSource ? [source] : []),
           ],
         }
