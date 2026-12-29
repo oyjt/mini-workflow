@@ -31,6 +31,13 @@ export function runUsage(run: WorkflowRun) {
         detail &&
         typeof detail === 'object' &&
         !Array.isArray(detail) &&
+        detail.modelCalled === false
+      )
+        continue
+      if (
+        detail &&
+        typeof detail === 'object' &&
+        !Array.isArray(detail) &&
         detail.usagePartial === true
       )
         knownPartial = true

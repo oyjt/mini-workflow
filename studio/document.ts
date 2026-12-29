@@ -164,6 +164,7 @@ export function validateAgentBindings(
           'tools',
           'toolResults',
           'nativeSearch',
+          'maxOutputTokens',
           'evidence',
         ].includes(String(key))
       )

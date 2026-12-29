@@ -5,6 +5,10 @@ import { agentConfigSchema } from '../../studio/agent.ts'
 import { taskTools } from '../../studio/templates.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { createRegistry } from '../../server/executors.ts'
+import { StudioStore } from '../../server/storage.ts'
+import { StudioService } from '../../server/service.ts'
+import { executeVerify } from '../../server/verify.ts'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { ExecutorContext } from '../../src/types.ts'
 const usage = {
   inputTokens: { total: 2, noCache: 2, cacheRead: undefined, cacheWrite: undefined },
@@ -25,7 +29,7 @@ const source = {
   url,
   title: '测试材料',
 }
-const fixture = (withSource: boolean, articleUrl = url) =>
+const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
   new MockLanguageModelV4({
     provider: 'mini-workflow.chat',
     doGenerate: async (options) => {
@@ -68,7 +72,9 @@ const fixture = (withSource: boolean, articleUrl = url) =>
             ...(withSource ? [source] : []),
           ],
         }
-      return answer('测试材料：根据已提供资料分析，出处 ' + articleUrl)
+      return answer(
+        '测试材料：根据已提供资料分析，出处 ' + (revise && payload.revision ? url : articleUrl),
+      )
     },
   })
 it('公众号事实工作流真实生成、仅研究节点授权并传递冻结来源；纯润色无网络', async () => {
@@ -119,7 +125,7 @@ it('公众号事实工作流真实生成、仅研究节点授权并传递冻结�
 it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验收；未支持的模型真实拒绝', async () => {
   for (const [model, kind] of [
     [fixture(false), 'missing_evidence'],
-    [fixture(true, 'https://fake.example/a'), 'invalid_evidence'],
+    [fixture(true, 'https://fake.example/a'), 'format_error'],
   ] as const) {
     const engine = new WorkflowEngine(
       createRegistry(model, async (u) => ({
@@ -152,4 +158,74 @@ it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验�
     failure: { code: 'tool_configuration' },
   })
   expect(unsupported.doGenerateCalls).toHaveLength(0)
+})
+
+it('事实闭环：已有来源的引用错误仅返工 Writer，缺证据停止；持续失败限两轮', async () => {
+  for (const [model, expected, success] of [
+    [fixture(true, 'https://fake.example/a', true), 2, true],
+    [fixture(false), 1, false],
+    [fixture(true, 'https://fake.example/a'), 3, false],
+  ] as const) {
+    const store = new StudioStore(':memory:')
+    let reads = 0
+    const engine = new WorkflowEngine(
+      createRegistry(model, async (u) => {
+        reads++
+        return { url: u, title: '测试材料', text: '测试材料', truncated: false }
+      }),
+      { store },
+    )
+    const service = new StudioService(store, engine, true)
+    try {
+      const first = service.startSnapshot(buildBuiltinDocument('content', true, issue), issue)
+      for (let i = 0; i < 100; i++) {
+        if (
+          store.list().length === expected &&
+          store.list().every((r) => ['succeeded', 'failed'].includes(r.status))
+        )
+          break
+        await delay(15)
+      }
+      const versions = store.list()
+      expect(versions).toHaveLength(expected)
+      const latest = versions.find((r) => (r.rework?.round ?? 0) === expected - 1)!
+      expect(latest.status).toBe(success ? 'succeeded' : 'failed')
+      expect(reads).toBe(expected === 1 ? 0 : 1)
+      if (expected > 1) expect(latest.nodes.facts?.attempts).toBe(0)
+      if (expected === 3)
+        expect(() => service.rework(latest.id, 'revision', '继续')).toThrow(/上限/)
+      service.recover()
+      await delay(30)
+      expect(store.list()).toHaveLength(expected)
+      expect(store.read(first.id).status).toBe('failed')
+    } finally {
+      store.close()
+    }
+  }
+})
+it('Judge、嵌套 Task/Start 透传附件与未授权 Agent 不发送原始附件', async () => {
+  const input = { task: '任务', attachments: [{ name: 'a.txt', text: 'private-attachment-body' }] }
+  const model = new MockLanguageModelV4({
+    doGenerate: answer(
+      JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '完成', evidence: '任务' }],
+      }),
+    ),
+  })
+  const base: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'j',
+    attempt: 1,
+    idempotencyKey: 'r:j',
+    upstream: { start: { input } },
+    config: { mode: 'judge', criteria: ['完成'], source: 'start' },
+    input,
+    signal: new AbortController().signal,
+  }
+  await executeVerify(base, model)
+  expect(JSON.stringify(model.doGenerateCalls)).not.toContain('private-attachment-body')
+  expect(JSON.stringify(model.doGenerateCalls)).toContain('a.txt')
+  const agent = new MockLanguageModelV4({ doGenerate: answer('完成') })
+  await executeAgent(agent, { ...base, config: {} })
+  expect(JSON.stringify(agent.doGenerateCalls)).not.toContain('private-attachment-body')
 })

@@ -14,6 +14,7 @@ import type { ExecutorContext, JsonValue } from '../src/types.ts'
 import { extractJson } from './ai.ts'
 import { measuredUsage, modelName, modelMaxOutputTokens, reasoningOptions } from './models.ts'
 import { webpageUrl } from './webpage.ts'
+import { redactAttachments } from './tools.ts'
 
 function size(value: JsonValue): number | undefined {
   if (typeof value === 'string') return Array.from(value).length
@@ -93,6 +94,8 @@ function conclude(report: {
   passed: boolean
   checks: JsonValue
   model?: string
+  failureKind?: 'content_quality' | 'requirement_mismatch' | 'format_error'
+  maxOutputTokens?: number | null
   usage?: ReturnType<typeof measuredUsage>
 }) {
   if (!report.passed)
@@ -103,11 +106,18 @@ function conclude(report: {
 /** 普通 DAG 执行器：失败抛结构化业务错误，只有通过才提供成功输出。 */
 export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel) {
   const config = verifyConfigSchema.parse(ctx.config)
-  const artifact = target(config, ctx.upstream)
+  const rawArtifact = target(config, ctx.upstream)
+  const artifact = redactAttachments(rawArtifact)
+  const task = redactAttachments(ctx.input)
   ctx.signal.throwIfAborted()
   if (config.mode === 'assert') {
     const checks = config.assertions.map((r) => checkAssertion(artifact, r))
-    return conclude({ mode: 'assert', passed: checks.every((r) => r.passed), checks })
+    return conclude({
+      mode: 'assert',
+      passed: checks.every((r) => r.passed),
+      checks,
+      ...(checks.every((r) => r.passed) ? {} : { failureKind: 'requirement_mismatch' as const }),
+    })
   }
   if (!model)
     throw new ExecutorFailure('未配置验收模型或模型不在服务端白名单', {
@@ -133,7 +143,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       .safeParse(ctx.upstream[config.evidenceSource]).data
     const verified = source?.evidence.filter((e) => e.status === 'verified' && e.summary.trim())
     const rejectEvidence = (
-      failureKind: 'missing_evidence' | 'invalid_evidence',
+      failureKind: 'missing_evidence' | 'invalid_evidence' | 'format_error',
       reason: string,
     ) => {
       throw new ExecutorFailure(reason, {
@@ -142,10 +152,13 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
           mode: 'judge',
           passed: false,
           failureKind,
+          modelCalled: false,
           checks: [{ criterion: '可追溯的实际事实来源', passed: false, reason, evidence: '' }],
         },
       })
     }
+    if (!source)
+      rejectEvidence('invalid_evidence', '证据来源结构异常；请重新获取可靠原文或补充资料。')
     if (!verified?.length)
       rejectEvidence(
         'missing_evidence',
@@ -161,7 +174,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         : serialized
     if (!verified?.some((e) => artifactText.includes(e.url)))
       rejectEvidence(
-        'invalid_evidence',
+        'format_error',
         '最终稿未引用任何已成功读取的实际来源；请根据证据补充可追溯引用。',
       )
     const known = new Set(source?.evidence.map((e) => e.url))
@@ -170,19 +183,19 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       try {
         url = webpageUrl(match[0]).href
       } catch {
-        rejectEvidence('invalid_evidence', '最终稿包含无法验证的来源网址')
+        rejectEvidence('format_error', '最终稿包含无法验证的来源网址')
         continue
       }
       if (!known.has(url))
         rejectEvidence(
-          'invalid_evidence',
+          'format_error',
           '最终稿引用了不在实际证据列表的来源；请删除或核实，不允许编造引用。',
         )
     }
     evidence = source?.evidence
   }
   if (
-    serialized.length + JSON.stringify(ctx.input).length + JSON.stringify(evidence ?? null).length >
+    serialized.length + JSON.stringify(task).length + JSON.stringify(evidence ?? null).length >
     120_000
   )
     throw new ExecutorFailure(
@@ -217,7 +230,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       ].join('\n'),
       prompt: JSON.stringify({
         criteria: config.criteria.map((criterion, criterionId) => ({ criterionId, criterion })),
-        task: ctx.input,
+        task,
         artifact,
         evidence,
       }),
@@ -228,7 +241,12 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
     if (result.finishReason !== 'stop')
       throw new ExecutorFailure('验收模型未正常结束：' + result.finishReason, {
         code: result.finishReason === 'error' ? 'model_error' : 'invalid_output',
-        detail: { model: modelName(model), usage, finishReason: result.finishReason },
+        detail: {
+          model: modelName(model),
+          usage,
+          maxOutputTokens: maxOutputTokens ?? null,
+          finishReason: result.finishReason,
+        },
       })
     verdict = result.output
   } catch (error) {
@@ -255,6 +273,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
           code: invalid ? 'invalid_output' : 'model_error',
           detail: {
             model: modelName(model),
+            maxOutputTokens: maxOutputTokens ?? null,
             usage,
             ...(NoObjectGeneratedError.isInstance(error) && error.finishReason
               ? { finishReason: error.finishReason }
@@ -279,7 +298,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
   ) {
     throw new ExecutorFailure('验收模型未逐项返回有效标准或引用了不存在的证据', {
       code: 'invalid_output',
-      detail: { model: modelName(model), usage },
+      detail: { model: modelName(model), usage, maxOutputTokens: maxOutputTokens ?? null },
     })
   }
   const checks = [...verdict.checks]
@@ -296,5 +315,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
     checks,
     usage,
     model: modelName(model),
+    maxOutputTokens: maxOutputTokens ?? null,
+    ...(checks.every((r) => r.passed) ? {} : { failureKind: 'content_quality' as const }),
   })
 }

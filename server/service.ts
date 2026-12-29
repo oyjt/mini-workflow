@@ -161,7 +161,14 @@ export class StudioService {
     return this.launch(child.id)
   }
   private autoRework(run: WorkflowRun) {
-    if (run.status !== 'failed') return
+    if (
+      run.status !== 'failed' ||
+      run.cancelRequested ||
+      Object.values(run.nodes).some(
+        (n) => n.status === 'failed' && n.failure?.code !== 'acceptance_failed',
+      )
+    )
+      return
     // 仅真实验收不通过触发已由用户配置的返工；协议错误、模型错误、未知副作用均不会自动触发。
     for (const node of run.definition.nodes) {
       if (node.executor !== 'verify' || run.nodes[node.id]?.failure?.code !== 'acceptance_failed')
@@ -174,6 +181,13 @@ export class StudioService {
       )
         continue
       const detail = run.nodes[node.id]?.failure?.detail
+      if (
+        detail &&
+        typeof detail === 'object' &&
+        !Array.isArray(detail) &&
+        (detail.failureKind === 'missing_evidence' || detail.failureKind === 'invalid_evidence')
+      )
+        continue
       const feedback =
         '验收未通过，请依据下列真实逐项报告改进：' + JSON.stringify(detail).slice(0, 3800)
       try {

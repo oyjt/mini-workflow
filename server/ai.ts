@@ -6,6 +6,7 @@ import {
   calculate,
   readAuthorizedFile,
   readFileSchema,
+  redactAttachments,
 } from './tools.ts'
 import {
   generateText,
@@ -422,16 +423,15 @@ export async function executeAgent(
       '原生搜索不能携带本次用户附件；请拆分公开研究与附件分析，或关闭联网',
       { code: 'tool_configuration' },
     )
-  const taskInput = files
-    ? { task: files.task, attachments: files.attachments.map(({ name }) => ({ name })) }
-    : ctx.input
-  // 不让附件正文通过 Start 产物或直接字段绑定绕过 readFile 授权。
+  const taskInput = redactAttachments(ctx.input)
+  // 同时净化嵌套 Start/Task 透传结果；只有当前运行 read_file 工具取得原始附件。
   const upstream = Object.fromEntries(
-    Object.entries(ctx.upstream).map(([key, value]) => [
-      key,
-      hasAttachments(value) ? taskInput : value,
-    ]),
+    Object.entries(ctx.upstream).map(([key, value]) => [key, redactAttachments(value)]),
   )
+  if (allowWebSearch && JSON.stringify(taskInput) !== JSON.stringify(ctx.input))
+    throw new ExecutorFailure('原生搜索不能携带附件内容，请单独进行公开研究', {
+      code: 'tool_configuration',
+    })
   const maxOutputTokens = modelMaxOutputTokens(model, config.maxOutputTokens)
   const bindings = Object.fromEntries(
     config.bindings.map((binding) => {
@@ -718,8 +718,12 @@ export async function executeAgent(
     .generate({
       prompt: JSON.stringify(
         config.bindings.length
-          ? { bindings, revision: config.revision }
-          : { task: taskInput, upstream, revision: config.revision },
+          ? { bindings, revision: config.revision ? redactAttachments(config.revision) : undefined }
+          : {
+              task: taskInput,
+              upstream,
+              revision: config.revision ? redactAttachments(config.revision) : undefined,
+            },
       ),
       abortSignal: ctx.signal,
     })
@@ -869,7 +873,12 @@ export async function executeAgent(
     } catch {
       throw new ExecutorFailure('Agent 结构化输出不符合字段协议', {
         code: 'invalid_output',
-        detail: { model: modelName(model), usage: measuredUsage(result.totalUsage), toolResults },
+        detail: {
+          model: modelName(model),
+          maxOutputTokens: maxOutputTokens ?? null,
+          usage: measuredUsage(result.totalUsage),
+          toolResults,
+        },
       })
     }
   }
@@ -880,6 +889,7 @@ export async function executeAgent(
         code: 'invalid_output',
         detail: {
           model: modelName(model),
+          maxOutputTokens: maxOutputTokens ?? null,
           finishReason: result.finishReason,
           usage: measuredUsage(result.totalUsage),
         },
@@ -891,6 +901,7 @@ export async function executeAgent(
     finishReason: result.finishReason,
     steps: result.steps.length,
     model: modelName(model),
+    maxOutputTokens: maxOutputTokens ?? null,
     role: config.role,
     usage: measuredUsage(result.totalUsage),
     ...(allowWebSearch ? { nativeSearch: nativeSearch() } : {}),

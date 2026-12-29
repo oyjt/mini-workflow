@@ -9,7 +9,7 @@ import {
   verifyConfigSchema,
 } from '../studio/document.ts'
 import { executeAgent } from './ai.ts'
-import { configuredModel, type ModelResolver } from './models.ts'
+import { configuredModel, modelName, type ModelResolver } from './models.ts'
 import { executeVerify } from './verify.ts'
 import { readWorkflowArticle, readArticle, WebpageError, type ReadArticle } from './webpage.ts'
 import type { LanguageModel } from 'ai'
@@ -23,7 +23,7 @@ export function createRegistry(
   const articleReader = reader ?? readArticle
   const selectModel = (id?: string) => {
     try {
-      return id ? resolveModel?.(id) : model
+      return id ? (model && modelName(model) === id ? model : resolveModel?.(id)) : model
     } catch {
       throw new ExecutorFailure('模型配置不可用，请检查服务端模型白名单和连接配置', {
         code: 'model_configuration',

@@ -120,7 +120,7 @@ it('验收失败触发有界新运行，历史不可修改、复用上游、人�
     store.close()
   }
 })
-it('持续验收失败达到自动上限，人工反馈仍需明确请求', async () => {
+it('持续验收失败达到谱系上限，人工反馈不能重置预算或返工次数', async () => {
   const store = new StudioStore(':memory:'),
     model = fixture(['不足', '不够', '完成']),
     engine = new WorkflowEngine(createRegistry(model), { store }),
@@ -133,11 +133,9 @@ it('持续验收失败达到自动上限，人工反馈仍需明确请求', asyn
     )
     const child = store.list().find((r) => r.rework?.parentId === first.id)!
     expect(store.list()).toHaveLength(2)
-    const manual = service.rework(child.id, 'agent', '明确改为完成')
-    await wait(() => store.read(manual.id).status === 'waiting_approval')
-    expect(store.read(manual.id).rework?.automatic).toBe(false)
-    expect(service.rework(child.id, 'agent', '明确改为完成').id).toBe(manual.id)
-    engine.cancel(manual.id)
+    expect(() => service.rework(child.id, 'agent', '明确改为完成', false, 3)).toThrow(/上限/)
+    expect(model.doGenerateCalls).toHaveLength(2)
+    expect(store.list()).toHaveLength(2)
   } finally {
     store.close()
   }
@@ -236,6 +234,34 @@ it('没有模型也可手动重执行确定性任务，拒绝 Start/End/Approval
     expect(store.read(child.id).nodes.start?.attempts).toBe(0)
     expect(store.read(child.id).nodes.data?.attempts).toBe(1)
   } finally {
+    store.close()
+  }
+})
+
+it('手工返工继承已观察的模型/单次预算，重启后不因环境改大；已完成审批不重放', async () => {
+  const store = new StudioStore(':memory:'),
+    model = fixture(['不足', '完成']),
+    engine = new WorkflowEngine(createRegistry(model), { store }),
+    service = new StudioService(store, engine, true)
+  try {
+    vi.stubEnv('AI_MAX_OUTPUT_TOKENS', '2000')
+    const doc = store.createDocument(definition(false))
+    const run = service.start(doc.definition.id, doc.version, '任务')
+    await wait(() => store.read(run.id).status === 'failed')
+    vi.stubEnv('AI_MAX_OUTPUT_TOKENS', '6000')
+    const child = service.rework(run.id, 'agent', '请改为完成')
+    await wait(() => store.read(child.id).status === 'waiting_approval')
+    expect(model.doGenerateCalls.map((c) => c.maxOutputTokens)).toEqual([2000, 2000])
+    expect(
+      store.read(child.id).definition.nodes.find((n) => n.id === 'agent')?.config,
+    ).toMatchObject({ maxOutputTokens: 2000, model: model.modelId })
+    engine.approve(child.id, 'approval', { approved: true })
+    service.launch(child.id, true)
+    await wait(() => store.read(child.id).status === 'succeeded')
+    expect(() => service.rework(child.id, 'agent', '不要重复审批')).toThrow(/审批/)
+    expect(service.rework(run.id, 'agent', '请改为完成').id).toBe(child.id)
+  } finally {
+    vi.unstubAllEnvs()
     store.close()
   }
 })
