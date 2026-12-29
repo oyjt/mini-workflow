@@ -487,14 +487,16 @@ it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化
       json_schema: {
         strict: true,
         schema: {
-          properties: { nodes: { items: { required: ['id', 'type', 'title', 'prompt'] } } },
+          properties: {
+            nodes: { items: { required: ['id', 'type', 'title', 'prompt', 'tools'] } },
+          },
         },
       },
     })
     const request = bodies[0]?.response_format as { json_schema: { schema: StrictSchema } }
     expect(
       Object.keys(request.json_schema.schema.properties?.nodes?.items?.properties ?? {}),
-    ).toEqual(['id', 'type', 'title', 'prompt'])
+    ).toEqual(['id', 'type', 'title', 'prompt', 'tools'])
     expect(bodies[1]?.response_format).toMatchObject({
       type: 'json_schema',
       json_schema: { strict: true },

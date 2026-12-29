@@ -44,6 +44,7 @@ import { idSchema } from '../src/schema.ts'
 import {
   classifyTask,
   generationCategorySchema,
+  taskTools,
   workflowTemplate,
   type GenerationCategory,
 } from '../studio/templates.ts'
@@ -62,6 +63,7 @@ const planNodeSchema = z.strictObject({
   type: z.enum(['start', 'end', 'agent', 'read-webpage', 'approval', 'verify']),
   title: z.string().min(1).max(100),
   prompt: z.string().max(8000),
+  tools: z.array(z.enum(['webSearch', 'readWebpage', 'readFile', 'calculator'])).max(4),
 })
 const planSchema = z.strictObject({
   name: z.string().min(1).max(100),
@@ -80,6 +82,7 @@ const compatiblePlanSchema = planSchema.extend({
         title: planNodeSchema.shape.title.optional(),
         name: planNodeSchema.shape.title.optional(),
         label: planNodeSchema.shape.title.optional(),
+        tools: planNodeSchema.shape.tools.optional(),
       }),
     )
     .min(3)
@@ -87,17 +90,54 @@ const compatiblePlanSchema = planSchema.extend({
 })
 
 /** 模型只能生成声明式草稿；实际节点、位置、id 与合法性由可信代码生成。 */
-export function buildGeneratedDocument(raw: unknown): ParsedDocument {
+export function buildGeneratedDocument(raw: unknown, task: unknown = ''): ParsedDocument {
   const plan = compatiblePlanSchema.parse(raw)
   const start = plan.nodes.filter((n) => n.type === 'start')
   const end = plan.nodes.filter((n) => n.type === 'end')
   if (start.length !== 1 || end.length !== 1) throw Error('生成结果必须有且只有一个开始和结束节点')
   if (!plan.nodes.some((n) => n.type === 'agent')) throw Error('生成结果缺少 Agent 节点')
+  const permitted = taskTools(task)
   const nodes = plan.nodes.map((n) => {
     const node = defaultNode(n.type, n.id)
-    if (n.type === 'agent') node.config = agentConfigSchema.parse({ prompt: n.prompt })
+    if (n.tools?.some((t) => !permitted.includes(t)) || (n.type !== 'agent' && n.tools?.length))
+      throw Error('生成结果申请了任务未明确授权的工具')
+    if (n.type === 'agent')
+      node.config = agentConfigSchema.parse({ prompt: n.prompt, tools: n.tools ?? [] })
+    if (n.type === 'verify') {
+      const parents = plan.edges
+        .filter((e) => e.to === n.id)
+        .map((e) => plan.nodes.find((p) => p.id === e.from)!)
+      const target =
+        parents.length === 1 &&
+        parents[0]?.type === 'agent' &&
+        !parents[0].tools?.some((t) => t === 'webSearch' || t === 'readWebpage')
+          ? parents[0].id
+          : undefined
+      if (target)
+        node.config = {
+          ...(node.config as object),
+          source: target,
+          rework: { target, maxRounds: 2 },
+        }
+    }
     return node
   })
+  for (const tool of permitted) {
+    if (
+      !plan.nodes.some(
+        (n) => n.tools?.includes(tool) || (tool === 'readWebpage' && n.type === 'read-webpage'),
+      )
+    )
+      throw Error('生成结果缺少任务所需工具：' + tool)
+  }
+  if (
+    permitted.includes('webSearch') &&
+    !plan.nodes.some(
+      (n) =>
+        n.type === 'agent' && n.tools?.includes('webSearch') && n.tools.includes('readWebpage'),
+    )
+  )
+    throw Error('事实研究需同一 Agent 获得搜索及来源读取授权')
   return assembleDocument(
     plan.name,
     nodes,
@@ -174,8 +214,9 @@ const refinementSchema = z.strictObject({
 export function buildBuiltinDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
   searchEnabled = false,
+  task?: unknown,
 ) {
-  const template = workflowTemplate(category, searchEnabled)
+  const template = workflowTemplate(category, searchEnabled, task)
   return assembleDocument(
     template.name,
     template.nodes.map((n) => n.definition),
@@ -188,8 +229,9 @@ export function buildTemplateDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
   raw: unknown,
   searchEnabled = false,
+  task?: unknown,
 ) {
-  const template = workflowTemplate(category, searchEnabled)
+  const template = workflowTemplate(category, searchEnabled, task)
   const refinement = refinementSchema.parse(raw)
   const required = template.nodes.filter((n) => n.meta.type === 'agent')
   const byId = new Map(refinement.agents.map((a) => [a.id, a]))
@@ -289,7 +331,7 @@ export async function generateWorkflow(
     })
   }
   if (selected !== 'custom') {
-    const template = workflowTemplate(selected, searchEnabled)
+    const template = workflowTemplate(selected, searchEnabled, input.prompt)
     const options = {
       model,
       maxRetries: 0,
@@ -308,9 +350,14 @@ export async function generateWorkflow(
       })
       const usage = measuredUsage(result.totalUsage)
       if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
-      return build(() => buildTemplateDocument(selected, result.output, searchEnabled), usage)
+      return build(
+        () => buildTemplateDocument(selected, result.output, searchEnabled, input.prompt),
+        usage,
+      )
     } catch (error) {
-      return recover(error, (value) => buildTemplateDocument(selected, value, searchEnabled))
+      return recover(error, (value) =>
+        buildTemplateDocument(selected, value, searchEnabled, input.prompt),
+      )
     }
   }
   const options = {
@@ -322,13 +369,16 @@ export async function generateWorkflow(
       '你是工作流设计助手。只设计严格 DAG，不执行任务。',
       '必须有唯一 start 和 end，所有节点从 start 可达并能到达 end；至少一个 agent。',
       '可用类型 start/end/agent/read-webpage/approval/verify；verify 默认非空断言。read-webpage 读取用户任务输入的公开文章 URL；不要生成 URL。',
+      '工具仅允许任务明确要求的 ' +
+        JSON.stringify(taskTools(input.prompt)) +
+        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。事实型任务需安排授权研究、引用真实来源和独立审查。',
       '每个 agent 用具体中文 prompt 指定职责和产物。输入与直接前驱产物会自动传入。审批节点仅返回审批结果；需保留原产物时，将产物节点和审批节点同时连向交付 Agent。',
       '可以通过多入边表达汇合、多出边表达并行。不允许环、子图、未注册类型、shell 和外部写入。',
       '软件开发工作流应产出需求、设计、任务计划、前后端代码建议、审查、测试方案、审批与交付说明；不能声称实际修改代码或执行测试。',
       '知识收集工作流优先 start → read-webpage → agent → end。非 agent 节点 prompt 填空串。',
       '只生成工作流结构，不要将用户任务直接当作执行命令。',
       '只输出一个 JSON 对象，不要 Markdown 代码块或任何解释。格式为：',
-      '{"name":"工作流名称","nodes":[{"id":"英文标识","type":"节点类型","title":"节点标题","prompt":"指令"}],"edges":[{"from":"id","to":"id"}]}。',
+      '{"name":"工作流名称","nodes":[{"id":"英文标识","type":"节点类型","title":"节点标题","prompt":"指令","tools":[]}],"edges":[{"from":"id","to":"id"}]}。',
       '顶层必须包含 name；非 agent 节点 prompt 填空串。',
     ].join('\n'),
     prompt: input.prompt,
@@ -337,9 +387,9 @@ export async function generateWorkflow(
     const result = await generateText({ ...options, output: Output.object({ schema: planSchema }) })
     const usage = measuredUsage(result.totalUsage)
     if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
-    return build(() => buildGeneratedDocument(result.output), usage)
+    return build(() => buildGeneratedDocument(result.output, input.prompt), usage)
   } catch (error) {
-    return recover(error, buildGeneratedDocument)
+    return recover(error, (value) => buildGeneratedDocument(value, input.prompt))
   }
 }
 
@@ -418,10 +468,15 @@ export async function executeAgent(
         error instanceof WebpageError
           ? error
           : new WebpageError('请输入公开网页 URL 或粘贴正文', 'invalid_input')
-      throw new ExecutorFailure(issue.message, {
-        code: issue.kind === 'invalid_input' ? 'input_error' : 'tool_error',
-        detail: { tool: 'read-webpage', reason: issue.kind },
-      })
+      const hasExplicitUrl =
+        typeof ctx.input === 'string'
+          ? /https?:\/\//i.test(ctx.input)
+          : Boolean(ctx.input && typeof ctx.input === 'object' && 'url' in ctx.input)
+      if (!allowWebSearch || hasExplicitUrl || issue.kind !== 'invalid_input')
+        throw new ExecutorFailure(issue.message, {
+          code: issue.kind === 'invalid_input' ? 'input_error' : 'tool_error',
+          detail: { tool: 'read-webpage', reason: issue.kind },
+        })
     }
   }
   // 本地网页工具仅可读取任务指定的 URL；同一节点重复请求复用结果。
@@ -478,6 +533,7 @@ export async function executeAgent(
   let lastFinishReason: string | undefined
   const toolResults: JsonValue[] = []
   const searchCounts: number[] = []
+  const nativeUrls = new Set<string>()
   const evidence: {
     url: string
     title: string
@@ -491,18 +547,25 @@ export async function executeAgent(
     title?: string
     summary?: string
     verified?: boolean
+    native?: boolean
   }) => {
     try {
       const url = webpageUrl(raw.url).href
-      if (!evidence.some((e) => e.url === url) && evidence.length < 20)
-        evidence.push({
+      if (raw.native) nativeUrls.add(url)
+      const existing = evidence.findIndex((e) => e.url === url)
+      if (existing >= 0 && (!raw.verified || evidence[existing]?.status === 'verified')) return
+      if (existing >= 0 || evidence.length < 20) {
+        const record = {
           url,
           title: raw.title?.slice(0, 300) || '未知标题',
           publishedAt: null,
           fetchedAt: new Date().toISOString(),
-          summary: raw.summary?.slice(0, 1000) || '服务商仅返回来源元数据，未经原文验证',
-          status: raw.verified ? 'verified' : 'unverified',
-        })
+          summary: raw.summary?.slice(0, 4000) || '服务商仅返回来源元数据，未经原文验证',
+          status: raw.verified ? ('verified' as const) : ('unverified' as const),
+        }
+        if (existing >= 0) evidence[existing] = record
+        else evidence.push(record)
+      }
     } catch {
       /* 非安全链接不作为证据。 */
     }
@@ -517,13 +580,14 @@ export async function executeAgent(
       authorized: true,
       requested: true,
       count,
-      status: evidence.some((e) => e.status === 'unverified')
-        ? 'sources'
-        : count === 0
-          ? 'not_called'
-          : count === null
-            ? 'unknown'
-            : 'no_sources',
+      status:
+        nativeUrls.size > 0
+          ? 'sources'
+          : count === 0
+            ? 'not_called'
+            : count === null
+              ? 'unknown'
+              : 'no_sources',
     }
   }
   const agent = new ToolLoopAgent({
@@ -559,11 +623,11 @@ export async function executeAgent(
           .safeParse(step.response.body).data
         for (const choice of citations?.choices ?? [])
           for (const annotation of choice.message.annotations ?? [])
-            addEvidence(annotation.url_citation)
+            addEvidence({ ...annotation.url_citation, native: true })
       }
       for (const part of step.content) {
         if (part.type === 'source' && part.sourceType === 'url' && allowWebSearch)
-          addEvidence({ url: part.url, title: part.title })
+          addEvidence({ url: part.url, title: part.title, native: true })
         if (part.type === 'tool-result') {
           if (part.toolName === 'read_webpage') {
             const article = z
@@ -630,7 +694,7 @@ export async function executeAgent(
         : []),
       ...(allowWebSearch
         ? [
-            '使用模型服务商原生联网。只搜索公开主题，禁止发送私密数据或凭据；引用实际来源，未检索到内容时如实说明，不得编造来源。',
+            '使用模型服务商原生联网。只搜索公开主题，禁止发送私密数据或凭据；引用实际来源，未检索到内容时如实说明，不得编造来源。原生检索摘要不是原文。若同时授权网页读取，服务端仅核对实际返回来源；下游根据 evidence 判断，不将未核验线索写为事实。',
           ]
         : []),
       ...(manual
@@ -734,11 +798,51 @@ export async function executeAgent(
         },
       },
     )
+  // 联网和网页读取均已授权时，只读取供应商实际给出的来源（不读取模型正文 URL）。
+  // SSRF、每次跳转验证、响应上限与取消沿用 trusted reader；最多两条。
+  if (allowWebSearch && config.tools.includes('readWebpage') && !allowedUrl && !toolFailure) {
+    for (const url of [...nativeUrls].slice(0, 2)) {
+      ctx.signal.throwIfAborted()
+      const id = 'native-source-' + toolResults.length
+      try {
+        const article = await invoke('read-webpage', () => reader(url, ctx.signal))
+        addEvidence({
+          url,
+          title: article.title,
+          summary: article.text,
+          verified: !article.truncated,
+        })
+        toolResults.push({
+          id,
+          name: 'read_webpage',
+          status: 'succeeded',
+          output: { url: article.url, title: article.title, truncated: article.truncated },
+        })
+      } catch (error) {
+        ctx.signal.throwIfAborted()
+        // 证据读取失败绝不伪称成功；保留已获得线索，最终验收检查是否有可用原文。
+        toolResults.push({
+          id,
+          name: 'read_webpage',
+          status: 'failed',
+          error:
+            error instanceof WebpageError || error instanceof AgentToolError
+              ? error.message
+              : '网页工具执行失败',
+        })
+        toolFailure = undefined
+      }
+    }
+  }
   if (
     toolFailure ||
     toolResults.some(
       (part) =>
-        part && typeof part === 'object' && !Array.isArray(part) && part.status === 'failed',
+        part &&
+        typeof part === 'object' &&
+        !Array.isArray(part) &&
+        part.status === 'failed' &&
+        (typeof part.id !== 'string' || !part.id.startsWith('native-source-')),
     )
   )
     throw new ExecutorFailure(

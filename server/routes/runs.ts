@@ -43,7 +43,10 @@ export function runRoutes(service: StudioService, searchEnabled = false) {
   app.post('/template/:category', async (c) => {
     const category = categorySchema.exclude(['custom']).parse(c.req.param('category'))
     const { input } = z.strictObject({ input: z.json().default(null) }).parse(await c.req.json())
-    return c.json(service.startSnapshot(buildBuiltinDocument(category, searchEnabled), input), 201)
+    return c.json(
+      service.startSnapshot(buildBuiltinDocument(category, searchEnabled, input), input),
+      201,
+    )
   })
   app.post('/draft', async (c) => {
     const { document, input } = z
