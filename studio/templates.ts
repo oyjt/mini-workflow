@@ -630,7 +630,7 @@ export function workflowTemplate(
             '事实与材料研究',
             'researcher',
             ['source-check'],
-            '仅使用本节点明确授权工具收集实际材料。逐条整理可追溯的 URL、标题、发布日期（未知则明确）、获取时间、事实摘要与引用。搜索结果为未核验线索，不是已核实原文；标记冲突和缺口，禁止编造实时数据。若没有证据，请要求用户补充资料。',
+            '仅使用本节点明确授权工具收集实际材料。逐条整理可追溯的 URL、标题、发布日期（未知则明确）、获取时间、事实摘要与引用。搜索结果为未核验线索，不是已核实原文；只有 status 为 verified 或 extracted 的条目才是实际读取的摘录，unverified 仅为搜索线索，不得称为摘录或原文；标记冲突和缺口，禁止编造实时数据。若没有证据，请要求用户补充资料。',
           )
         : undefined
       if (facts)
@@ -651,7 +651,7 @@ export function workflowTemplate(
           prompt:
             cfg.prompt +
             (needsEvidence
-              ? '\n只引用实际事实来源；远程摘录只能支持其明确记载的事实，不等于核验全文。将未经核验和冲突明确标注，无实际依据不得当作事实。最终稿必须注明所用来源 URL。'
+              ? '\n只引用实际事实来源；远程摘录只能支持其明确记载的事实，不等于核验全文。将未经核验和冲突明确标注，无实际依据不得当作事实。最终稿必须注明所用来源 URL；只有 evidence 中 status 为 verified 或 extracted 的来源可列入来源 URL，status 为 unverified 的搜索线索不得作为来源引用。'
               : '\n依据材料与实际工具结果，不虚构事实或来源。'),
         })
         return node
