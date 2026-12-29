@@ -284,6 +284,7 @@ it('百炼公开 web_extractor Item/SSE 合同：真实 SDK fetch 扩展捕获�
         type: 'response.completed',
         response: {
           usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 },
+          tool_usage: { web_search: { num_requests: 4 }, web_extractor: { num_requests: 3 } },
           output: [
             { type: 'web_search_call', id: 'ws', status: 'completed', action: { type: 'search' } },
             {
@@ -330,6 +331,7 @@ it('百炼公开 web_extractor Item/SSE 合同：真实 SDK fetch 扩展捕获�
     const [a, b] = await Promise.all([run('甲'), run('乙')])
     expect(a.value.text).toBe('甲结果')
     expect(b.value.text).toBe('乙结果')
+    expect(a.scope.usage).toEqual([{ search: 4, extractor: 3 }])
     expect(a.scope.items).toHaveLength(1)
     expect(b.scope.items).toHaveLength(1)
     expect(a.scope.items).toMatchObject([

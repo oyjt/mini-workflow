@@ -7,6 +7,7 @@ import { configuredModel, modelMaxOutputTokens } from '../../server/models.ts'
 import { createRegistry } from '../../server/executors.ts'
 import {
   buildGeneratedDocument,
+  buildBuiltinDocument,
   extractJson,
   executeAgent,
   generateWorkflow,
@@ -429,10 +430,8 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
     if (extractor)
       output.push({
         type: 'web_extractor_call',
-        status: 'completed',
-        goal: '提取公开资料',
+        goal: 'https://example.com/source',
         output: '实际远程协议测试摘录',
-        urls: ['https://example.com/source'],
       })
     const code = tools?.some((t) => t.type === 'code_interpreter')
     if (code)
@@ -464,13 +463,27 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
             type: 'output_text',
             text: schema
               ? JSON.stringify(
-                  schema.properties?.nodes
-                    ? { ...plan, nodes: plan.nodes.map((n) => ({ ...n, tools: [] })) }
-                    : refinement,
+                  schema.properties?.checks
+                    ? {
+                        checks: [
+                          {
+                            criterionId: 0,
+                            passed: true,
+                            reason: '实际摘录有依据',
+                            evidence: '实际远程协议测试摘录',
+                          },
+                        ],
+                      }
+                    : schema.properties?.nodes
+                      ? { ...plan, nodes: plan.nodes.map((n) => ({ ...n, tools: [] })) }
+                      : refinement,
                 )
               : local
                 ? '计算结果5'
-                : '本地协议测试结果',
+                : JSON.stringify(body.input).includes('知识总结') ||
+                    JSON.stringify(body.input).includes('根据实际远程摘录总结')
+                  ? '实际远程协议测试摘录 https://example.com/source（非全文）'
+                  : '本地协议测试结果',
             annotations: [],
           },
         ],
@@ -484,7 +497,19 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
         created_at: 1,
         model: 'fixture-model',
         output,
-        usage: { input_tokens: 10, output_tokens: 4, total_tokens: 14 },
+        usage: {
+          input_tokens: 10,
+          output_tokens: 4,
+          total_tokens: 14,
+          ...(search
+            ? {
+                x_tools: {
+                  web_search: { count: 3 },
+                  ...(extractor ? { web_extractor: { count: 2 } } : {}),
+                },
+              }
+            : {}),
+        },
       }),
     )
   })
@@ -519,7 +544,12 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
     expect(result.text).toBe('本地协议测试结果')
     expect(result.usage).toMatchObject({ inputTokens: 10, outputTokens: 4, totalTokens: 14 })
     const searched = await executeAgent(model, { ...ctx, config: { tools: ['webSearch'] } })
-    expect(searched.nativeSearch).toMatchObject({ requested: true, count: 1, status: 'sources' })
+    expect(searched.nativeSearch).toMatchObject({
+      requested: true,
+      count: 3,
+      observedCalls: 1,
+      status: 'sources',
+    })
     expect(searched.evidence).toMatchObject([
       { url: 'https://example.com/source', status: 'unverified' },
     ])
@@ -558,9 +588,10 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
     expect(extracted.evidence).toMatchObject([
       { url: 'https://example.com/source', status: 'extracted', summary: '实际远程协议测试摘录' },
     ])
+    expect(extracted.nativeExtraction).toMatchObject({ count: 2, observedItems: 1 })
     expect(extracted.toolResults).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: 'web_extractor', status: 'succeeded' }),
+        expect.objectContaining({ name: 'web_extractor', status: 'returned' }),
       ]),
     )
     expect(bodies.at(-1)).toMatchObject({
@@ -590,6 +621,26 @@ it('真实 Responses SDK transport: 结构化、普通 Agent、远程搜索与�
       max_output_tokens: 9000,
     })
     expect(bodies[3]).toMatchObject({ tools: [{ type: 'web_search' }] })
+    const doc = buildBuiltinDocument(
+      'knowledge',
+      false,
+      '请分析 https://example.com/source 网页正文',
+      true,
+    )
+    const engine = new WorkflowEngine(
+      createRegistry(model, async () => {
+        throw Error('remote route must not use local reader')
+      }),
+    )
+    const run = await engine.execute(
+      engine.createRun(doc.definition, '请分析 https://example.com/source 网页正文'),
+    )
+    expect(run.status, run.nodes.verify?.error).toBe('succeeded')
+    expect(run.nodes.read?.output).toMatchObject({
+      evidence: [{ status: 'extracted', url: 'https://example.com/source' }],
+    })
+    expect(run.nodes.verify?.output).toMatchObject({ passed: true })
+
     expect(bodies[0]?.max_output_tokens).toBe(32768)
     await executeAgent(model, { ...ctx, config: { maxOutputTokens: 65536 } })
     await executeAgent(model, { ...ctx, config: { maxOutputTokens: null } })

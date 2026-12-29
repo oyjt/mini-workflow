@@ -83,9 +83,9 @@ export const toolNameSchema = z.enum(toolNames)
 export type AgentTool = z.infer<typeof toolNameSchema>
 export const toolLabels: Record<AgentTool, string> = {
   webSearch: '模型原生搜索',
-  webExtractor: '远程网页提取（待验证）',
+  webExtractor: '远程网页提取',
   codeInterpreter: '远程代码解释器',
-  readWebpage: '读取指定公开网页',
+  readWebpage: '本地读取指定公开网页',
   readFile: '读取本次输入附件',
   calculator: '确定性计算器',
 }

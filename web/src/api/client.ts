@@ -71,7 +71,13 @@ export const workflows = {
           .array(z.object({ model: z.string(), maxOutputTokens: z.int().nullable() }))
           .default([]),
         skills: z.array(z.string()).default([]),
-        webTools: z.object({ search: z.boolean(), fetch: z.literal('local') }).optional(),
+        webTools: z
+          .object({
+            search: z.boolean(),
+            fetch: z.literal('local'),
+            extractor: z.enum(['documented', 'unavailable']).optional(),
+          })
+          .optional(),
       }),
     ),
   generate: (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') =>

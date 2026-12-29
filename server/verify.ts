@@ -151,7 +151,11 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         (e.status === 'verified' ||
           (e.status === 'extracted' &&
             source.toolResults?.some((r) => {
-              if (r.name !== 'web_extractor' || r.status !== 'succeeded') return false
+              if (
+                r.name !== 'web_extractor' ||
+                (r.status !== 'succeeded' && r.status !== 'returned')
+              )
+                return false
               const out = z
                 .object({
                   urls: z.tuple([z.string()]),
@@ -198,7 +202,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         '最终稿未引用任何已成功读取的实际来源；请根据证据补充可追溯引用。',
       )
     const known = new Set(verified?.map((e) => e.url))
-    for (const match of artifactText.matchAll(/https?:\/\/[^\s<>'"）)\]，。；！？]+/gi)) {
+    for (const match of artifactText.matchAll(/https?:\/\/[^\s<>'"（）()\]，。；！？]+/gi)) {
       let url: string
       try {
         url = webpageUrl(match[0]).href

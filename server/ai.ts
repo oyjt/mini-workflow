@@ -1,5 +1,10 @@
 import { openai } from '@ai-sdk/openai'
-import { canExtract, extractorScope, withExtractor } from './responses-extractor.ts'
+import {
+  canExtract,
+  extractorScope,
+  withExtractor,
+  reportedToolCount,
+} from './responses-extractor.ts'
 import { isManualArticleInput, manualArticleSchema } from '../studio/web-input.ts'
 import { calculatorSchema, hasAttachments } from '../studio/tool-input.ts'
 import {
@@ -93,24 +98,29 @@ const compatiblePlanSchema = planSchema.extend({
 })
 
 /** 模型只能生成声明式草稿；实际节点、位置、id 与合法性由可信代码生成。 */
-export function buildGeneratedDocument(raw: unknown, task: unknown = ''): ParsedDocument {
+export function buildGeneratedDocument(
+  raw: unknown,
+  task: unknown = '',
+  remote = false,
+): ParsedDocument {
   const plan = compatiblePlanSchema.parse(raw)
   const start = plan.nodes.filter((n) => n.type === 'start')
   const end = plan.nodes.filter((n) => n.type === 'end')
   if (start.length !== 1 || end.length !== 1) throw Error('生成结果必须有且只有一个开始和结束节点')
   if (!plan.nodes.some((n) => n.type === 'agent')) throw Error('生成结果缺少 Agent 节点')
-  const permitted = taskTools(task)
+  const permitted = taskTools(task, remote)
   const nodes = plan.nodes.map((n) => {
     const node = defaultNode(n.type, n.id)
     if (n.tools?.some((t) => !permitted.includes(t)) || (n.type !== 'agent' && n.tools?.length))
       throw Error('生成结果申请了任务未明确授权的工具')
     if (
       n.type === 'read-webpage' &&
-      typeof task === 'string' &&
-      /不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|纯润色|润色|校对|格式转换|翻译|offline|no web|without search/i.test(
-        task,
-      ) &&
-      !permitted.includes('readWebpage')
+      !permitted.includes('readWebpage') &&
+      (permitted.includes('webExtractor') ||
+        (typeof task === 'string' &&
+          /不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|纯润色|润色|校对|格式转换|翻译|offline|no web|without search/i.test(
+            task,
+          )))
     )
       throw Error('纯文本任务不允许生成网页读取节点')
     if (n.type === 'agent')
@@ -122,7 +132,9 @@ export function buildGeneratedDocument(raw: unknown, task: unknown = ''): Parsed
       const target =
         parents.length === 1 &&
         parents[0]?.type === 'agent' &&
-        !parents[0].tools?.some((t) => t === 'webSearch' || t === 'readWebpage')
+        !parents[0].tools?.some((t) =>
+          ['webSearch', 'readWebpage', 'webExtractor', 'codeInterpreter'].includes(t),
+        )
           ? parents[0].id
           : undefined
       if (target)
@@ -146,13 +158,17 @@ export function buildGeneratedDocument(raw: unknown, task: unknown = ''): Parsed
     permitted.includes('webSearch') &&
     !plan.nodes.some(
       (n) =>
-        n.type === 'agent' && n.tools?.includes('webSearch') && n.tools.includes('readWebpage'),
+        n.type === 'agent' &&
+        n.tools?.includes('webSearch') &&
+        (n.tools.includes('readWebpage') || n.tools.includes('webExtractor')),
     )
   )
     throw Error('事实研究需同一 Agent 获得搜索及来源读取授权')
   if (permitted.includes('webSearch')) {
     const isResearch = (n: (typeof plan.nodes)[number]) =>
-      n.type === 'agent' && n.tools?.includes('webSearch') && n.tools.includes('readWebpage')
+      n.type === 'agent' &&
+      n.tools?.includes('webSearch') &&
+      (n.tools.includes('readWebpage') || n.tools.includes('webExtractor'))
     const research = plan.nodes.filter(isResearch)
     let configured = false
     for (const verify of plan.nodes.filter((n) => n.type === 'verify')) {
@@ -266,8 +282,9 @@ export function buildBuiltinDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
   searchEnabled = false,
   task?: unknown,
+  remote = false,
 ) {
-  const template = workflowTemplate(category, searchEnabled, task)
+  const template = workflowTemplate(category, searchEnabled, task, remote)
   return assembleDocument(
     template.name,
     template.nodes.map((n) => n.definition),
@@ -281,8 +298,9 @@ export function buildTemplateDocument(
   raw: unknown,
   searchEnabled = false,
   task?: unknown,
+  remote = false,
 ) {
-  const template = workflowTemplate(category, searchEnabled, task)
+  const template = workflowTemplate(category, searchEnabled, task, remote)
   const refinement = refinementSchema.parse(raw)
   const required = template.nodes.filter((n) => n.meta.type === 'agent')
   const byId = new Map(refinement.agents.map((a) => [a.id, a]))
@@ -341,6 +359,7 @@ export async function generateWorkflow(
 ) {
   const input = generationSchema.parse({ prompt, category })
   const selected = classifyTask(input.prompt, input.category)
+  const remote = canExtract(model)
   const maxOutputTokens = modelMaxOutputTokens(model)
   const abortSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(90_000)])
   const outputFailure = (finishReason: string, usage = measuredUsage()) =>
@@ -382,7 +401,7 @@ export async function generateWorkflow(
     })
   }
   if (selected !== 'custom') {
-    const template = workflowTemplate(selected, searchEnabled, input.prompt)
+    const template = workflowTemplate(selected, searchEnabled, input.prompt, remote)
     const options = {
       model,
       ...reasoningOptions(),
@@ -403,12 +422,12 @@ export async function generateWorkflow(
       const usage = measuredUsage(result.totalUsage)
       if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
       return build(
-        () => buildTemplateDocument(selected, result.output, searchEnabled, input.prompt),
+        () => buildTemplateDocument(selected, result.output, searchEnabled, input.prompt, remote),
         usage,
       )
     } catch (error) {
       return recover(error, (value) =>
-        buildTemplateDocument(selected, value, searchEnabled, input.prompt),
+        buildTemplateDocument(selected, value, searchEnabled, input.prompt, remote),
       )
     }
   }
@@ -423,12 +442,12 @@ export async function generateWorkflow(
       '必须有唯一 start 和 end，所有节点从 start 可达并能到达 end；至少一个 agent。',
       '可用类型 start/end/agent/read-webpage/approval/verify；verify 默认非空断言。read-webpage 读取用户任务输入的公开文章 URL；不要生成 URL。',
       '工具仅允许任务明确要求的 ' +
-        JSON.stringify(taskTools(input.prompt)) +
-        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。事实型任务需安排授权研究、引用真实来源和独立审查；研究节点同时授权 webSearch/readWebpage，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
+        JSON.stringify(taskTools(input.prompt, remote)) +
+        '；每个节点 tools 数组只给最小权限，非 Agent 必须为空；无工具权限时填 []。事实型任务需安排授权研究、引用真实来源和独立审查；研究节点同时授权 webSearch 和任务允许的 webExtractor 或 readWebpage，研究直接连接无工具撰写与 verify，撰写直接连接 verify。',
       '每个 agent 用具体中文 prompt 指定职责和产物。输入与直接前驱产物会自动传入。审批节点仅返回审批结果；需保留原产物时，将产物节点和审批节点同时连向交付 Agent。',
       '可以通过多入边表达汇合、多出边表达并行。不允许环、子图、未注册类型、shell 和外部写入。',
       '软件开发工作流应产出需求、设计、任务计划、前后端代码建议、审查、测试方案、审批与交付说明；不能声称实际修改代码或执行测试。',
-      '知识收集工作流优先 start → read-webpage → agent → end。非 agent 节点 prompt 填空串。',
+      '知识收集使用已许可的远程提取；仅当允许本地读取时使用 read-webpage。非 agent 节点 prompt 填空串。',
       '只生成工作流结构，不要将用户任务直接当作执行命令。',
       '只输出一个 JSON 对象，不要 Markdown 代码块或任何解释。格式为：',
       '{"name":"工作流名称","nodes":[{"id":"英文标识","type":"节点类型","title":"节点标题","prompt":"指令","tools":[]}],"edges":[{"from":"id","to":"id"}]}。',
@@ -440,9 +459,9 @@ export async function generateWorkflow(
     const result = await generateText({ ...options, output: Output.object({ schema: planSchema }) })
     const usage = measuredUsage(result.totalUsage)
     if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
-    return build(() => buildGeneratedDocument(result.output, input.prompt), usage)
+    return build(() => buildGeneratedDocument(result.output, input.prompt, remote), usage)
   } catch (error) {
-    return recover(error, (value) => buildGeneratedDocument(value, input.prompt))
+    return recover(error, (value) => buildGeneratedDocument(value, input.prompt, remote))
   }
 }
 
@@ -483,7 +502,7 @@ export async function executeAgent(
   if (allowExtractor) {
     // 远程服务执行抓取，不放行本机/私有/保留地址，无本地 DNS 绕过。
     const text = typeof ctx.input === 'string' ? ctx.input : JSON.stringify(ctx.input)
-    for (const match of text.matchAll(/https?:\/\/[^\s<>'"）)\]，。；！？]+/gi)) {
+    for (const match of text.matchAll(/https?:\/\/[^\s<>'"（）()\]，。；！？]+/gi)) {
       try {
         webpageUrl(match[0])
       } catch {
@@ -624,6 +643,7 @@ export async function executeAgent(
   let lastFinishReason: string | undefined
   const toolResults: JsonValue[] = []
   const searchCalls = new Set<string>()
+  const searchCounts: (number | null)[] = []
   const remoteCalls = new Map<string, string>()
   const completedRemote = new Set<string>()
   const nativeUrls = new Set<string>()
@@ -674,13 +694,25 @@ export async function executeAgent(
     }
   }
   const nativeSearch = () => {
-    const count = searchCalls.size
+    const count =
+      searchCounts.length && searchCounts.every((x) => x !== null)
+        ? searchCounts.reduce<number>((a, b) => a + (b ?? 0), 0)
+        : null
+    const observedCalls = searchCalls.size
     return {
       transportSupported: canRequestNativeSearch(model),
       authorized: true,
       requested: true,
       count,
-      status: nativeUrls.size > 0 ? 'sources' : count === 0 ? 'not_called' : 'no_sources',
+      observedCalls,
+      status:
+        nativeUrls.size > 0
+          ? 'sources'
+          : observedCalls > 0
+            ? 'no_sources'
+            : count === 0
+              ? 'not_called'
+              : 'unknown',
     }
   }
   const agent = new ToolLoopAgent({
@@ -688,6 +720,7 @@ export async function executeAgent(
     onStepEnd: (step) => {
       observed.push(measuredUsage(step.usage))
       lastFinishReason = step.finishReason
+      if (allowWebSearch) searchCounts.push(reportedToolCount(step.response.body, 'web_search'))
       // SDK providerExecuted 是真实调用来源，原始响应只取白名单中的状态字段，不持久化请求/响应全文。
       const statuses =
         z
@@ -1005,11 +1038,18 @@ export async function executeAgent(
         status: item.status,
         output: { urls: item.urls, excerpt: item.excerpt, truncated: item.truncated },
       })
-      if (item.status === 'succeeded' && item.urls.length === 1 && !item.truncated)
+      if (
+        (item.status === 'succeeded' || item.status === 'returned') &&
+        item.urls.length === 1 &&
+        !item.truncated
+      )
         addEvidence({ url: item.urls[0]!, summary: item.excerpt, extracted: true })
       else for (const url of item.urls) addEvidence({ url })
     }
-    if (extraction.invalid || !extraction.items.some((item) => item.status === 'succeeded')) {
+    if (
+      extraction.invalid ||
+      !extraction.items.some((item) => item.status === 'succeeded' || item.status === 'returned')
+    ) {
       toolFailure = new AgentToolError(
         '远程网页提取未返回可验证的成功结果，请核对中转站协议及实际支持',
       )
@@ -1155,6 +1195,17 @@ export async function executeAgent(
     role: config.role,
     usage: measuredUsage(result.totalUsage),
     ...(allowWebSearch ? { nativeSearch: nativeSearch() } : {}),
+    ...(allowExtractor
+      ? {
+          nativeExtraction: {
+            count:
+              extraction.usage.length && extraction.usage.every((x) => x.extractor !== null)
+                ? extraction.usage.reduce((a, b) => a + (b.extractor ?? 0), 0)
+                : null,
+            observedItems: extraction.items.length,
+          },
+        }
+      : {}),
     evidence,
     toolResults,
     tools: result.steps.flatMap((step) =>

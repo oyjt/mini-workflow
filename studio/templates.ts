@@ -8,6 +8,7 @@ import {
   type roles,
   type skills,
 } from './agent.ts'
+import { isManualArticleInput } from './web-input.ts'
 import { hasAttachments } from './tool-input.ts'
 
 export const categorySchema = z.enum([
@@ -42,7 +43,7 @@ export const categoryExamples: Record<Exclude<TaskCategory, 'custom'>, string> =
 }
 
 /** 依据用户明确任务授予有限工具，不通过模型自报权限；定性润色默认离线。 */
-export function taskTools(input: unknown): AgentTool[] {
+export function taskTools(input: unknown, remote = false): AgentTool[] {
   const text =
     typeof input === 'string'
       ? input
@@ -54,6 +55,7 @@ export function taskTools(input: unknown): AgentTool[] {
         ? input.task
         : ''
   const noNetwork =
+    isManualArticleInput(input) ||
     /不联网|禁止联网|不要联网|无需联网|禁止搜索|不搜索|只依据材料|仅依据材料|offline|no web|without search/i.test(
       text,
     )
@@ -64,6 +66,7 @@ export function taskTools(input: unknown): AgentTool[] {
       text,
     ) && !explicitSearch
   const tools: AgentTool[] = []
+  remote = remote && !hasAttachments(input) && !/附件|文件内容|读取文件|CSV|attachment/i.test(text)
   if (
     !pure &&
     !noNetwork &&
@@ -71,7 +74,7 @@ export function taskTools(input: unknown): AgentTool[] {
       /读取公开网页|读取网页|网页正文|read webpage/i.test(text) ||
       (typeof input === 'object' && input !== null && 'url' in input))
   )
-    tools.push('readWebpage')
+    tools.push(...(remote ? (['webSearch', 'webExtractor'] as const) : (['readWebpage'] as const)))
   else if (
     !pure &&
     !noNetwork &&
@@ -80,11 +83,13 @@ export function taskTools(input: unknown): AgentTool[] {
         text,
       ))
   )
-    tools.push('webSearch', 'readWebpage')
+    tools.push('webSearch', remote ? 'webExtractor' : 'readWebpage')
   if (hasAttachments(input) || /附件|文件内容|读取文件|CSV|attachment/i.test(text))
     tools.push('readFile')
   if (/计算|百分比|求和|平均值|数值|calculate|percentage|average/i.test(text))
-    tools.push('calculator')
+    tools.push(
+      remote && !noNetwork && !tools.includes('readFile') ? 'codeInterpreter' : 'calculator',
+    )
   return tools
 }
 
@@ -163,10 +168,11 @@ export function workflowTemplate(
   category: Exclude<TaskCategory, 'custom'>,
   searchEnabled = false,
   task?: unknown,
+  remote = false,
 ): WorkflowTemplate {
   const start = plain('start', 'start', '开始'),
     end = plain('end', 'end', '结束')
-  const requested = taskTools(task)
+  const requested = taskTools(task, remote)
   switch (category) {
     case 'research':
     case 'evaluation': {
@@ -182,9 +188,7 @@ export function workflowTemplate(
             : '逐项分析用户提供的材料、原文依据和缺口。当前没有通用搜索工具，明确未执行联网检索，不得编造搜索结果。'
           : '核对输入的需求、约束、架构选项及可行性。',
       )
-      const researchTools = requested.filter(
-        (t) => t === 'webSearch' || t === 'readWebpage' || t === 'calculator' || t === 'readFile',
-      )
+      const researchTools = [...requested]
       if (
         research &&
         searchEnabled &&
@@ -206,7 +210,10 @@ export function workflowTemplate(
                 '\n使用已授权工具，输出真实来源、标题、发布日期（未知则明确）、获取时间、事实摘要，标明未核验/冲突；不能将搜索摘要视为已核实原文。'
               : '',
         })
-      const needsEvidence = requested.includes('webSearch') || requested.includes('readWebpage')
+      const needsEvidence =
+        requested.includes('webSearch') ||
+        requested.includes('readWebpage') ||
+        requested.includes('webExtractor')
       const second = agent(
         'risk',
         research ? '独立反证与限制' : '风险与成本分析',
@@ -236,7 +243,7 @@ export function workflowTemplate(
               ],
               prompt:
                 agentConfigSchema.parse(report.definition.config).prompt +
-                '\n仅引用真实证据列表 URL，明确未核验与冲突。',
+                '\n仅引用真实证据列表 URL，明确未核验与冲突；远程摘录不等于独立核验原文全文。',
             }
           : {}),
         outputFields: [
@@ -308,7 +315,10 @@ export function workflowTemplate(
           ...agentConfigSchema.parse(requirements.definition.config),
           tools: requested,
         })
-      const needsEvidence = requested.includes('webSearch') || requested.includes('readWebpage')
+      const needsEvidence =
+        requested.includes('webSearch') ||
+        requested.includes('readWebpage') ||
+        requested.includes('webExtractor')
       const testing = agent(
         'testing',
         '测试验收方案',
@@ -419,6 +429,58 @@ export function workflowTemplate(
       }
     }
     case 'knowledge': {
+      if (requested.includes('webExtractor')) {
+        const read = agent(
+          'read',
+          '远程网页提取',
+          'researcher',
+          ['source-check'],
+          '只提取用户任务指定公开网页的实际内容。不可编造原文、来源或全文；摘录仅作归属明确的证据。',
+        )
+        read.definition.config = agentConfigSchema.parse({
+          ...agentConfigSchema.parse(read.definition.config),
+          tools: ['webSearch', 'webExtractor'],
+        })
+        const summary = agent(
+          'summary',
+          '知识总结',
+          'writer',
+          ['source-check'],
+          '根据实际远程摘录总结；保留来源 URL，明确并非独立核验全文，不支持的细节不要补写。',
+          ['read'],
+        )
+        summary.definition.config = agentConfigSchema.parse({
+          ...agentConfigSchema.parse(summary.definition.config),
+          bindings: [
+            ...agentConfigSchema.parse(summary.definition.config).bindings,
+            { name: 'evidence', source: 'upstream', nodeId: 'read', path: ['evidence'] },
+          ],
+        })
+        return {
+          name: categoryLabels.knowledge,
+          nodes: [
+            start,
+            read,
+            summary,
+            verify('verify', '事实与来源验收', {
+              mode: 'judge',
+              source: 'summary',
+              evidenceSource: 'read',
+              criteria: ['摘要忠实于实际摘录并明确其局限与来源'],
+              rework: { target: 'summary', maxRounds: 2 },
+            }),
+            end,
+          ],
+          edges: edges(
+            ['start', 'read'],
+            ['read', 'summary'],
+            ['read', 'verify'],
+            ['summary', 'verify'],
+            ['verify', 'end'],
+            ['summary', 'end'],
+          ),
+        }
+      }
       const summary = agent(
         'summary',
         '知识总结',
@@ -544,10 +606,11 @@ export function workflowTemplate(
       }
     }
     case 'content': {
-      const factTools = requested.filter(
-        (t) => t === 'webSearch' || t === 'readWebpage' || t === 'readFile' || t === 'calculator',
-      )
-      const needsEvidence = factTools.includes('webSearch') || factTools.includes('readWebpage')
+      const factTools = [...requested]
+      const needsEvidence =
+        factTools.includes('webSearch') ||
+        factTools.includes('readWebpage') ||
+        factTools.includes('webExtractor')
       const facts = factTools.length
         ? agent(
             'facts',
@@ -575,7 +638,7 @@ export function workflowTemplate(
           prompt:
             cfg.prompt +
             (needsEvidence
-              ? '\n只引用实际事实来源；将未经核验和冲突明确标注，无实际依据不得当作事实。最终稿必须注明所用来源 URL。'
+              ? '\n只引用实际事实来源；远程摘录只能支持其明确记载的事实，不等于核验全文。将未经核验和冲突明确标注，无实际依据不得当作事实。最终稿必须注明所用来源 URL。'
               : '\n依据材料与实际工具结果，不虚构事实或来源。'),
         })
         return node

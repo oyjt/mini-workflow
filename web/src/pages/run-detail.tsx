@@ -148,7 +148,7 @@ function VerificationView({ value }: { value: unknown }) {
           <p className="rounded bg-muted p-2 text-xs">
             {(
               {
-                missing_evidence: '缺少已读取原文：补充资料或配置访问，不自动返工。',
+                missing_evidence: '缺少实际原文或可靠远程摘录：补充资料或配置访问，不自动返工。',
                 invalid_evidence: '无法安全核验证据：补充资料，不自动返工。',
                 format_error: '引用格式或来源不符合：可利用已有证据有限返工。',
                 content_quality: '内容质量未通过，可按配置有限返工。',
@@ -179,7 +179,7 @@ const evidenceViewSchema = z.object({
   publishedAt: z.string().nullable(),
   fetchedAt: z.string(),
   summary: z.string(),
-  status: z.enum(['verified', 'unverified']),
+  status: z.enum(['verified', 'unverified', 'extracted']),
 })
 const resultViewSchema = z.object({
   name: z.string(),
@@ -193,7 +193,14 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
       toolResults: z.array(resultViewSchema).optional(),
       evidence: z.array(evidenceViewSchema).optional(),
       nativeSearch: z
-        .object({ count: z.number().nullable(), status: z.string().optional() })
+        .object({
+          count: z.number().nullable(),
+          status: z.string().optional(),
+          observedCalls: z.number().optional(),
+        })
+        .optional(),
+      nativeExtraction: z
+        .object({ count: z.number().nullable(), observedItems: z.number() })
         .optional(),
     })
     .safeParse(value).data
@@ -223,6 +230,18 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
         <p>
           原生搜索：{status[data.nativeSearch.status ?? 'unknown'] ?? '实际状态未知'} ·{' '}
           {data.nativeSearch.count === null ? '次数未知' : data.nativeSearch.count + ' 次'}
+          {data.nativeSearch.observedCalls !== undefined
+            ? ' · 实际收到 ' + data.nativeSearch.observedCalls + ' 条调用记录'
+            : ''}
+        </p>
+      )}
+      {data?.nativeExtraction && (
+        <p>
+          远程提取：
+          {data.nativeExtraction.count === null
+            ? '次数未知'
+            : data.nativeExtraction.count + ' 次'}{' '}
+          · {data.nativeExtraction.observedItems} 条实际返回记录
         </p>
       )}
       {!data?.toolResults?.length && !data?.nativeSearch && (
@@ -232,9 +251,50 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
         <div key={i} className="rounded border p-2 space-y-1">
           <p>
             {tool.name} ·{' '}
-            {tool.status === 'succeeded' ? '成功' : tool.status === 'failed' ? '失败' : '未知'}
+            {tool.status === 'succeeded'
+              ? '成功'
+              : tool.status === 'returned'
+                ? '已返回摘录（未报告完整状态）'
+                : tool.status === 'failed'
+                  ? '失败'
+                  : '未知'}
           </p>
           {tool.error && <p className="text-destructive">{tool.error}</p>}
+          {tool.name === 'code_interpreter' &&
+            z
+              .object({
+                outputs: z.array(z.object({ type: z.string(), logs: z.string().optional() })),
+              })
+              .safeParse(tool.output)
+              .data?.outputs.map((part, index) =>
+                part.type === 'logs' ? (
+                  <pre
+                    key={index}
+                    className="whitespace-pre-wrap break-words overflow-auto max-h-48"
+                  >
+                    {part.logs?.slice(0, 4000)}
+                  </pre>
+                ) : (
+                  <p key={index}>远端图片未下载或保存</p>
+                ),
+              )}
+          {tool.name === 'web_extractor' &&
+            (() => {
+              const item = z
+                .object({ urls: z.array(z.string()), excerpt: z.string(), truncated: z.boolean() })
+                .safeParse(tool.output).data
+              return (
+                item && (
+                  <details>
+                    <summary className="cursor-pointer">
+                      实际远程摘录{item.truncated ? '（已截断）' : ''}
+                    </summary>
+                    <p className="break-all whitespace-pre-wrap">{item.urls.join('\n')}</p>
+                    <p className="whitespace-pre-wrap break-words">{item.excerpt}</p>
+                  </details>
+                )
+              )
+            })()}
           {tool.output !== null &&
             tool.output !== undefined &&
             typeof tool.output === 'object' &&
@@ -257,7 +317,12 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
       {data?.evidence?.map((item) => (
         <details key={item.url} className="rounded border p-2">
           <summary className="cursor-pointer font-medium">
-            {item.title} · {item.status === 'verified' ? '原文已读取' : '未核验原文'}
+            {item.title} ·{' '}
+            {item.status === 'verified'
+              ? '原文已读取'
+              : item.status === 'extracted'
+                ? '远程摘录（非独立核验全文）'
+                : '未核验原文'}
           </summary>
           <p className="break-all text-muted-foreground">{item.url}</p>
           <p>

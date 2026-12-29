@@ -215,7 +215,10 @@ function AgentTools({
     webSearch: status?.webTools?.search
       ? '连接可以透传，真实调用和来源以实际结果为准。'
       : '当前连接未配置或不可透传原生搜索；运行将提示，而不会改用模型记忆。',
-    webExtractor: '中转站工具协议未验证，暂不可用；不会自动回退。',
+    webExtractor:
+      status?.webTools?.extractor === 'documented'
+        ? '依据公开中转协议；同时授权原生搜索，实际支持须验证。失败不会自动回退。'
+        : '当前没有可用中转配置；保留本地受限读取。',
     codeInterpreter: 'Responses 原生远程分析（不上传文件，请确认服务商支持）。',
     readWebpage: '只读任务指定 URL，或同时授权搜索时读取供应商真实来源，最多两条，保留 SSRF 防护。',
     readFile: '只读取当前运行 JSON 输入的文本附件，不访问本机路径。',
@@ -230,7 +233,11 @@ function AgentTools({
             type="checkbox"
             aria-label={toolLabels[t]}
             checked={value.includes(t)}
-            disabled={reviewer}
+            disabled={
+              reviewer ||
+              (t === 'webExtractor' && !value.includes('webSearch') && !value.includes(t)) ||
+              (t === 'webSearch' && value.includes('webExtractor'))
+            }
             onChange={(e) =>
               onChange(e.target.checked ? [...value, t] : value.filter((x) => x !== t))
             }

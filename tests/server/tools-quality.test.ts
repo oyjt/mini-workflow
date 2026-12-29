@@ -364,3 +364,31 @@ it('仅采信单一来源、未截断且和实际远程工具记录一致的摘�
   }
   expect(model.doGenerateCalls).toHaveLength(1)
 })
+
+it('自定义 Responses 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
+  expect(taskTools(issue, true)).toEqual(['webSearch', 'webExtractor'])
+  expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
+  expect(taskTools('计算平均值', true)).toEqual(['codeInterpreter'])
+  expect(taskTools('不联网计算平均值', true)).toEqual(['calculator'])
+  expect(taskTools('读取 CSV 附件并计算平均值', true)).toEqual(['readFile', 'calculator'])
+  const doc = buildBuiltinDocument('content', false, issue, true)
+  expect(doc.definition.nodes.find((n) => n.id === 'facts')?.config).toMatchObject({
+    tools: ['webSearch', 'webExtractor'],
+  })
+  expect(
+    doc.definition.nodes
+      .filter((n) => n.executor === 'agent' && n.id !== 'facts')
+      .every((n) => agentConfigSchema.parse(n.config).tools.length === 0),
+  ).toBe(true)
+  expect(doc.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
+    evidenceSource: 'facts',
+    rework: { target: 'revision', maxRounds: 2 },
+  })
+  const manual = buildBuiltinDocument(
+    'knowledge',
+    false,
+    { source: 'manual', text: '用户提供的原文', url },
+    true,
+  )
+  expect(manual.definition.nodes.find((n) => n.id === 'read')?.executor).toBe('read-webpage')
+})

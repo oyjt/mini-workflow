@@ -6,14 +6,14 @@ import { webpageUrl } from './webpage.ts'
 const itemSchema = z.object({
   type: z.literal('web_extractor_call'),
   id: z.string().optional(),
-  status: z.string(),
+  status: z.string().optional(),
   goal: z.string().optional(),
   output: z.string().nullish(),
   urls: z.array(z.string()).optional(),
 })
 export interface ExtractedItem {
   id: string
-  status: 'succeeded' | 'failed'
+  status: 'succeeded' | 'returned' | 'failed'
   urls: string[]
   excerpt: string
   truncated: boolean
@@ -23,6 +23,7 @@ export interface ExtractorScope {
   requests: number
   invalid: boolean
   limit: number
+  usage: { search: number | null; extractor: number | null }[]
 }
 const active = new AsyncLocalStorage<ExtractorScope>()
 const supported = new WeakSet<object>()
@@ -36,9 +37,35 @@ export const extractorScope = (limit: number): ExtractorScope => ({
   requests: 0,
   invalid: false,
   limit,
+  usage: [],
 })
 export const withExtractor = <T>(scope: ExtractorScope, fn: () => T): T => active.run(scope, fn)
 const MAX_BODY = 2_000_000
+/** 按供应商真实用量字段，未知不等于零；不从 output 项数推断计费次数。 */
+export function reportedToolCount(
+  body: unknown,
+  name: 'web_search' | 'web_extractor',
+): number | null {
+  const raw = z
+    .object({
+      tool_usage: z
+        .record(z.string(), z.object({ num_requests: z.int().nonnegative() }))
+        .optional(),
+      usage: z
+        .object({
+          x_tools: z.record(z.string(), z.object({ count: z.int().nonnegative() })).optional(),
+        })
+        .optional(),
+    })
+    .safeParse(body).data
+  return raw?.tool_usage?.[name]?.num_requests ?? raw?.usage?.x_tools?.[name]?.count ?? null
+}
+function recordCounts(body: unknown, scope: ExtractorScope, request: number) {
+  scope.usage[request - 1] = {
+    search: reportedToolCount(body, 'web_search'),
+    extractor: reportedToolCount(body, 'web_extractor'),
+  }
+}
 function capture(raw: unknown, scope: ExtractorScope, request: number, index: number) {
   const parsed = itemSchema.safeParse(raw)
   if (!parsed.success) {
@@ -53,7 +80,11 @@ function capture(raw: unknown, scope: ExtractorScope, request: number, index: nu
     return
   }
   const urls: string[] = []
-  for (const url of item.urls ?? []) {
+  for (const url of item.urls?.length
+    ? item.urls
+    : item.goal && /^https?:\/\/[^\s]+$/i.test(item.goal)
+      ? [item.goal]
+      : []) {
     try {
       const clean = webpageUrl(url).href
       if (!urls.includes(clean)) urls.push(clean)
@@ -64,7 +95,14 @@ function capture(raw: unknown, scope: ExtractorScope, request: number, index: nu
   const excerpt = item.output?.trim() ?? ''
   scope.items.push({
     id,
-    status: item.status === 'completed' && excerpt && urls.length ? 'succeeded' : 'failed',
+    status:
+      excerpt && urls.length
+        ? item.status === 'completed'
+          ? 'succeeded'
+          : item.status === undefined
+            ? 'returned'
+            : 'failed'
+        : 'failed',
     urls: urls.slice(0, 8),
     excerpt: excerpt.slice(0, 4000),
     truncated: excerpt.length > 4000 || urls.length > 8,
@@ -132,6 +170,7 @@ function streamFilter(body: ReadableStream<Uint8Array>, scope: ExtractorScope, r
           return // SDK 当前不认识这一 Item；仅从官方完成事件记账，不把它伪装为其他工具。
         }
         if (event.type === 'response.completed' && 'response' in event) {
+          recordCounts(event.response, scope, request)
           const filtered = stripItems(event.response, scope, request)
           const metadata = block.split(/\r?\n/).filter((line) => !line.startsWith('data:'))
           controller.enqueue(
@@ -223,6 +262,8 @@ export const extractorFetch: typeof fetch = async (input, init) => {
       status: response.status,
       headers: outHeaders,
     })
-  const data = stripItems(await boundedJson(response), scope, request)
+  const raw = await boundedJson(response)
+  recordCounts(raw, scope, request)
+  const data = stripItems(raw, scope, request)
   return new Response(JSON.stringify(data), { status: response.status, headers: outHeaders })
 }
