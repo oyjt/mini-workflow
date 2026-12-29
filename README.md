@@ -29,7 +29,7 @@ AI_BASE_URL=https://你的中转站/v1
 AI_API_KEY=你的密钥
 ```
 
-应用只使用官方 `@ai-sdk/anthropic` 的 `createAnthropic(...)(model)` 和 AI SDK ToolLoopAgent。省略 AI_BASE_URL 使用官方默认端点；必须配置服务端 AI_API_KEY。使用 Sub2API 时 AI_BASE_URL 保留其 Anthropic 兼容的基础地址（例如 https://llm.example.com/v1），SDK 发送 /v1/messages；直连千问应使用对应区域 /apps/anthropic/v1 基础地址。SDK 使用 x-api-key，实际中转支持须验证。工作流生成和 Judge 使用结构化输出；供应商若忽略 JSON Schema，返回完整正文后仍须经过严格 Schema、DAG 及证据校验。旧 Responses 推理强度配置不再发送，推理由服务商决定；`AI_MAX_OUTPUT_TOKENS` 是每次调用预算，默认 32768，并非整个工作流总预算。修改配置后重启；API Key 不写入工作流。
+应用只使用官方 `@ai-sdk/anthropic` 的 `createAnthropic(...)(model)` 和 AI SDK ToolLoopAgent。省略 AI_BASE_URL 使用官方默认端点；必须配置服务端 AI_API_KEY。使用 Sub2API 时 AI_BASE_URL 保留其 Anthropic 兼容的基础地址（例如 https://llm.example.com/v1），SDK 发送 /v1/messages；直连千问应使用对应区域 /apps/anthropic/v1 基础地址。SDK 使用 x-api-key，实际中转支持须验证。工作流生成始终严格校验结构、DAG 与工具权限。官方端点使用 SDK 结构化输出；自定义 Anthropic 中转仅对工作流设计使用单次普通文本 JSON，以规避强制 JSON Function Tool 兼容问题。固定类别若模型正常结束但细化不合法，页面明确提示使用可信内置模板草稿，确认后才保存或执行；自由编排、输出截断及服务异常仍拒绝。Agent 与 Judge 原有结构化输出和证据校验不变。旧 Responses 推理强度配置不再发送，推理由服务商决定；`AI_MAX_OUTPUT_TOKENS` 是每次调用预算，默认 32768，并非整个工作流总预算。修改配置后重启；API Key 不写入工作流。
 
 输出预算优先级为节点配置 → 模型配置 → 全局默认。设置 `AI_MODEL_OUTPUT_TOKENS='{"model-a":65536,"model-b":8192}'` 可按服务端登记的模型 ID 设置默认预算；节点高级设置中的 `maxOutputTokens` 可覆盖，留空则继承。将全局变量设为 `auto` 或将模型/节点预算显式设为 `null`，即可交由 SDK / 供应商决定。实际可用上限取决于模型和中转站，请按规格设置；全局是默认值，不是硬性裁剪上限；达到长度上限时不会将截断文本或 JSON 当成成功产物。
 
