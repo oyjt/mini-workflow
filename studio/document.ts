@@ -85,7 +85,7 @@ export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
   if (type === 'approval') return { id, kind: 'approval' }
   const config: NodeDefinition['config'] =
     type === 'agent'
-      ? { prompt: '', maxSteps: 4, allowReadWebpage: false }
+      ? { prompt: '', maxSteps: 4, tools: [] }
       : type === 'verify'
         ? structuredClone(defaultVerifyConfig)
         : type === 'task'
@@ -163,6 +163,8 @@ export function validateAgentBindings(
           'usage',
           'tools',
           'toolResults',
+          'nativeSearch',
+          'evidence',
         ].includes(String(key))
       )
         throw Error('未知 Agent 输出字段：' + binding.name)
@@ -206,6 +208,7 @@ export function validateDocument(input: unknown): ParsedDocument {
     if (m.type === 'agent') {
       const config = agentConfigSchema.parse(n.config ?? {})
       validateAgentBindings(n.id, config, doc.definition.nodes, doc.definition.edges)
+      n.config = config
       if (n.idempotent || n.retry)
         throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
     }

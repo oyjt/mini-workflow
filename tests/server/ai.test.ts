@@ -471,7 +471,7 @@ it('真实 OpenAI Compatible SDK transport 发送严格自定义/模板结构化
       upstream: {},
       signal: new AbortController().signal,
     })
-    expect(searched.nativeSearch).toEqual({ requested: true, count: 2 })
+    expect(searched.nativeSearch).toMatchObject({ requested: true, count: 2, status: 'no_sources' })
     expect(searched.toolResults).toEqual([])
     expect(bodies).toHaveLength(4)
     expect(bodies.slice(0, 2).map((body) => body.max_tokens)).toEqual([32768, 32768])

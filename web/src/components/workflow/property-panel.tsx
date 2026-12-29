@@ -287,18 +287,32 @@ function BusinessConfig({
           <label className="flex items-start gap-2 text-xs">
             <input
               type="checkbox"
-              checked={config.allowReadWebpage}
+              checked={config.tools.includes('readWebpage')}
               disabled={config.role === 'reviewer'}
-              onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  tools: e.target.checked
+                    ? [...config.tools, 'readWebpage']
+                    : config.tools.filter((t) => t !== 'readWebpage'),
+                })
+              }
             />{' '}
             允许读取用户输入的公开网页（只读）
           </label>
           <label className="flex items-start gap-2 text-xs">
             <input
               type="checkbox"
-              checked={config.allowWebSearch}
+              checked={config.tools.includes('webSearch')}
               disabled={config.role === 'reviewer'}
-              onChange={(e) => setConfig({ ...config, allowWebSearch: e.target.checked })}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  tools: e.target.checked
+                    ? [...config.tools, 'webSearch']
+                    : config.tools.filter((t) => t !== 'webSearch'),
+                })
+              }
             />
             启用模型原生联网搜索（服务商须支持）
           </label>
@@ -320,8 +334,7 @@ function BusinessConfig({
               setConfig({
                 ...config,
                 role,
-                allowReadWebpage: role === 'reviewer' ? false : config.allowReadWebpage,
-                allowWebSearch: role === 'reviewer' ? false : config.allowWebSearch,
+                tools: role === 'reviewer' ? [] : config.tools,
               })
             }}
           >

@@ -71,44 +71,77 @@ export const outputFieldSchema = z.strictObject({
 })
 // undefined 继承模型/全局预算，null 显式使用 SDK/Provider 默认。
 export const outputTokenBudgetSchema = z.int().min(128).max(1_000_000).nullable()
-export const agentConfigSchema = z
-  .strictObject({
-    prompt: z.string().max(20000).default(''),
-    role: roleSchema.default('general'),
-    skills: z.array(skillSchema).max(8).default([]),
-    localSkills: z.array(idSchema).max(8).default([]),
-    bindings: z.array(bindingSchema).max(32).default([]),
-    outputFields: z.array(outputFieldSchema).max(12).default([]),
-    revision: z.strictObject({ feedback: z.string().max(4000), previous: z.json() }).optional(),
-    maxOutputTokens: outputTokenBudgetSchema.optional(),
-    systemPrompt: z.string().max(8000).default(''),
-    model: modelIdSchema.optional(),
-    maxSteps: z.int().min(1).max(8).default(4),
-    allowReadWebpage: z.boolean().default(false),
-    allowWebSearch: z.boolean().default(false),
-  })
-  .superRefine((config, ctx) => {
-    for (const [path, names] of [
-      ['bindings', config.bindings.map((b) => b.name)],
-      ['outputFields', config.outputFields.map((f) => f.name)],
-      ['localSkills', config.localSkills],
-    ] as const)
-      if (new Set(names).size !== names.length)
-        ctx.addIssue({ code: 'custom', path: [path], message: '名称不可重复' })
-    if (new Set(config.skills).size !== config.skills.length)
-      ctx.addIssue({ code: 'custom', path: ['skills'], message: '技能不可重复' })
-    if (config.role === 'reviewer' && (config.allowReadWebpage || config.allowWebSearch))
-      ctx.addIssue({
-        code: 'custom',
-        path: [config.allowWebSearch ? 'allowWebSearch' : 'allowReadWebpage'],
-        message: '独立 Reviewer 仅审查已传入的产物，不使用工具',
-      })
-  })
+export const toolNames = ['webSearch', 'readWebpage', 'readFile', 'calculator'] as const
+export const toolNameSchema = z.enum(toolNames)
+export type AgentTool = z.infer<typeof toolNameSchema>
+export const toolLabels: Record<AgentTool, string> = {
+  webSearch: '模型原生搜索',
+  readWebpage: '读取指定公开网页',
+  readFile: '读取本次输入附件',
+  calculator: '确定性计算器',
+}
+
+/** 只读旧定义：仅显式 true 授权；禁止新旧字段混用形成歧义。 */
+function normalizeLegacyTools(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const { allowReadWebpage, allowWebSearch, ...rest } = raw as Record<string, unknown>
+  if (!Object.hasOwn(raw, 'allowReadWebpage') && !Object.hasOwn(raw, 'allowWebSearch')) return raw
+  if (
+    Object.hasOwn(raw, 'tools') ||
+    (allowReadWebpage !== undefined && typeof allowReadWebpage !== 'boolean') ||
+    (allowWebSearch !== undefined && typeof allowWebSearch !== 'boolean')
+  )
+    return raw
+  return {
+    ...rest,
+    tools: [
+      ...(allowWebSearch === true ? ['webSearch'] : []),
+      ...(allowReadWebpage === true ? ['readWebpage'] : []),
+    ],
+  }
+}
+export const agentConfigSchema = z.preprocess(
+  normalizeLegacyTools,
+  z
+    .strictObject({
+      prompt: z.string().max(20000).default(''),
+      role: roleSchema.default('general'),
+      skills: z.array(skillSchema).max(8).default([]),
+      localSkills: z.array(idSchema).max(8).default([]),
+      bindings: z.array(bindingSchema).max(32).default([]),
+      outputFields: z.array(outputFieldSchema).max(12).default([]),
+      revision: z.strictObject({ feedback: z.string().max(4000), previous: z.json() }).optional(),
+      maxOutputTokens: outputTokenBudgetSchema.optional(),
+      systemPrompt: z.string().max(8000).default(''),
+      model: modelIdSchema.optional(),
+      maxSteps: z.int().min(1).max(8).default(4),
+      tools: z.array(toolNameSchema).max(toolNames.length).default([]),
+    })
+    .superRefine((config, ctx) => {
+      for (const [path, names] of [
+        ['bindings', config.bindings.map((b) => b.name)],
+        ['outputFields', config.outputFields.map((f) => f.name)],
+        ['localSkills', config.localSkills],
+      ] as const)
+        if (new Set(names).size !== names.length)
+          ctx.addIssue({ code: 'custom', path: [path], message: '名称不可重复' })
+      if (new Set(config.skills).size !== config.skills.length)
+        ctx.addIssue({ code: 'custom', path: ['skills'], message: '技能不可重复' })
+      if (new Set(config.tools).size !== config.tools.length)
+        ctx.addIssue({ code: 'custom', path: ['tools'], message: '工具不可重复' })
+      if (config.role === 'reviewer' && config.tools.length)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['tools'],
+          message: '独立 Reviewer 仅审查已传入的产物，不使用工具',
+        })
+    }),
+)
 
 /** 联网工具可能计费；禁止自动或手动返工重放含联网权限的 Agent。 */
 export function hasNetworkTools(config: unknown): boolean {
   const parsed = agentConfigSchema.parse(config)
-  return parsed.allowReadWebpage || parsed.allowWebSearch
+  return parsed.tools.includes('readWebpage') || parsed.tools.includes('webSearch')
 }
 
 export const reworkPolicySchema = z.strictObject({

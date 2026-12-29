@@ -121,7 +121,7 @@ export function workflowTemplate(
       if (research && searchEnabled)
         first.definition.config = {
           ...agentConfigSchema.parse(first.definition.config),
-          allowWebSearch: true,
+          tools: ['webSearch'],
         }
       const second = agent(
         'risk',
