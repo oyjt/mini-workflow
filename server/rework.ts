@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { compileGraph } from '../src/graph.ts'
-import { agentConfigSchema, hasNetworkTools, verifyConfigSchema } from '../studio/agent.ts'
+import {
+  agentConfigSchema,
+  hasNetworkTools,
+  modelIdSchema,
+  outputTokenBudgetSchema,
+  verifyConfigSchema,
+} from '../studio/agent.ts'
 import type { NodeRun, WorkflowRun } from '../src/types.ts'
 import { StudioError, type StudioStore } from './storage.ts'
+import { z } from 'zod'
 
 /** 新运行冻结旧图；不修改终态、尝试账本或审批，无循环 DAG。仅复用纯粹的已完成/跳过节点。 */
 export function createRework(
@@ -30,7 +37,15 @@ export function createRework(
     throw new StudioError('该版本已有返工记录，请进入后续版本', 409)
   }
   const round = (previous.rework?.round ?? 0) + 1
-  if (round > Math.min(3, maxRounds)) throw new StudioError('已达到返工次数上限')
+  // 冻结图中的最严格验收策略约束整条谱系，手动请求不能提升限制。
+  const policies = previous.definition.nodes.flatMap((node) => {
+    const config =
+      node.executor === 'verify' ? verifyConfigSchema.safeParse(node.config).data : undefined
+    return config?.rework ? [config.rework.maxRounds] : []
+  })
+  const inheritedLimit = Math.min(3, maxRounds, ...(policies.length ? policies : [2]))
+  if (round > inheritedLimit)
+    throw new StudioError('已达到返工次数上限（初始运行外最多 ' + inheritedLimit + ' 次）')
   const graph = compileGraph(previous.definition)
   const selected = graph.nodes.get(target)
   const manualTargets = ['agent', 'verify', 'task', 'script', 'condition']
@@ -64,7 +79,11 @@ export function createRework(
     if (previous.nodes[id]?.attemptHistory?.some((attempt) => attempt.status === 'uncertain'))
       throw new StudioError('下游存在曾不确定的执行尝试，拒绝重放：' + id)
     const node = graph.nodes.get(id)!
-    if (node.kind === 'approval') continue
+    if (node.kind === 'approval') {
+      if (previous.nodes[id]?.approval || previous.nodes[id]?.status === 'succeeded')
+        throw new StudioError('下游存在已处理审批，不重复审批或自动复用：' + id)
+      continue
+    }
     if (
       !safeExecutors.includes(node.executor ?? '') ||
       (node.executor === 'agent' && hasNetworkTools(node.config)) ||
@@ -96,10 +115,48 @@ export function createRework(
     reused.push(id)
   }
   const definition = structuredClone(previous.definition)
+  const observedSchema = z.object({
+    model: modelIdSchema.optional(),
+    maxOutputTokens: outputTokenBudgetSchema.optional(),
+  })
+  // 冻结已实际使用的模型/每次调用预算；未报告的旧记录继续沿用历史配置和服务端限制。
+  for (const node of definition.nodes) {
+    if (!rerun.has(node.id) || !['agent', 'verify'].includes(node.executor ?? '')) continue
+    if (node.executor === 'verify' && verifyConfigSchema.parse(node.config).mode !== 'judge')
+      continue
+    const last = previous.nodes[node.id]
+    const observed = observedSchema.safeParse(last?.output ?? last?.failure?.detail).data
+    if (!observed) continue
+    const config =
+      node.executor === 'agent'
+        ? agentConfigSchema.parse(node.config)
+        : verifyConfigSchema.parse(node.config)
+    if (
+      'model' in config ||
+      node.executor === 'agent' ||
+      ('mode' in config && config.mode === 'judge')
+    )
+      node.config = {
+        ...config,
+        ...(observed.model && !('model' in config && config.model)
+          ? { model: observed.model }
+          : {}),
+        ...(observed.maxOutputTokens !== undefined
+          ? { maxOutputTokens: observed.maxOutputTokens }
+          : {}),
+      }
+  }
   const def = definition.nodes.find((node) => node.id === target)!
   // 只有真实 Agent 消费反馈。Verify 或纯数据重执行保持原配置，反馈保留在 lineage 作为明确依据。
   if (def.executor === 'agent') {
-    const original = previous.nodes[target]?.output ?? null
+    const old = previous.nodes[target]?.output ?? null
+    const original =
+      old && typeof old === 'object' && !Array.isArray(old) && typeof old.text === 'string'
+        ? {
+            text: old.text,
+            ...(old.structured !== undefined ? { structured: old.structured } : {}),
+          }
+        : old
     if (JSON.stringify(original).length > 64000)
       throw new StudioError('上一版产物超过返工上下文限制')
     def.config = agentConfigSchema.parse({

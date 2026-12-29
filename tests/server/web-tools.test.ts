@@ -43,12 +43,14 @@ describe('模型原生搜索与本地网页安全', () => {
     for (const enabled of [false, true]) {
       const doc = buildBuiltinDocument('research', enabled)
       expect(
-        agentConfigSchema.parse(doc.definition.nodes.find((n) => n.id === 'facts')!.config)
-          .allowWebSearch,
+        agentConfigSchema
+          .parse(doc.definition.nodes.find((n) => n.id === 'facts')!.config)
+          .tools.includes('webSearch'),
       ).toBe(enabled)
       expect(
-        agentConfigSchema.parse(doc.definition.nodes.find((n) => n.id === 'risk')!.config)
-          .allowWebSearch,
+        agentConfigSchema
+          .parse(doc.definition.nodes.find((n) => n.id === 'risk')!.config)
+          .tools.includes('webSearch'),
       ).toBe(false)
     }
   })

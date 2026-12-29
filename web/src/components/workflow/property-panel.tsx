@@ -13,6 +13,10 @@ import {
   skillSchema,
   verifyConfigSchema,
   defaultVerifyConfig,
+  toolNames,
+  toolLabels,
+  type AgentTool,
+  hasNetworkTools,
 } from '../../../../studio/agent.ts'
 import { workflows } from '../../api/client.ts'
 import { useState, useEffect } from 'react'
@@ -191,6 +195,59 @@ function LocalSkillPicker({
     </div>
   )
 }
+function AgentTools({
+  value,
+  onChange,
+  reviewer,
+}: {
+  value: AgentTool[]
+  onChange: (v: AgentTool[]) => void
+  reviewer: boolean
+}) {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof workflows.aiStatus>>>()
+  useEffect(() => {
+    void workflows
+      .aiStatus()
+      .then(setStatus)
+      .catch(() => setStatus(undefined))
+  }, [])
+  const help: Record<AgentTool, string> = {
+    webSearch: status?.webTools?.search
+      ? '连接可以透传，真实调用和来源以实际结果为准。'
+      : '当前连接未配置或不可透传原生搜索；运行将提示，而不会改用模型记忆。',
+    readWebpage: '只读任务指定 URL，或同时授权搜索时读取供应商真实来源，最多两条，保留 SSRF 防护。',
+    readFile: '只读取当前运行 JSON 输入的文本附件，不访问本机路径。',
+    calculator: '有限四则、百分比、求和、平均值和最值；不执行代码。',
+  }
+  return (
+    <fieldset className="space-y-2 rounded-md border p-2">
+      <legend className="px-1 text-xs font-medium">工具权限</legend>
+      {toolNames.map((t) => (
+        <label key={t} className="flex items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            aria-label={toolLabels[t]}
+            checked={value.includes(t)}
+            disabled={reviewer}
+            onChange={(e) =>
+              onChange(e.target.checked ? [...value, t] : value.filter((x) => x !== t))
+            }
+          />
+          <span>
+            <span className="font-medium">{toolLabels[t]}</span>
+            <span className="block text-[11px] text-muted-foreground">{help[t]}</span>
+          </span>
+        </label>
+      ))}
+      {reviewer && (
+        <p className="text-xs text-muted-foreground">
+          独立 Reviewer 只审查已传入产物，不使用工具。
+        </p>
+      )}
+    </fieldset>
+  )
+}
+
 function BusinessConfig({
   node,
   setConfig,
@@ -284,24 +341,16 @@ function BusinessConfig({
               onChange={(e) => setConfig({ ...config, maxSteps: Number(e.target.value) })}
             />
           </label>
-          <label className="flex items-start gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={config.allowReadWebpage}
-              disabled={config.role === 'reviewer'}
-              onChange={(e) => setConfig({ ...config, allowReadWebpage: e.target.checked })}
-            />{' '}
-            允许读取用户输入的公开网页（只读）
-          </label>
-          <label className="flex items-start gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={config.allowWebSearch}
-              disabled={config.role === 'reviewer'}
-              onChange={(e) => setConfig({ ...config, allowWebSearch: e.target.checked })}
-            />
-            启用模型原生联网搜索（服务商须支持）
-          </label>
+          <AgentTools
+            value={config.tools}
+            reviewer={config.role === 'reviewer'}
+            onChange={(tools) => setConfig({ ...config, tools, webpageScope: undefined })}
+          />
+          {config.webpageScope === 'inputOnly' && (
+            <p className="text-xs text-muted-foreground">
+              历史授权只读取任务指定 URL；明确重新选择工具后才采用新来源读取范围。
+            </p>
+          )}
           <p className="text-[11px] text-muted-foreground">
             使用服务端配置模型。真实 Agent 不自动重试，不执行 Shell 或写入文件。
           </p>
@@ -320,8 +369,7 @@ function BusinessConfig({
               setConfig({
                 ...config,
                 role,
-                allowReadWebpage: role === 'reviewer' ? false : config.allowReadWebpage,
-                allowWebSearch: role === 'reviewer' ? false : config.allowWebSearch,
+                tools: role === 'reviewer' ? [] : config.tools,
               })
             }}
           >
@@ -468,6 +516,35 @@ function BusinessConfig({
             ))}
           </select>
         </label>
+        {config.mode === 'judge' && (
+          <label className="block text-xs">
+            事实证据来源（可选，直接上游）
+            <select
+              aria-label="事实证据来源"
+              className={control + ' mt-1'}
+              value={config.evidenceSource ?? ''}
+              onChange={(e) =>
+                setConfig({ ...config, evidenceSource: e.target.value || undefined })
+              }
+            >
+              <option value="">未配置</option>
+              {parents
+                .filter(
+                  (p) =>
+                    p.data.definition.executor === 'agent' &&
+                    hasNetworkTools(p.data.definition.config),
+                )
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.data.meta.title}
+                  </option>
+                ))}
+            </select>
+            <span className="block text-muted-foreground">
+              配置后必须有已读取原文且引用真实来源，否则验收失败。
+            </span>
+          </label>
+        )}
         <label className="block text-xs">
           自动返工目标
           <select

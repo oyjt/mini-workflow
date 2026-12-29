@@ -43,7 +43,10 @@ export function runRoutes(service: StudioService, searchEnabled = false) {
   app.post('/template/:category', async (c) => {
     const category = categorySchema.exclude(['custom']).parse(c.req.param('category'))
     const { input } = z.strictObject({ input: z.json().default(null) }).parse(await c.req.json())
-    return c.json(service.startSnapshot(buildBuiltinDocument(category, searchEnabled), input), 201)
+    return c.json(
+      service.startSnapshot(buildBuiltinDocument(category, searchEnabled, input), input),
+      201,
+    )
   })
   app.post('/draft', async (c) => {
     const { document, input } = z
@@ -52,7 +55,7 @@ export function runRoutes(service: StudioService, searchEnabled = false) {
     return c.json(service.startSnapshot(document, input), 201)
   })
   app.get('/:id', (c) => c.json(service.read(runId.parse(c.req.param('id')))))
-  app.get('/:id/lineage', (c) => c.json(service.lineage(runId.parse(c.req.param('id')))))
+  app.get('/:id/lineage', (c) => c.json(service.lineage(runId.parse(c.req.param('id')), true)))
   app.get('/:id/rework/preview/:target', (c) =>
     c.json(
       service.reworkPreview(runId.parse(c.req.param('id')), idSchema.parse(c.req.param('target'))),

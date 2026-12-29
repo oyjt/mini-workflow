@@ -1,0 +1,301 @@
+import { it, expect } from 'vitest'
+import { MockLanguageModelV4 } from 'ai/test'
+import {
+  buildBuiltinDocument,
+  buildGeneratedDocument,
+  generateWorkflow,
+  executeAgent,
+} from '../../server/ai.ts'
+import { agentConfigSchema } from '../../studio/agent.ts'
+import { taskTools } from '../../studio/templates.ts'
+import { WorkflowEngine } from '../../src/engine.ts'
+import { createRegistry } from '../../server/executors.ts'
+import { StudioStore } from '../../server/storage.ts'
+import { StudioService } from '../../server/service.ts'
+import { executeVerify } from '../../server/verify.ts'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { ExecutorContext } from '../../src/types.ts'
+const usage = {
+  inputTokens: { total: 2, noCache: 2, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 1, text: 1, reasoning: undefined },
+}
+const answer = (text: string) => ({
+  content: [{ type: 'text' as const, text }],
+  finishReason: { unified: 'stop' as const, raw: 'stop' },
+  usage,
+  warnings: [],
+})
+const url = 'https://example.com/news'
+const issue = '请生成一篇有关小米汽车近期公开事实的公众号文章'
+const source = {
+  type: 'source' as const,
+  sourceType: 'url' as const,
+  id: 'source',
+  url,
+  title: '测试材料',
+}
+const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
+  new MockLanguageModelV4({
+    provider: 'mini-workflow.chat',
+    doGenerate: async (options) => {
+      const last = options.prompt.at(-1)
+      const part = last?.role === 'user' && last.content.find((p) => p.type === 'text')
+      const payload = part && part.type === 'text' ? JSON.parse(part.text) : {}
+      const schema =
+        options.responseFormat?.type === 'json'
+          ? (options.responseFormat.schema as { properties?: Record<string, unknown> })
+          : undefined
+      if (schema?.properties?.agents)
+        return answer(
+          JSON.stringify({
+            name: '小米文章流程',
+            agents: payload.template.nodes
+              .filter((n: { meta: { type: string } }) => n.meta.type === 'agent')
+              .map((n: { definition: { id: string }; meta: { title: string } }) => ({
+                id: n.definition.id,
+                title: n.meta.title,
+                prompt: '使用真实材料，不生成未经证实的断言',
+              })),
+          }),
+        )
+      if (schema?.properties?.checks)
+        return answer(
+          JSON.stringify({
+            checks: payload.criteria.map((_: unknown, criterionId: number) => ({
+              criterionId,
+              passed: true,
+              reason: '检查完成',
+              evidence: '测试材料',
+            })),
+          }),
+        )
+      if (JSON.stringify(options.providerOptions ?? {}).includes('enable_search'))
+        return {
+          ...answer('测试材料。模型自己构造 https://fake.example/a'),
+          content: [
+            { type: 'text', text: '测试材料和 https://fake.example/a' },
+            ...(withSource ? [source] : []),
+          ],
+        }
+      return answer(
+        '测试材料：根据已提供资料分析，出处 ' + (revise && payload.revision ? url : articleUrl),
+      )
+    },
+  })
+it('公众号事实工作流真实生成、仅研究节点授权并传递冻结来源；纯润色无网络', async () => {
+  const model = fixture(true)
+  const doc = await generateWorkflow(model, issue)
+  const agents = doc.definition.nodes
+    .filter((n) => n.executor === 'agent')
+    .map((n) => ({ id: n.id, config: agentConfigSchema.parse(n.config) }))
+  expect(agents.find((a) => a.id === 'facts')?.config.tools).toEqual(['webSearch', 'readWebpage'])
+  expect(agents.filter((a) => a.id !== 'facts').every((a) => a.config.tools.length === 0)).toBe(
+    true,
+  )
+  expect(agents.find((a) => a.id === 'revision')?.config.bindings).toContainEqual({
+    name: 'evidence',
+    source: 'upstream',
+    nodeId: 'facts',
+    path: ['evidence'],
+  })
+  expect(doc.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
+    source: 'revision',
+    evidenceSource: 'facts',
+    rework: { target: 'revision', maxRounds: 2 },
+  })
+  expect(taskTools('仅润色小米汽车公众号文稿，不联网')).toEqual([])
+  const pure = buildBuiltinDocument('content', true, '仅润色现有小米汽车文章')
+  expect(pure.definition.nodes.some((n) => n.id === 'facts')).toBe(false)
+  const reads: string[] = []
+  const engine = new WorkflowEngine(
+    createRegistry(model, async (u) => {
+      reads.push(u)
+      return {
+        url: u,
+        title: '测试材料',
+        text: '测试材料为非真实模型测试，具体事实未知',
+        truncated: false,
+      }
+    }),
+  )
+  const run = await engine.execute(engine.createRun(doc.definition, issue))
+  expect(run.status).toBe('succeeded')
+  expect(reads).toEqual([url])
+  expect(run.nodes.facts?.output).toMatchObject({
+    evidence: [{ url, status: 'verified', publishedAt: null }],
+    nativeSearch: { status: 'sources' },
+  })
+  expect(run.nodes.verify?.output).toMatchObject({ passed: true })
+})
+it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验收；未支持的模型真实拒绝', async () => {
+  for (const [model, kind] of [
+    [fixture(false), 'missing_evidence'],
+    [fixture(true, 'https://fake.example/a'), 'format_error'],
+  ] as const) {
+    const engine = new WorkflowEngine(
+      createRegistry(model, async (u) => ({
+        url: u,
+        title: '测试材料',
+        text: '测试材料',
+        truncated: false,
+      })),
+    )
+    const doc = buildBuiltinDocument('content', true, issue)
+    const run = await engine.execute(engine.createRun(doc.definition, issue))
+    expect(run.status).toBe('failed')
+    expect(run.nodes.verify?.failure).toMatchObject({
+      code: 'acceptance_failed',
+      detail: { failureKind: kind },
+    })
+  }
+  const unsupported = new MockLanguageModelV4({ doGenerate: answer('假资料') })
+  const context: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'f',
+    attempt: 1,
+    idempotencyKey: 'r:f',
+    upstream: {},
+    config: { tools: ['webSearch', 'readWebpage'] },
+    input: issue,
+    signal: new AbortController().signal,
+  }
+  await expect(executeAgent(unsupported, context)).rejects.toMatchObject({
+    failure: { code: 'tool_configuration' },
+  })
+  expect(unsupported.doGenerateCalls).toHaveLength(0)
+})
+
+it('事实闭环：已有来源的引用错误仅返工 Writer，缺证据停止；持续失败限两轮', async () => {
+  for (const [model, expected, success] of [
+    [fixture(true, 'https://fake.example/a', true), 2, true],
+    [fixture(false), 1, false],
+    [fixture(true, 'https://fake.example/a'), 3, false],
+  ] as const) {
+    const store = new StudioStore(':memory:')
+    let reads = 0
+    const engine = new WorkflowEngine(
+      createRegistry(model, async (u) => {
+        reads++
+        return { url: u, title: '测试材料', text: '测试材料', truncated: false }
+      }),
+      { store },
+    )
+    const service = new StudioService(store, engine, true)
+    try {
+      const first = service.startSnapshot(buildBuiltinDocument('content', true, issue), issue)
+      for (let i = 0; i < 100; i++) {
+        if (
+          store.list().length === expected &&
+          store.list().every((r) => ['succeeded', 'failed'].includes(r.status))
+        )
+          break
+        await delay(15)
+      }
+      const versions = store.list()
+      expect(versions).toHaveLength(expected)
+      const latest = versions.find((r) => (r.rework?.round ?? 0) === expected - 1)!
+      expect(latest.status).toBe(success ? 'succeeded' : 'failed')
+      expect(reads).toBe(expected === 1 ? 0 : 1)
+      if (expected > 1) expect(latest.nodes.facts?.attempts).toBe(0)
+      if (expected === 3)
+        expect(() => service.rework(latest.id, 'revision', '继续')).toThrow(/上限/)
+      service.recover()
+      await delay(30)
+      expect(store.list()).toHaveLength(expected)
+      expect(store.read(first.id).status).toBe('failed')
+    } finally {
+      store.close()
+    }
+  }
+})
+it('Judge、嵌套 Task/Start 透传附件与未授权 Agent 不发送原始附件', async () => {
+  const input = { task: '任务', attachments: [{ name: 'a.txt', text: 'private-attachment-body' }] }
+  const model = new MockLanguageModelV4({
+    doGenerate: answer(
+      JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '完成', evidence: '任务' }],
+      }),
+    ),
+  })
+  const base: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'j',
+    attempt: 1,
+    idempotencyKey: 'r:j',
+    upstream: { start: { input } },
+    config: { mode: 'judge', criteria: ['完成'], source: 'start' },
+    input,
+    signal: new AbortController().signal,
+  }
+  await executeVerify(base, model)
+  expect(JSON.stringify(model.doGenerateCalls)).not.toContain('private-attachment-body')
+  expect(JSON.stringify(model.doGenerateCalls)).toContain('a.txt')
+  const agent = new MockLanguageModelV4({ doGenerate: answer('完成') })
+  await executeAgent(agent, { ...base, config: {} })
+  expect(JSON.stringify(agent.doGenerateCalls)).not.toContain('private-attachment-body')
+})
+
+it('自由编排实时事实必须具有可审查的研究、撰写与验收边；纯文本不能越权', () => {
+  const nodes = [
+    { id: 'start', type: 'start', title: '开始', prompt: '', tools: [] },
+    {
+      id: 'facts',
+      type: 'agent',
+      title: '研究',
+      prompt: '研究来源',
+      tools: ['webSearch', 'readWebpage'],
+    },
+    { id: 'writer', type: 'agent', title: '撰写', prompt: '撰写', tools: [] },
+    { id: 'verify', type: 'verify', title: '验收', prompt: '', tools: [] },
+    { id: 'end', type: 'end', title: '交付', prompt: '', tools: [] },
+  ]
+  const edges = [
+    { from: 'start', to: 'facts' },
+    { from: 'facts', to: 'writer' },
+    { from: 'facts', to: 'verify' },
+    { from: 'writer', to: 'verify' },
+    { from: 'verify', to: 'end' },
+  ]
+  const plan = { name: '研究', nodes, edges }
+  expect(
+    buildGeneratedDocument(plan, '查找最新产品资料').definition.nodes.find((n) => n.id === 'verify')
+      ?.config,
+  ).toMatchObject({
+    mode: 'judge',
+    evidenceSource: 'facts',
+    source: 'writer',
+    rework: { target: 'writer', maxRounds: 2 },
+  })
+  expect(() =>
+    buildGeneratedDocument(
+      { ...plan, edges: edges.filter((e) => e.from !== 'facts' || e.to !== 'verify') },
+      '查找最新产品资料',
+    ),
+  ).toThrow(/事实型/)
+  expect(() => buildGeneratedDocument(plan, '仅润色文本不联网')).toThrow(/未明确授权/)
+})
+
+it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得权限', () => {
+  const software = buildBuiltinDocument('software', true, '软件开发：查找最新技术文档并规划接口')
+  expect(software.definition.nodes.find((n) => n.id === 'requirements')?.config).toMatchObject({
+    tools: ['webSearch', 'readWebpage'],
+  })
+  expect(software.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
+    evidenceSource: 'requirements',
+    source: 'testing',
+    rework: { target: 'testing', maxRounds: 2 },
+  })
+  const review = buildBuiltinDocument('review', false, {
+    task: '代码审查附件',
+    attachments: [{ name: 'main.ts', text: 'const n=1' }],
+  })
+  expect(review.definition.nodes.find((n) => n.id === 'materials')?.config).toMatchObject({
+    tools: ['readFile'],
+  })
+  expect(review.definition.nodes.find((n) => n.id === 'correctness')?.config).toMatchObject({
+    tools: [],
+  })
+  expect(review.definition.nodes.find((n) => n.id === 'security')?.config).toMatchObject({
+    tools: [],
+  })
+})

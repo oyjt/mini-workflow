@@ -85,7 +85,7 @@ export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
   if (type === 'approval') return { id, kind: 'approval' }
   const config: NodeDefinition['config'] =
     type === 'agent'
-      ? { prompt: '', maxSteps: 4, allowReadWebpage: false }
+      ? { prompt: '', maxSteps: 4, tools: [] }
       : type === 'verify'
         ? structuredClone(defaultVerifyConfig)
         : type === 'task'
@@ -163,6 +163,9 @@ export function validateAgentBindings(
           'usage',
           'tools',
           'toolResults',
+          'nativeSearch',
+          'maxOutputTokens',
+          'evidence',
         ].includes(String(key))
       )
         throw Error('未知 Agent 输出字段：' + binding.name)
@@ -206,6 +209,7 @@ export function validateDocument(input: unknown): ParsedDocument {
     if (m.type === 'agent') {
       const config = agentConfigSchema.parse(n.config ?? {})
       validateAgentBindings(n.id, config, doc.definition.nodes, doc.definition.edges)
+      n.config = config
       if (n.idempotent || n.retry)
         throw Error('真实 Agent 不允许配置自动重试，避免重复计费及工具调用')
     }
@@ -218,6 +222,16 @@ export function validateDocument(input: unknown): ParsedDocument {
         throw Error('验收来源必须是直接上游节点：' + n.id)
       if (!doc.definition.edges.some((e) => e.to === n.id))
         throw Error('验收节点必须连接待核验产物')
+      if (config.mode === 'judge' && config.evidenceSource) {
+        const evidence = doc.definition.nodes.find((n) => n.id === config.evidenceSource)
+        if (
+          !evidence ||
+          evidence.executor !== 'agent' ||
+          !hasNetworkTools(evidence.config) ||
+          !doc.definition.edges.some((e) => e.from === evidence.id && e.to === n.id)
+        )
+          throw Error('证据来源必须是已授权网络工具的直接上游 Agent：' + n.id)
+      }
       if (config.rework) {
         const target = doc.definition.nodes.find((node) => node.id === config.rework!.target)
         if (

@@ -35,6 +35,7 @@ import {
 import { workflows } from '../api/client.ts'
 import { copyDocument } from '../lib/import-export.ts'
 import { validateDocument } from '../../../studio/document.ts'
+import { agentConfigSchema, toolLabels } from '../../../studio/agent.ts'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
 import { RunLogPanel } from '../components/workflow/run-log-panel.tsx'
 import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
@@ -139,6 +140,23 @@ function VerificationView({ value }: { value: unknown }) {
           {report.passed ? '通过' : '未通过'}
         </span>
       </div>
+      {value !== null &&
+        value !== undefined &&
+        typeof value === 'object' &&
+        'failureKind' in value &&
+        typeof value.failureKind === 'string' && (
+          <p className="rounded bg-muted p-2 text-xs">
+            {(
+              {
+                missing_evidence: '缺少已读取原文：补充资料或配置访问，不自动返工。',
+                invalid_evidence: '无法安全核验证据：补充资料，不自动返工。',
+                format_error: '引用格式或来源不符合：可利用已有证据有限返工。',
+                content_quality: '内容质量未通过，可按配置有限返工。',
+                requirement_mismatch: '不符合任务验收要求。',
+              } as Record<string, string>
+            )[value.failureKind] ?? '验收未通过'}
+          </p>
+        )}
       {report.checks.map((check, index) => (
         <div key={index} className="border-t pt-2 text-xs">
           <p className="font-medium">
@@ -155,16 +173,101 @@ function VerificationView({ value }: { value: unknown }) {
     </section>
   )
 }
-function ToolResultView({ value }: { value: unknown }) {
+const evidenceViewSchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  publishedAt: z.string().nullable(),
+  fetchedAt: z.string(),
+  summary: z.string(),
+  status: z.enum(['verified', 'unverified']),
+})
+const resultViewSchema = z.object({
+  name: z.string(),
+  status: z.string(),
+  error: z.string().optional(),
+  output: z.unknown().optional(),
+})
+function ToolResultView({ value, config }: { value: unknown; config?: unknown }) {
+  const data = z
+    .object({
+      toolResults: z.array(resultViewSchema).optional(),
+      evidence: z.array(evidenceViewSchema).optional(),
+      nativeSearch: z
+        .object({ count: z.number().nullable(), status: z.string().optional() })
+        .optional(),
+    })
+    .safeParse(value).data
+  const allowed = config !== undefined ? agentConfigSchema.safeParse(config).data?.tools : undefined
   if (
-    !value ||
-    typeof value !== 'object' ||
-    !('toolResults' in value) ||
-    !Array.isArray(value.toolResults) ||
-    !value.toolResults.length
+    !data?.toolResults?.length &&
+    !data?.evidence?.length &&
+    !data?.nativeSearch &&
+    !allowed?.length
   )
     return null
-  return <JsonView title="实际工具调用与结果" value={value.toolResults} />
+  const status: Record<string, string> = {
+    sources: '实际返回来源',
+    no_sources: '搜索调用已报告，但未获得来源',
+    not_called: '服务商报告未调用',
+    unknown: '服务商未报告实际调用',
+  }
+  return (
+    <section className="space-y-2 rounded-lg border p-3 text-xs" aria-label="实际工具与证据">
+      <h3 className="font-semibold">实际工具与证据</h3>
+      {allowed?.length ? (
+        <p className="text-muted-foreground">
+          授权：{allowed.map((t) => toolLabels[t]).join('、')}
+        </p>
+      ) : null}
+      {data?.nativeSearch && (
+        <p>
+          原生搜索：{status[data.nativeSearch.status ?? 'unknown'] ?? '实际状态未知'} ·{' '}
+          {data.nativeSearch.count === null ? '次数未知' : data.nativeSearch.count + ' 次'}
+        </p>
+      )}
+      {!data?.toolResults?.length && !data?.nativeSearch && (
+        <p className="text-muted-foreground">未记录实际工具调用</p>
+      )}
+      {data?.toolResults?.map((tool, i) => (
+        <div key={i} className="rounded border p-2 space-y-1">
+          <p>
+            {tool.name} ·{' '}
+            {tool.status === 'succeeded' ? '成功' : tool.status === 'failed' ? '失败' : '未知'}
+          </p>
+          {tool.error && <p className="text-destructive">{tool.error}</p>}
+          {tool.output !== null &&
+            tool.output !== undefined &&
+            typeof tool.output === 'object' &&
+            'title' in tool.output &&
+            typeof tool.output.title === 'string' && (
+              <p className="text-muted-foreground">{tool.output.title}</p>
+            )}
+          {tool.output !== null &&
+            tool.output !== undefined &&
+            typeof tool.output === 'object' &&
+            'result' in tool.output &&
+            typeof tool.output.result === 'number' && <p>结果：{tool.output.result}</p>}
+          {tool.output !== null &&
+            tool.output !== undefined &&
+            typeof tool.output === 'object' &&
+            'name' in tool.output &&
+            typeof tool.output.name === 'string' && <p>附件：{tool.output.name}</p>}
+        </div>
+      ))}
+      {data?.evidence?.map((item) => (
+        <details key={item.url} className="rounded border p-2">
+          <summary className="cursor-pointer font-medium">
+            {item.title} · {item.status === 'verified' ? '原文已读取' : '未核验原文'}
+          </summary>
+          <p className="break-all text-muted-foreground">{item.url}</p>
+          <p>
+            发布日期：{item.publishedAt ?? '未知'}；获取时间：{item.fetchedAt}
+          </p>
+          <p className="break-words whitespace-pre-wrap mt-1">{item.summary.slice(0, 4000)}</p>
+        </details>
+      ))}
+    </section>
+  )
 }
 function OutputView({
   title,
@@ -614,7 +717,10 @@ function RunDetailContent() {
                       : Clock
                 const isCollapsed = collapsed.includes(node.id)
                 const duration = nodeDuration(node)
-                const tokens = reportUsage(node.output ?? node.failure?.detail)?.totalTokens
+                const tokens =
+                  node.attempts > 0
+                    ? reportUsage(node.output ?? node.failure?.detail)?.totalTokens
+                    : undefined
                 const upstream = Object.entries(node.input?.upstream ?? {})
                   .filter(([, output]) => output !== node.input?.input)
                   .slice(0, 2)
@@ -786,7 +892,18 @@ function RunDetailContent() {
                 查看返工记录
               </Button>
               {children.length > 1 && (
-                <p className="text-xs text-muted-foreground">完整谱系 {children.length} 个版本</p>
+                <p className="text-xs text-muted-foreground">
+                  完整谱系 {children.length} 个版本 · 已报告 Token 合计{' '}
+                  {children.some(
+                    (c) => c.usage?.totalTokens !== null && c.usage?.totalTokens !== undefined,
+                  )
+                    ? children
+                        .reduce((sum, c) => sum + (c.usage?.totalTokens ?? 0), 0)
+                        .toLocaleString()
+                    : '未知'}
+                  {children.some((c) => !c.usage || c.usage.partial) ? '（部分未知）' : ''}
+                  （不是硬预算）
+                </p>
               )}
               {children
                 .filter((child) => child.id !== id)
@@ -997,7 +1114,10 @@ function RunDetailContent() {
                 value={node.output}
                 verification={def.executor === 'verify'}
               />
-              <ToolResultView value={node.output ?? node.failure?.detail} />
+              <ToolResultView
+                value={node.output ?? node.failure?.detail}
+                config={def?.executor === 'agent' ? def.config : undefined}
+              />
               {node.failure?.detail &&
                 typeof node.failure.detail === 'object' &&
                 'model' in node.failure.detail && (

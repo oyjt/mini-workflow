@@ -12,6 +12,7 @@ import {
   type RunSummaryQuery,
 } from '../../../studio/run-summary.ts'
 import { request } from './client.ts'
+import { usageSchema } from '../../../studio/run-usage.ts'
 export const runSchema = z.custom<WorkflowRun>(
   (value) =>
     typeof value === 'object' &&
@@ -40,6 +41,7 @@ const lineageSchema = z.object({
   round: z.number(),
   target: z.string().nullable(),
   allowed: z.boolean(),
+  usage: usageSchema.extend({ partial: z.boolean(), attempts: z.number() }).optional(),
 })
 const deletePreviewSchema = z.object({ records: z.array(lineageSchema), allowed: z.boolean() })
 const reworkPreviewSchema = z.object({

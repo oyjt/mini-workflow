@@ -8,6 +8,9 @@ import { z } from 'zod'
 import { isRunTerminal } from '../src/state.ts'
 import { type ParsedDocument, validateDocument } from '../studio/document.ts'
 import { createRework } from './rework.ts'
+import { hasAttachments } from '../studio/tool-input.ts'
+import { attachmentInput } from './tools.ts'
+import { runUsage } from '../studio/run-usage.ts'
 
 /** 服务只协调入口与生命周期，所有运行迁移经过 Core。 */
 export class StudioService {
@@ -35,6 +38,7 @@ export class StudioService {
   /** 内置模板和 AI 草稿直接冻结运行，不污染用户保存的工作流。 */
   startSnapshot(document: ParsedDocument, input: JsonValue): WorkflowRun {
     const doc = validateDocument(document)
+    if (hasAttachments(input)) attachmentInput(input)
     if (
       doc.definition.nodes.some(
         (n) =>
@@ -67,7 +71,7 @@ export class StudioService {
     })
   }
   /** 只读关联记录预览；真正删除仍由原事务重新检查全部条件。 */
-  lineage(id: string) {
+  lineage(id: string, includeUsage = false) {
     const run = this.read(id)
     const root = run.rework?.rootId ?? run.id
     return this.store.lineageRows(root).map((item) => ({
@@ -76,6 +80,7 @@ export class StudioService {
       round: item.round,
       target: item.target,
       allowed: isRunTerminal(item.status) && !this.active.has(item.id) && !item.uncertain,
+      ...(includeUsage ? { usage: runUsage(this.read(item.id)) } : {}),
     }))
   }
   runSummaryPage(query: Parameters<StudioStore['runSummaryPage']>[0]) {
@@ -161,7 +166,14 @@ export class StudioService {
     return this.launch(child.id)
   }
   private autoRework(run: WorkflowRun) {
-    if (run.status !== 'failed') return
+    if (
+      run.status !== 'failed' ||
+      run.cancelRequested ||
+      Object.values(run.nodes).some(
+        (n) => n.status === 'failed' && n.failure?.code !== 'acceptance_failed',
+      )
+    )
+      return
     // 仅真实验收不通过触发已由用户配置的返工；协议错误、模型错误、未知副作用均不会自动触发。
     for (const node of run.definition.nodes) {
       if (node.executor !== 'verify' || run.nodes[node.id]?.failure?.code !== 'acceptance_failed')
@@ -174,8 +186,38 @@ export class StudioService {
       )
         continue
       const detail = run.nodes[node.id]?.failure?.detail
+      if (
+        detail &&
+        typeof detail === 'object' &&
+        !Array.isArray(detail) &&
+        (detail.failureKind === 'missing_evidence' || detail.failureKind === 'invalid_evidence')
+      )
+        continue
+      const report = z
+        .object({
+          checks: z.array(
+            z.object({
+              criterion: z.string(),
+              passed: z.boolean(),
+              reason: z.string(),
+              evidence: z.string(),
+            }),
+          ),
+        })
+        .safeParse(detail).data
+      // 反馈只保留实际不通过项和必要证据，不把整份报告/上游长文复制进 Writer。
+      const failures = report?.checks
+        .filter((c) => !c.passed)
+        .map(
+          (c) =>
+            c.criterion +
+            '：' +
+            c.reason +
+            (c.evidence ? '（证据：' + c.evidence.slice(0, 300) + '）' : ''),
+        )
       const feedback =
-        '验收未通过，请依据下列真实逐项报告改进：' + JSON.stringify(detail).slice(0, 3800)
+        '验收未通过，请根据实际失败项改进：' +
+        (failures?.join('\n') || '请核对原始验收标准').slice(0, 3800)
       try {
         this.rework(run.id, policy.target, feedback, true, policy.maxRounds)
       } catch (error) {
