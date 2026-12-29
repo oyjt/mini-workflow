@@ -78,7 +78,8 @@ export const workflows = {
           .object({
             search: z.boolean(),
             fetch: z.literal('local'),
-            nativeFetch: z.enum(['documented', 'unavailable']).optional(),
+            provider: z.literal('tavily').optional(),
+            access: z.enum(['key', 'keyless']).optional(),
           })
           .optional(),
       }),

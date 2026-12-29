@@ -165,6 +165,7 @@ export function validateAgentBindings(
           'tools',
           'toolResults',
           'nativeSearch',
+          'network',
           'maxOutputTokens',
           'evidence',
         ].includes(String(key))
@@ -247,7 +248,8 @@ export function validateDocument(input: unknown): ParsedDocument {
         throw Error('验收节点不自动重试，Judge 不可声明幂等')
     }
     if (m.type === 'demo-agent') legacyDemoAgentConfigSchema.parse(n.config ?? {})
-    if (m.type === 'read-webpage') z.strictObject({}).parse(n.config ?? {})
+    if (m.type === 'read-webpage')
+      z.strictObject({ manualOnly: z.literal(true).optional() }).parse(n.config ?? {})
     if (m.type === 'script') scriptConfigSchema.parse(n.config ?? {})
     if (m.type === 'task' && n.executor === 'task') taskConfigSchema.parse(n.config ?? {})
   }

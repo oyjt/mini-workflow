@@ -240,7 +240,7 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功', { timeout: 15000 })
   await expect(
-    page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
+    page.getByText('测试文章：基于提供资料。来源 https://example.com/article', { exact: true }),
   ).toBeVisible()
   await page.locator('[data-node-id=verify]').click()
   await expect(page.getByLabel('验收结果')).toContainText('通过')
@@ -248,7 +248,7 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
   await expect(page.getByText('实际 Token Usage 汇总')).toBeVisible()
   await page.reload()
   await expect(
-    page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
+    page.getByText('测试文章：基于提供资料。来源 https://example.com/article', { exact: true }),
   ).toBeVisible()
 })
 
@@ -263,6 +263,7 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   const url = page.url()
   await node(page, 'verify').click()
+  await page.getByLabel('验收方式').selectOption('assert')
   await page.getByText('高级 JSON 配置', { exact: true }).click()
   const list = page.getByLabel('断言列表 (JSON)')
   await list.fill(JSON.stringify([{ label: '必须有缺失字段', path: ['missing'], op: 'exists' }]))
@@ -384,13 +385,13 @@ test('任务首页六类模板直接执行、三视图及批量删除', async ({
   expect(await (await request.get('/api/workflows')).json()).toHaveLength(docs.length)
   await expect(page.getByRole('heading', { name: '执行时间线' })).toBeVisible()
   await expect(
-    page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
+    page.getByText('测试文章：基于提供资料。来源 https://example.com/article', { exact: true }),
   ).toBeVisible()
   await expect(page.getByText('总 Token', { exact: true })).toBeVisible()
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await screenshot(page, '06-timeline-result')
   await page.getByRole('button', { name: '原始输出 (JSON)', exact: true }).click()
-  await expect(page.locator('main aside pre').filter({ hasText: '示例文章总结' })).toBeVisible()
+  await expect(page.locator('main aside pre').filter({ hasText: '测试文章' })).toBeVisible()
   await screenshot(page, 'v1-run-json')
   await page.getByRole('button', { name: '预览 (Markdown)', exact: true }).click()
   await page.getByRole('button', { name: 'DAG 流程' }).click()
@@ -398,7 +399,7 @@ test('任务首页六类模板直接执行、三视图及批量删除', async ({
   await screenshot(page, '07-dag')
   await page.getByRole('button', { name: '运行结果' }).click()
   await expect(
-    page.getByText('示例文章总结：DAG 节点在依赖满足时运行。', { exact: true }),
+    page.getByText('测试文章：基于提供资料。来源 https://example.com/article', { exact: true }),
   ).toBeVisible()
   const observer = await context.newPage()
   await observer.goto('/runs/' + id)

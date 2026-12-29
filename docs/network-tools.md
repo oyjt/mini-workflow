@@ -1,21 +1,22 @@
-# 联网工具、Anthropic Messages 与代理边界
+# Tavily 联网工具与安全边界
 
-项目统一使用 `@ai-sdk/anthropic@4.0.129`（`ai@7.1.20`）及官方 ToolLoopAgent，移除 OpenAI Responses、Chat Completions 和自定义 extractor transport，不增加独立搜索服务。配置 AI_MODEL、AI_API_KEY、可选 AI_BASE_URL。标准 Anthropic 基础 URL 如 `https://api.anthropic.com/v1`；Sub2API 的 Anthropic 兼容端点则用其基础地址（通常以 /v1 结尾），SDK 实际发送 POST /v1/messages，x-api-key 与 anthropic-version。直连千问官方文档的 /apps/anthropic 路径配置为 /apps/anthropic/v1（SDK 添加 /messages）。
+模型仍通过官方 `@ai-sdk/anthropic` / ToolLoopAgent 使用 Anthropic Messages（`AI_MODEL`、`AI_API_KEY`、可选 `AI_BASE_URL`）。联网完全独立于模型供应商：无需中转站透传原生工具，不再发送 Anthropic web_search/web_fetch 或客户端计费标识。
 
-千问公开文档明确 DeepSeek V4.1 Flash 1214 支持 Anthropic 网页抓取，调用须同时启用搜索；对已配置自定义端点的联网调用在 system 独立块加入文档规定的 `x-anthropic-billing-header: cc_entrypoint=cli;`。不将该标识发到官方 Anthropic 端点。工具类型使用 SDK 对应的稳定版本，千问按工具名称类别识别。真实中转可否透传、鉴权以及实际收费需验证，未进行付费实测。
+可选服务端环境变量：
 
-| 工具 | 实际协议/约束 |
-|---|---|
-| webSearch | `anthropic.tools.webSearch_20250305`，明确限制 max_uses，实际 server_tool_use 和 web_search_tool_result；URL 元数据仅未核验线索 |
-| webFetch | `anthropic.tools.webFetch_20250910`，同时授权搜索，max_uses、max_content_tokens；匹配实际 server_tool_use 与 web_fetch_tool_result，文本正文、来源和失败记录；单一来源未本地截断的实际摘录可核验对应事实，不宣称核验全文 |
-| readWebpage | 保留本地 SSRF、DNS、固定连接、跳转验证、超时、取消、响应及内容上限；仅指定公开 URL 或同时授权搜索时的真实来源最多两条 |
-| readFile | 仅显式当前运行文本，不访问宿主文件系统，不跨运行；原生联网不传入用户附件 |
-| calculator | 确定性有限数值运算，不执行代码 |
+```dotenv
+# 不填写则使用 Tavily 官方免密访问，免费且有限流；填写密钥则可能消耗额度。
+TAVILY_API_KEY=
+```
 
-旧 `webExtractor` 经工具配置解析等价映射 `webFetch`，不新增 webSearch 权限、不编辑数据库及历史快照。旧 `codeInterpreter` 保留只读识别，运行明确拒绝；必须用户选择 calculator，不能自动升级权限。历史 web_extractor 回执只读用于原有证据记录。
+重启服务。设置页仅显示访问模式，不读取或显示密钥。用户明确授权节点后才联网；普通问答、润色、独立 Reviewer 不默认联网。
 
-真实用量优先读取 `usage.server_tool_use.web_search_requests` / `web_fetch_requests`（不报告即未知）；与实际工具调用数分开，不以模型正文、计数或搜索摘要替代真实抓取结果。工具出错或未返回实际成功证据不得自动降级至模型记忆。不能证明供应商内部单次执行成本，保留已有步数、输出预算、有限工具调用、失败停止及审批、返工冻结、不盲目重放机制。
+- `webSearch`：固定官方 HTTPS POST /search，basic 一次检索、最多三条结果，搜索摘要仅线索。
+- `webFetch`：固定 POST /extract，最多两条真实来源；明确指定网址时直接 Extract，不重复 Search。服务端按顺序预取并把真实摘录传给模型，不依赖模型主动发工具调用。
+- 只发送任务的公开主题或指定 URL，不发送模型生成查询、上游产物、附件正文或凭据。固定端点不跟随重定向；每次 20 秒截止，1 MB 响应上限，继承取消信号，无自动重试。
+- URL 使用既有公网语法、标准端口、内网/保留 IP 字面量检查，拒绝包含凭据的 URL。提取只接受用户指定或搜索实际返回的 URL，返回 URL 必须与请求匹配。Tavily 在其网络环境执行抓取，本机不会直连目标，不受本机 Fake-IP DNS 影响；无法独立观察供应商内部 DNS/重定向和抓取隔离，因此不声称验证这些内部行为。旧本地 readWebpage/网页节点保持原 DNS 固定连接、跳转验证和 SSRF 防护，不混用 Tavily。
+- 提取单一实际 URL 的非空正文，最多保存 4000 字符，并标明截取。仅实际回执与证据内容严格一致的摘录进入 Verify，不能宣称全文核验或全部事实获证；空/失败/不匹配的回执无证据。部分结果不得冒充其他来源。请求次数与回执持久化；通过 include_usage 请求供应商报告 credits；未报告或失败未取得真实回执时为未知，不用请求次数冒充收费额。
+- 旧模型原生联网权限、旧 `webExtractor` 只读识别，不自动授权 Tavily。已有工作流在属性面板明确重新授权（或重新生成），保存后创建新运行。历史快照不修改；无新授权的旧待执行联网运行安全拒绝。成功节点不重复执行，返工只复用先前证据，不重放联网。
+- 原文提取失败可从网页分析页选择粘贴正文，明确新建手动原文模板运行，用户原文不等于独立联网核验，手动模板拒绝 URL 读取；不静默回退，不伪造证据。旧本地网页、附件和确定性计算器保留其原权限。
 
-本地 Fake-IP 198.18.0.0/15 等保留地址仍拒绝，禁止关闭 SSRF。远程抓取发生在供应商环境，不保证用户实际中转可以获取受限网页；保留独立的本地公开读取与手工粘贴原文（注明未独立联网核验）。未经明确授权不调用付费模型。真实调用和浏览器协议测试均使用本地测试服务器，非实际互联网检索。
-
-参考：[千问网页抓取](https://platform.qianwenai.com/docs/developer-guides/tool-calling/web-scraping)、[千问原生联网搜索](https://platform.qianwenai.com/docs/developer-guides/tool-calling/web-search)、[AI SDK Anthropic Provider](https://ai-sdk.dev/providers/ai-sdk-providers/anthropic)。
+参考：[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)、[Keyless](https://docs.tavily.com/documentation/keyless)。本轮未使用付费模型或真实密钥。

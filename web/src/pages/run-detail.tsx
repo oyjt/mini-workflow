@@ -192,6 +192,15 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
     .object({
       toolResults: z.array(resultViewSchema).optional(),
       evidence: z.array(evidenceViewSchema).optional(),
+      network: z
+        .object({
+          provider: z.literal('tavily'),
+          searchRequests: z.number(),
+          extractRequests: z.number(),
+          searchCredits: z.number().nullable().optional(),
+          extractCredits: z.number().nullable().optional(),
+        })
+        .optional(),
       nativeSearch: z
         .object({
           count: z.number().nullable(),
@@ -209,6 +218,7 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
     !data?.toolResults?.length &&
     !data?.evidence?.length &&
     !data?.nativeSearch &&
+    !data?.network &&
     !allowed?.length
   )
     return null
@@ -226,9 +236,19 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
           授权：{allowed.map((t) => toolLabels[t]).join('、')}
         </p>
       ) : null}
+      {data?.network && (
+        <p>
+          Tavily · 搜索请求 {data.network.searchRequests} 次 · 提取请求{' '}
+          {data.network.extractRequests} 次 · 搜索 credits{' '}
+          {data.network.searchRequests ? (data.network.searchCredits ?? '未知') : '未请求'} · 提取
+          credits{' '}
+          {data.network.extractRequests ? (data.network.extractCredits ?? '未知') : '未请求'}
+          （未执行的请求不计）
+        </p>
+      )}
       {data?.nativeSearch && (
         <p>
-          原生搜索：{status[data.nativeSearch.status ?? 'unknown'] ?? '实际状态未知'} ·{' '}
+          历史原生搜索：{status[data.nativeSearch.status ?? 'unknown'] ?? '实际状态未知'} ·{' '}
           {data.nativeSearch.count === null ? '次数未知' : data.nativeSearch.count + ' 次'}
           {data.nativeSearch.observedCalls !== undefined
             ? ' · 实际收到 ' + data.nativeSearch.observedCalls + ' 条调用记录'
@@ -237,14 +257,14 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
       )}
       {data?.nativeExtraction && (
         <p>
-          远程提取：
+          历史远程提取：
           {data.nativeExtraction.count === null
             ? '次数未知'
             : data.nativeExtraction.count + ' 次'}{' '}
           · {data.nativeExtraction.observedItems} 条实际返回记录
         </p>
       )}
-      {!data?.toolResults?.length && !data?.nativeSearch && (
+      {!data?.toolResults?.length && !data?.nativeSearch && !data?.network && (
         <p className="text-muted-foreground">未记录实际工具调用</p>
       )}
       {data?.toolResults?.map((tool, i) => (
@@ -281,13 +301,18 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
           {['web_extractor', 'web_fetch'].includes(tool.name) &&
             (() => {
               const item = z
-                .object({ urls: z.array(z.string()), excerpt: z.string(), truncated: z.boolean() })
+                .object({
+                  urls: z.array(z.string()),
+                  excerpt: z.string(),
+                  truncated: z.boolean(),
+                  shortened: z.boolean().optional(),
+                })
                 .safeParse(tool.output).data
               return (
                 item && (
                   <details>
                     <summary className="cursor-pointer">
-                      实际远程摘录{item.truncated ? '（已截断）' : ''}
+                      实际远程摘录{item.truncated || item.shortened ? '（已截取部分正文）' : ''}
                     </summary>
                     <p className="break-all whitespace-pre-wrap">{item.urls.join('\n')}</p>
                     <p className="whitespace-pre-wrap break-words">{item.excerpt}</p>
@@ -409,7 +434,7 @@ function OutputView({
         typeof value.nativeSearch === 'object' &&
         'count' in value.nativeSearch && (
           <p className="text-xs text-muted-foreground">
-            模型原生联网：
+            历史模型原生联网：
             {typeof value.nativeSearch.count === 'number'
               ? value.nativeSearch.count + ' 次搜索'
               : '已请求，服务商未报告完整搜索次数'}
@@ -532,6 +557,15 @@ function RunDetailContent() {
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
   const verification = verificationSummary(run)
+  const tavilyArticleFailed =
+    run.status === 'failed' &&
+    run.nodes.read?.status === 'failed' &&
+    run.definition.nodes.some(
+      (n) =>
+        n.id === 'read' &&
+        n.executor === 'agent' &&
+        agentConfigSchema.safeParse(n.config).data?.webProvider === 'tavily',
+    )
   const webpageFailed =
     run.status === 'failed' &&
     run.definition.nodes.some(
@@ -557,7 +591,7 @@ function RunDetailContent() {
           <ArrowLeft size={16} />
         </Link>
         <h1 className="text-base font-semibold">运行详情</h1>
-        {webpageFailed && (
+        {(webpageFailed || tavilyArticleFailed) && (
           <Button variant="outline" size="sm" onClick={() => setFallback(true)}>
             粘贴原文重试
           </Button>
@@ -1314,7 +1348,7 @@ function RunDetailContent() {
       </div>
       {fallback && (
         <TaskInputDialog
-          title={doc.name}
+          title={tavilyArticleFailed ? '使用网页分析模板处理手动原文（新运行）' : doc.name}
           open={fallback}
           onOpenChange={setFallback}
           webpage
@@ -1322,7 +1356,9 @@ function RunDetailContent() {
           initialUrl={urlText ?? ''}
           initialTask={typeof run.input === 'string' && rawInput !== urlText ? run.input : ''}
           onRun={async (input) => {
-            const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), input)
+            const next = tavilyArticleFailed
+              ? await runs.startTemplate('knowledge', input)
+              : await runs.startDraft(validateDocument({ ...doc, version: 0 }), input)
             navigate('/runs/' + next.id)
           }}
         />

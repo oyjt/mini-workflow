@@ -106,7 +106,7 @@ test('多 Verify 不提前显示整体通过，审批后 Judge 协议异常且�
   await expect(page.getByTestId('verification-progress')).toContainText('1/2')
 })
 
-test('网页分析网址与手动原文入口、Fake-IP拒绝及独立降级运行', async ({ page, request }) => {
+test('网页分析网址与手动原文入口、Tavily 提取失败及独立降级运行', async ({ page, request }) => {
   await page.goto('/')
   const card = page.locator('article').filter({ hasText: '网页分析' })
   await card.getByRole('button', { name: '运行', exact: true }).click()
@@ -117,8 +117,8 @@ test('网页分析网址与手动原文入口、Fake-IP拒绝及独立降级运�
   const failedId = page.url().split('/').at(-1)!
   const old = (await (await request.get('/api/runs/' + failedId)).json()) as WorkflowRun
   await page.locator('[data-node-id=read]').click()
-  await expect(page.locator('main aside')).toContainText('Fake-IP')
-  await capture(page, 'p0-c-fake-ip')
+  await expect(page.locator('main aside')).toContainText('Tavily 未能读取')
+  await capture(page, 'tavily-extract-failed')
   await page.getByRole('button', { name: '粘贴原文重试' }).click()
   await expect(
     page.getByText('用户提供原文，未独立联网验证。不会请求来源 URL 或自动启用搜索。'),

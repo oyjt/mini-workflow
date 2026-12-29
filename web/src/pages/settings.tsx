@@ -69,12 +69,12 @@ export function Settings() {
             </h2>
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <dt>搜索</dt>
-              <dd>{status.webTools?.search ? '可启用模型原生搜索' : '当前连接不可透传'}</dd>
-              <dt>原生网页抓取</dt>
+              <dd>Tavily Search</dd>
+              <dt>网页提取</dt>
+              <dd>Tavily Extract</dd>
+              <dt>访问方式</dt>
               <dd>
-                {status.webTools?.nativeFetch === 'documented'
-                  ? '公开协议可尝试，实际中转待验证'
-                  : '当前未配置 Messages 连接'}
+                {status.webTools?.access === 'key' ? '服务端密钥（可能计费）' : '免密（免费限流）'}
               </dd>
               <dt>本地网页读取</dt>
               <dd>本地受限 HTTP(S)</dd>
@@ -84,9 +84,8 @@ export function Settings() {
               <dd>确定性有限运算</dd>
             </dl>
             <p className="text-xs text-muted-foreground">
-              使用现有模型 API，无需额外密钥。使用 Anthropic Messages
-              原生搜索；远程提取需同时明确授权搜索。配置可用不等于实际工具成功。
-              本地原文读取仍限公开 URL，保留 SSRF 防护；不自动发送附件或自动回退。
+              与模型连接解耦，公开联网须明确授权。服务端 TAVILY_API_KEY 可选；
+              未配置时采用免密模式。配置不代表实际联网成功。不发送附件、不自动回退。
             </p>
           </section>
           <section className="space-y-3 rounded-xl border bg-card p-5">

@@ -144,7 +144,8 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
           .optional(),
       })
       .safeParse(ctx.upstream[config.evidenceSource]).data
-    // 远程摘录只能凭真实工具的单一 URL、完整保存的内容进行核验，不能凭 Agent 自述。
+    // 远程摘录只能凭真实工具的单一 URL、实际保存的内容进行核验，不能凭 Agent 自述。
+    // Tavily 标明原始回执的本地截取，Judge 仅能核对该精确摘录中的事实。
     const verified = source?.evidence.filter(
       (e) =>
         e.summary.trim() &&
@@ -160,10 +161,16 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
                 .object({
                   urls: z.tuple([z.string()]),
                   excerpt: z.string(),
-                  truncated: z.literal(false),
+                  truncated: z.boolean(),
+                  shortened: z.boolean().optional(),
+                  provider: z.literal('tavily').optional(),
                 })
                 .safeParse(r.output).data
-              return out?.urls[0] === e.url && out.excerpt === e.summary
+              return (
+                out?.urls[0] === e.url &&
+                out.excerpt === e.summary &&
+                (!out.truncated || (out.provider === 'tavily' && out.shortened === true))
+              )
             }))),
     )
     const rejectEvidence = (

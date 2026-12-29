@@ -1,8 +1,7 @@
 import { createServer } from 'node:http'
-import { anthropic } from '@ai-sdk/anthropic'
 import { generateText, Output, streamText } from 'ai'
 import { z } from 'zod'
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { configuredModel } from '../../server/models.ts'
 import { executeAgent, buildBuiltinDocument } from '../../server/ai.ts'
 import { createRegistry } from '../../server/executors.ts'
@@ -14,44 +13,7 @@ const excerpt = '测试专用真实协议回执，不代表实际网页。'
 const usage = {
   input_tokens: 10,
   output_tokens: 5,
-  server_tool_use: { web_search_requests: 1, web_fetch_requests: 1 },
 }
-const remote = [
-  {
-    type: 'server_tool_use',
-    id: 'srvtoolu_search',
-    name: 'web_search',
-    input: { query: '公开主题' },
-  },
-  {
-    type: 'web_search_tool_result',
-    tool_use_id: 'srvtoolu_search',
-    content: [
-      {
-        type: 'web_search_result',
-        url,
-        title: '测试资料',
-        encrypted_content: 'test',
-        page_age: null,
-      },
-    ],
-  },
-  { type: 'server_tool_use', id: 'srvtoolu_fetch', name: 'web_fetch', input: { url } },
-  {
-    type: 'web_fetch_tool_result',
-    tool_use_id: 'srvtoolu_fetch',
-    content: {
-      type: 'web_fetch_result',
-      url,
-      retrieved_at: null,
-      content: {
-        type: 'document',
-        title: '测试资料',
-        source: { type: 'text', media_type: 'text/plain', data: excerpt },
-      },
-    },
-  },
-]
 const text = { type: 'text', text: excerpt + ' ' + url, citations: [] }
 const message = (content: unknown[], stop_reason = 'end_turn') => ({
   id: 'msg_fixture',
@@ -64,7 +26,7 @@ const message = (content: unknown[], stop_reason = 'end_turn') => ({
   usage,
 })
 
-it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实际 DAG 与不扩大旧权限', async () => {
+it('真实 Anthropic SDK HTTP/SSE + Tavily 独立 HTTP 合约：工具、用量、失败、DAG 与旧权限', async () => {
   const calls: { path: string; headers: Record<string, unknown>; body: Record<string, unknown> }[] =
     []
   const server = createServer(async (req, res) => {
@@ -74,24 +36,24 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
     calls.push({ path: req.url ?? '', headers: req.headers, body })
     const prompt = JSON.stringify(body.messages)
     const tools = body.tools ?? []
-    const fetchEnabled = tools.some((t: { name: string }) => t.name === 'web_fetch')
-    const searchEnabled = tools.some((t: { name: string }) => t.name === 'web_search')
     const jsonTool = tools.find((t: { name: string }) => t.name === 'json')
+    if (req.url === '/search' || req.url === '/extract') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify(
+          req.url === '/search'
+            ? {
+                results: String(body.query).includes('无实际工具')
+                  ? []
+                  : [{ url, title: '测试资料', content: '线索' }],
+              }
+            : { results: [{ url, raw_content: excerpt }], failed_results: [] },
+        ),
+      )
+      return
+    }
     let content: unknown[] = [text]
     let stop = 'end_turn'
-    if (searchEnabled && !prompt.includes('无实际工具')) {
-      content = [...remote.slice(0, 2), ...(fetchEnabled ? remote.slice(2) : []), text]
-      if (prompt.includes('抓取失败'))
-        content = [
-          ...remote.slice(0, 3),
-          {
-            type: 'web_fetch_tool_result',
-            tool_use_id: 'srvtoolu_fetch',
-            content: { type: 'web_fetch_tool_result_error', error_code: 'url_not_accessible' },
-          },
-          text,
-        ]
-    }
     if (
       tools.some((t: { name: string }) => t.name === 'calculator') &&
       !prompt.includes('tool_result')
@@ -151,7 +113,7 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
       send({
         type: 'message_delta',
         delta: { stop_reason: stop, stop_sequence: null },
-        usage: { output_tokens: 5, server_tool_use: usage.server_tool_use },
+        usage: { output_tokens: 5 },
       })
       send({ type: 'message_stop' })
       res.end()
@@ -164,6 +126,17 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
   try {
     const addr = server.address()
     if (!addr || typeof addr === 'string') throw Error('local fixture')
+    const actualFetch = globalThis.fetch
+    vi.stubGlobal('fetch', (target: string | URL | Request, init?: RequestInit) => {
+      const targetUrl = String(target)
+      return actualFetch(
+        targetUrl.startsWith('https://api.tavily.com/')
+          ? 'http://127.0.0.1:' + addr.port + new URL(targetUrl).pathname
+          : target,
+        init,
+      )
+    })
+    vi.stubEnv('TAVILY_API_KEY', '')
     const model = configuredModel({
       AI_MODEL: 'deepseek-v4.1-flash-1214',
       AI_BASE_URL: 'http://127.0.0.1:' + addr.port + '/v1',
@@ -196,13 +169,11 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
     ])
     const result = await executeAgent(model, {
       ...base,
-      config: { tools: ['webSearch', 'webFetch'] },
+      config: { tools: ['webSearch', 'webFetch'], webProvider: 'tavily' },
     })
     expect(result.evidence).toMatchObject([{ url, status: 'extracted', summary: excerpt }])
-    expect(result.nativeSearch).toMatchObject({ count: 1, observedCalls: 1 })
-    expect(result.nativeExtraction).toMatchObject({ count: 1, observedItems: 1 })
+    expect(result).toMatchObject({ network: { searchRequests: 0, extractRequests: 1 } })
     expect(result.toolResults).toMatchObject([
-      { name: 'web_search', status: 'succeeded' },
       {
         name: 'web_fetch',
         status: 'succeeded',
@@ -213,19 +184,12 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
     expect(native.path).toBe('/v1/messages')
     expect(native.headers['x-api-key']).toBe('fixture-key')
     expect(native.headers['anthropic-version']).toBeDefined()
-    expect(native.body.system).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: 'text',
-          text: 'x-anthropic-billing-header: cc_entrypoint=cli;',
-        }),
-      ]),
-    )
-    expect(native.body.tools).toMatchObject([
-      { type: 'web_search_20250305', name: 'web_search', max_uses: 8 },
-      { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 2 },
-    ])
-    expect(JSON.stringify(native.body)).not.toContain('web_extractor')
+    expect(JSON.stringify(native.body.system)).not.toContain('x-anthropic-billing-header')
+    expect(JSON.stringify(native.body.tools ?? [])).not.toMatch(/web_search|web_fetch/)
+    expect(JSON.stringify(native.body.messages)).toContain(excerpt)
+    const extract = calls.find((c) => c.path === '/extract')!
+    expect(extract.headers['x-tavily-access-mode']).toBe('keyless')
+    expect(extract.body.urls).toEqual([url])
     expect(agentConfigSchema.parse({ tools: ['webSearch', 'webExtractor'] }).tools).toEqual([
       'webSearch',
       'webFetch',
@@ -239,34 +203,12 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
       executeAgent(model, {
         ...base,
         input: '无实际工具',
-        config: { tools: ['webSearch', 'webFetch'] },
+        config: { tools: ['webSearch', 'webFetch'], webProvider: 'tavily' },
       }),
     ).rejects.toMatchObject({ failure: { code: 'tool_error' } })
-    await expect(
-      executeAgent(model, {
-        ...base,
-        input: '抓取失败',
-        config: { tools: ['webSearch', 'webFetch'] },
-      }),
-    ).rejects.toMatchObject({ failure: { code: 'tool_error' } })
-    const stream = streamText({
-      model,
-      prompt: '流式抓取',
-      tools: {
-        web_search: anthropic.tools.webSearch_20250305({}),
-        web_fetch: anthropic.tools.webFetch_20250910({}),
-      },
-    })
+    const stream = streamText({ model, prompt: '流式响应' })
     await stream.consumeStream()
     expect(await stream.text).toContain(excerpt)
-    expect(await stream.toolResults).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          toolName: 'web_fetch',
-          output: expect.objectContaining({ url }),
-        }),
-      ]),
-    )
     const doc = buildBuiltinDocument('knowledge', false, '总结 ' + url, true)
     const engine = new WorkflowEngine(
       createRegistry(model, async () => {
@@ -277,6 +219,8 @@ it('真实 Anthropic SDK HTTP/SSE：原生搜索抓取、用量、失败、实�
     expect(run.status, run.nodes.verify?.error).toBe('succeeded')
     expect(run.nodes.read?.output).toMatchObject({ evidence: [{ url, status: 'extracted' }] })
   } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     server.closeAllConnections()
     await new Promise<void>((r) => server.close(() => r()))
   }

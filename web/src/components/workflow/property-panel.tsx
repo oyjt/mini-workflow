@@ -212,15 +212,13 @@ function AgentTools({
       .catch(() => setStatus(undefined))
   }, [])
   const help: Record<AgentTool, string> = {
-    webSearch: status?.webTools?.search
-      ? '连接可以透传，真实调用和来源以实际结果为准。'
-      : '当前连接未配置或不可透传原生搜索；运行将提示，而不会改用模型记忆。',
-    webFetch:
-      status?.webTools?.nativeFetch === 'documented'
-        ? '依据公开中转协议；同时授权原生搜索，实际支持须验证。失败不会自动回退。'
-        : '当前没有可用中转配置；保留本地受限读取。',
+    webSearch:
+      status?.webTools?.access === 'key'
+        ? '服务端授权后直接调用 Tavily，可能消耗配置密钥额度。'
+        : '授权后使用 Tavily 免密模式（受限）；搜索摘要不是原文。',
+    webFetch: '仅提取用户指定网址或经授权搜索实际返回的来源，最多两条。',
     codeInterpreter: '旧权限已停用，取消后可按需明确选择确定性计算器。',
-    readWebpage: '只读任务指定 URL，或同时授权搜索时读取供应商真实来源，最多两条，保留 SSRF 防护。',
+    readWebpage: '仅旧本地受限读取路径使用，保留 DNS、SSRF 防护，不与 Tavily 混用。',
     readFile: '只读取当前运行 JSON 输入的文本附件，不访问本机路径。',
     calculator: '有限四则、百分比、求和、平均值和最值；不执行代码。',
   }
@@ -235,11 +233,7 @@ function AgentTools({
               type="checkbox"
               aria-label={toolLabels[t]}
               checked={value.includes(t)}
-              disabled={
-                reviewer ||
-                (t === 'webFetch' && !value.includes('webSearch') && !value.includes(t)) ||
-                (t === 'webSearch' && value.includes('webFetch'))
-              }
+              disabled={reviewer}
               onChange={(e) =>
                 onChange(e.target.checked ? [...value, t] : value.filter((x) => x !== t))
               }
@@ -355,8 +349,36 @@ function BusinessConfig({
           <AgentTools
             value={config.tools}
             reviewer={config.role === 'reviewer'}
-            onChange={(tools) => setConfig({ ...config, tools, webpageScope: undefined })}
+            onChange={(tools) =>
+              setConfig({
+                ...config,
+                tools,
+                webpageScope: undefined,
+                webProvider:
+                  tools.some((t) => t === 'webSearch' || t === 'webFetch') &&
+                  (config.webProvider === 'tavily' ||
+                    !config.tools.some((t) => t === 'webSearch' || t === 'webFetch'))
+                    ? 'tavily'
+                    : undefined,
+              })
+            }
           />
+          {config.tools.some((t) => t === 'webSearch' || t === 'webFetch') &&
+            config.webProvider !== 'tavily' && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">
+                  旧联网授权不包含 Tavily；明确重新授权并保存后，新运行才能联网。
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfig({ ...config, webProvider: 'tavily' })}
+                >
+                  授权当前选中的 Tavily 工具
+                </Button>
+              </div>
+            )}
           {config.webpageScope === 'inputOnly' && (
             <p className="text-xs text-muted-foreground">
               历史授权只读取任务指定 URL；明确重新选择工具后才采用新来源读取范围。
@@ -655,8 +677,10 @@ function BusinessConfig({
   if (type === 'read-webpage')
     return (
       <div className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
-        从任务输入的 URL（纯文本链接或 JSON 的 url 字段）读取公开网页正文。输出
-        title、url、text、truncated。无需配置账号。
+        {value && typeof value === 'object' && 'manualOnly' in value && value.manualOnly === true
+          ? '本模板仅处理用户粘贴的原文，不发生联网。'
+          : '从任务输入的 URL（纯文本链接或 JSON 的 url 字段）进行旧本地受限网页读取。'}
+        输出 title、url、text、truncated。
       </div>
     )
   if (type === 'demo-agent')

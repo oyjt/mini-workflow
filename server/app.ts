@@ -16,13 +16,7 @@ import {
   workflowTemplate,
 } from '../studio/templates.ts'
 import { listLocalSkills } from './local-skills.ts'
-import {
-  configuredModel,
-  configuredNativeFetch,
-  canRequestNativeSearch,
-  defaultNativeSearch,
-  modelMaxOutputTokens,
-} from './models.ts'
+import { configuredModel, modelMaxOutputTokens } from './models.ts'
 
 /** 仅允许本地浏览器；生产与 Vite 开发代理均使用同源 API。 */
 export function createApp(deps?: {
@@ -62,8 +56,7 @@ export function createApp(deps?: {
   })
   if (deps) {
     const model = deps.model === undefined ? configuredModel() : deps.model
-    const searchEnabled = defaultNativeSearch(model)
-    const remote = configuredNativeFetch(model)
+    const searchEnabled = false
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
     app.get('/api/ai/status', (c) =>
       c.json({
@@ -77,9 +70,10 @@ export function createApp(deps?: {
           : [],
         skills: listLocalSkills(),
         webTools: {
-          search: canRequestNativeSearch(model),
+          search: true,
           fetch: 'local',
-          nativeFetch: canRequestNativeSearch(model) ? 'documented' : 'unavailable',
+          provider: 'tavily',
+          access: process.env.TAVILY_API_KEY?.trim() ? 'key' : 'keyless',
         },
       }),
     )
@@ -87,7 +81,7 @@ export function createApp(deps?: {
       c.json(
         Object.entries(categoryExamples).map(([id, description]) => {
           const category = categorySchema.exclude(['custom']).parse(id)
-          const template = workflowTemplate(category, searchEnabled)
+          const template = workflowTemplate(category, searchEnabled, undefined, true)
           return {
             id: category,
             title: categoryLabels[category],
@@ -105,6 +99,8 @@ export function createApp(deps?: {
         buildBuiltinDocument(
           categorySchema.exclude(['custom']).parse(c.req.param('category')),
           searchEnabled,
+          undefined,
+          true,
         ),
       ),
     )
@@ -138,7 +134,7 @@ export function createApp(deps?: {
     service.recover()
     app.route('/api/workflows', workflowRoutes(deps.store))
     app.route('/api/workflows', startRunRoute(service))
-    app.route('/api/runs', runRoutes(service, searchEnabled, remote))
+    app.route('/api/runs', runRoutes(service, searchEnabled, true))
   }
   app.get('/api/health', (c) => c.json({ status: 'ok' }))
   return app

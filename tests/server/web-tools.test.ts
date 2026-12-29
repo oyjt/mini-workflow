@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { buildBuiltinDocument, executeAgent } from '../../server/ai.ts'
-import { canRequestNativeSearch, defaultNativeSearch } from '../../server/models.ts'
 import { isPublicAddress, validatePublicAddresses, webpageUrl } from '../../server/webpage.ts'
 import type { JsonValue } from '../../src/types.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
 
-describe('模型原生搜索与本地网页安全', () => {
+describe('Tavily 与本地网页安全', () => {
   it('本地读取仍拒绝私有、保留及 Fake-IP 地址', () => {
     expect(isPublicAddress('198.18.1.83')).toBe(false)
     expect(isPublicAddress('2001:2::151')).toBe(false)
@@ -26,17 +25,7 @@ describe('模型原生搜索与本地网页安全', () => {
     }
   })
 
-  it('只对兼容连接透传参数，研究模板与 Reviewer 权限保持一致', () => {
-    const deepseek = new MockLanguageModelV4({
-      provider: 'anthropic.messages',
-      modelId: 'deepseek-v4.1-flash-1214',
-    })
-    const other = new MockLanguageModelV4({ provider: 'anthropic.messages', modelId: 'other' })
-    expect(canRequestNativeSearch(deepseek)).toBe(true)
-    expect(defaultNativeSearch(deepseek)).toBe(false)
-    expect(canRequestNativeSearch(other)).toBe(true)
-    expect(defaultNativeSearch(other)).toBe(false)
-    expect(canRequestNativeSearch('deepseek/deepseek-v4')).toBe(false)
+  it('研究模板与 Reviewer 权限保持一致', () => {
     expect(agentConfigSchema.safeParse({ role: 'reviewer', allowWebSearch: true }).success).toBe(
       false,
     )
@@ -55,7 +44,7 @@ describe('模型原生搜索与本地网页安全', () => {
     }
   })
 
-  it('未知模型连接拒绝联网；不会假装执行或尝试独立搜索', async () => {
+  it('旧权限拒绝新服务，直到用户重新授权', async () => {
     const model = new MockLanguageModelV4()
     await expect(
       executeAgent(model, {
@@ -68,7 +57,7 @@ describe('模型原生搜索与本地网页安全', () => {
         config: { prompt: '联网研究', allowWebSearch: true },
         signal: new AbortController().signal,
       }),
-    ).rejects.toThrow(/原生工具/)
+    ).rejects.toThrow(/重新授权/)
     expect(model.doGenerateCalls).toHaveLength(0)
   })
 })
@@ -95,13 +84,13 @@ it('手动原文在同一正式 DAG 运行，保留真实来源且绝不调用�
     return { url, title: '测试正文', text: '网页正文', truncated: true }
   }
   const engine = new WorkflowEngine(createRegistry(model, reader))
-  const doc = buildBuiltinDocument('knowledge')
   const input = {
     source: 'manual',
     title: '新闻',
     text: '这是用户提供的文章内容',
     url: 'https://www.ithome.com/1/047/749.htm',
   }
+  const doc = buildBuiltinDocument('knowledge', false, input)
   const manual = await engine.execute(engine.createRun(doc.definition, input))
   expect(manual.status).toBe('succeeded')
   expect(manual.nodes.read?.output).toMatchObject({
@@ -113,6 +102,12 @@ it('手动原文在同一正式 DAG 运行，保留真实来源且绝不调用�
   })
   expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain('未独立联网验证')
   expect(manual.nodes.verify?.output).toMatchObject({ passed: true })
+  expect(calls).toBe(0)
+  const noNetwork = buildBuiltinDocument('knowledge', false, '不联网，仅粘贴原文')
+  const blocked = await engine.execute(
+    engine.createRun(noNetwork.definition, 'https://example.com article'),
+  )
+  expect(blocked.nodes.read?.failure).toMatchObject({ code: 'input_error' })
   expect(calls).toBe(0)
   const signal = new AbortController().signal
   for (const value of [

@@ -11,6 +11,7 @@ import { Button } from '../ui/button.tsx'
 import { useNavigate } from 'react-router-dom'
 import { runs } from '../../api/runs.ts'
 import { workflows } from '../../api/client.ts'
+import { requiresArticleInput } from '../../../../studio/agent.ts'
 import { hasArticleInput } from '../../../../studio/web-input.ts'
 import type { ParsedDocument } from '../../../../studio/document.ts'
 
@@ -55,8 +56,11 @@ export function GenerateDialog({
         .then((s) => setConfigured(s.configured))
         .catch(() => setConfigured(false))
   }, [open])
-  const requiresArticle =
-    draft?.definition.nodes.some((node) => node.executor === 'read-webpage') ?? false
+  const requiresArticle = Boolean(
+    draft &&
+    (classifyTask(prompt, category) === 'knowledge' ||
+      draft.definition.nodes.some(requiresArticleInput)),
+  )
   const invalidArticle = requiresArticle && !hasArticleInput(prompt)
   const submit = async () => {
     if (busy) return

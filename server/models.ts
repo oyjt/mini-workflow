@@ -1,6 +1,5 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 const customModels = new WeakSet<object>()
-const configuredModels = new WeakSet<object>()
 import type { LanguageModel, LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import { ExecutorFailure } from '../src/executor.ts'
@@ -40,7 +39,6 @@ export function configuredModel(env = process.env, requested?: string): Language
       'AI_BASE_URL 必须是合法 HTTP(S) 基础地址，不含 /messages、/responses 或 /chat/completions',
     )
   const model = createAnthropic({ baseURL, apiKey })(name)
-  configuredModels.add(model)
   if (url.hostname !== 'api.anthropic.com') customModels.add(model)
   return model
 }
@@ -85,18 +83,6 @@ export function modelMaxOutputTokens(
   }
 }
 
-/** Anthropic Messages transport 可声明 SDK 原生工具，真实支持仍须根据运行结果判断。 */
-export function canRequestNativeSearch(model?: LanguageModel | null): boolean {
-  return Boolean(model && typeof model !== 'string' && model.provider === 'anthropic.messages')
-}
-/** 仅用户任务需要或手动授权时启用；不猜测模型名能力。 */
-export function defaultNativeSearch(_model?: LanguageModel | null): boolean {
-  return false
-}
-/** 仅真实登记的自定义 Messages 服务按千问公开客户端标识提交；官方端点不带第三方标识。 */
-export function configuredNativeFetch(model: LanguageModel | null | undefined): boolean {
-  return Boolean(model && typeof model !== 'string' && configuredModels.has(model))
-}
 export function isCustomAnthropic(model: LanguageModel | null | undefined): boolean {
   return Boolean(model && typeof model !== 'string' && customModels.has(model))
 }
