@@ -29,6 +29,7 @@ export async function request<T>(
   method = 'GET',
   body?: unknown,
   signal?: AbortSignal,
+  onSuccess?: (response: Response) => void,
 ): Promise<T> {
   const res = await fetch('/api' + path, {
     method,
@@ -44,7 +45,9 @@ export async function request<T>(
       .safeParse(data).data
     throw new ApiError(failure?.error ?? '请求失败', res.status, failure?.code, failure?.detail)
   }
-  return schema.parse(data)
+  const value = schema.parse(data)
+  onSuccess?.(res)
+  return value
 }
 const path = (id: string) => '/workflows/' + encodeURIComponent(id)
 export const workflows = {
@@ -80,8 +83,20 @@ export const workflows = {
           .optional(),
       }),
     ),
-  generate: (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') =>
-    request('/workflows/generate', documentSchema, 'POST', { prompt, category }, signal),
+  generate: async (prompt: string, signal?: AbortSignal, category: GenerationCategory = 'auto') => {
+    let source: 'model' | 'template' = 'model'
+    const document = await request(
+      '/workflows/generate',
+      documentSchema,
+      'POST',
+      { prompt, category },
+      signal,
+      (res) => {
+        if (res.headers.get('X-Workflow-Generation') === 'template') source = 'template'
+      },
+    )
+    return { document, source }
+  },
   list: (signal?: AbortSignal) =>
     request('/workflows', z.array(documentSchema), 'GET', undefined, signal),
   get: (id: string, signal?: AbortSignal) =>

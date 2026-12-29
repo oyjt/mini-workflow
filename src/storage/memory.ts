@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { WorkflowEvent, WorkflowRun } from '../types.ts'
 import { deriveEvents } from './events.ts'
-import { assertRunMutation } from '../state.ts'
+import { assertRunMutation } from './mutation-guard.ts'
 
 /** 同步原子变更入口。SQLite 与内存实现同一契约，调度器不依赖底层存储。 */
 export interface RunStore {

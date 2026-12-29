@@ -52,13 +52,11 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
         type: 'text' as const,
         text: JSON.stringify({
           name: '公众号事实验收测试',
-          agents: input.template.nodes
-            .filter((n: { meta: { type: string } }) => n.meta.type === 'agent')
-            .map((n: { definition: { id: string }; meta: { title: string } }) => ({
-              id: n.definition.id,
-              title: n.meta.title,
-              prompt: '只依据实际提供的测试材料',
-            })),
+          agents: input.agents.map((n: { id: string; title: string }) => ({
+            id: n.id,
+            title: n.title,
+            prompt: '只依据实际提供的测试材料',
+          })),
         }),
       },
     ]

@@ -350,38 +350,95 @@ export function extractJson(text: string): unknown {
   throw Error('模型输出的 JSON 不完整')
 }
 
+/** 生成独立解析入口：只接受一个完整的 JSON 对象或唯一 JSON 围栏。
+ * 不从多个候选对象拼接或选择，Verifier 原有解析路径不变。
+ */
+function parseGenerationJson(text: string): unknown {
+  let value: unknown
+  try {
+    value = JSON.parse(text.trim())
+  } catch {
+    const fences = [
+      ...text.matchAll(/^[ \t]*```(?:json)?[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*(?:\r?\n|$)/gim),
+    ]
+    if (fences.length !== 1 || /[{}]|```/.test(text.replace(fences[0]![0], '')))
+      throw Error('模型未返回唯一完整 JSON')
+    value = JSON.parse(fences[0]![1]!.trim())
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw Error('工作流必须是 JSON 对象')
+  if ('workflow' in value && Object.keys(value).length === 1) return value.workflow
+  return value
+}
+
+export type WorkflowGeneration = { document: ParsedDocument; source: 'model' | 'template' }
 export async function generateWorkflow(
   model: LanguageModel,
   prompt: string,
   signal?: AbortSignal,
   category: GenerationCategory = 'auto',
   searchEnabled = false,
-) {
+): Promise<WorkflowGeneration> {
   const input = generationSchema.parse({ prompt, category })
   const selected = classifyTask(input.prompt, input.category)
   const remote = configuredNativeFetch(model)
   const maxOutputTokens = modelMaxOutputTokens(model)
   const abortSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(90_000)])
-  const outputFailure = (finishReason: string, usage = measuredUsage()) =>
+  const outputFailure = (
+    finishReason: string,
+    usage = measuredUsage(),
+    reason: 'invalid_json' | 'invalid_workflow' | undefined = undefined,
+  ) =>
     new ExecutorFailure(
       finishReason === 'length'
         ? '模型输出达到单次长度限制，请提高输出 Token 预算后重新生成工作流'
         : finishReason === 'error'
           ? '模型服务调用失败，请检查服务端模型配置和服务状态'
-          : '模型输出不符合工作流结构协议，请简化任务或使用支持结构化输出的模型',
+          : reason === 'invalid_json'
+            ? '模型未返回唯一完整的工作流 JSON，请调整描述或选择内置模板类别'
+            : reason === 'invalid_workflow'
+              ? '工作流 JSON 未通过结构、连线或工具权限校验，请调整描述或选择内置模板类别'
+              : '模型未正常完成工作流设计，请检查模型响应',
       {
         code: finishReason === 'error' ? 'model_error' : 'invalid_output',
-        detail: { finishReason, maxOutputTokens: maxOutputTokens ?? null, usage },
+        detail: {
+          finishReason,
+          ...(reason ? { reason } : {}),
+          maxOutputTokens: maxOutputTokens ?? null,
+          usage,
+        },
       },
     )
-  const build = (fn: () => ParsedDocument, usage: ReturnType<typeof measuredUsage>) => {
+  // 自定义 Anthropic 中转可能不透传 SDK 强制 json tool：只请求一次普通文本 JSON，
+  // 最终依然通过服务端严格 Schema、权限与 DAG 验证，不影响 Agent 或 Judge 的结构化配置。
+  const textual = isCustomAnthropic(model)
+  const accept = (
+    value: unknown,
+    parseText: boolean,
+    fn: (value: unknown) => ParsedDocument,
+    usage: ReturnType<typeof measuredUsage>,
+    fallback?: () => ParsedDocument,
+  ): WorkflowGeneration => {
+    let parsed = value
+    let reason: 'invalid_json' | 'invalid_workflow' = 'invalid_json'
     try {
-      return fn()
-    } catch {
-      throw outputFailure('stop', usage)
+      abortSignal.throwIfAborted()
+      if (parseText) parsed = parseGenerationJson(typeof value === 'string' ? value : '')
+      reason = 'invalid_workflow'
+      return { document: fn(parsed), source: 'model' }
+    } catch (error) {
+      if (abortSignal.aborted) throw error
+      // 只在模型正常结束但增强结果无法通过校验时使用可信原模板。
+      // 不保留不完整或未经验证的 AI 名称/指令，不再次请求模型。
+      if (fallback) return { document: fallback(), source: 'template' }
+      throw outputFailure('stop', usage, reason)
     }
   }
-  const recover = (error: unknown, fn: (value: unknown) => ParsedDocument) => {
+  const recover = (
+    error: unknown,
+    fn: (value: unknown) => ParsedDocument,
+    fallback?: () => ParsedDocument,
+  ): WorkflowGeneration => {
     if (abortSignal.aborted) {
       throw new ExecutorFailure(
         signal?.aborted ? '已取消工作流生成' : '工作流生成超时，请缩小任务范围后重试',
@@ -391,8 +448,7 @@ export async function generateWorkflow(
     if (error instanceof ExecutorFailure) throw error
     if (NoObjectGeneratedError.isInstance(error)) {
       const usage = measuredUsage(error.usage)
-      if (error.finishReason === 'stop')
-        return build(() => fn(extractJson(error.text ?? '')), usage)
+      if (error.finishReason === 'stop') return accept(error.text ?? '', true, fn, usage, fallback)
       throw outputFailure(error.finishReason ?? 'other', usage)
     }
     if (NoOutputGeneratedError.isInstance(error)) throw outputFailure('other')
@@ -402,6 +458,9 @@ export async function generateWorkflow(
   }
   if (selected !== 'custom') {
     const template = workflowTemplate(selected, searchEnabled, input.prompt, remote)
+    const fallback = () => buildBuiltinDocument(selected, searchEnabled, input.prompt, remote)
+    const refine = (value: unknown) =>
+      buildTemplateDocument(selected, value, searchEnabled, input.prompt, remote)
     const options = {
       model,
       ...reasoningOptions(),
@@ -412,23 +471,34 @@ export async function generateWorkflow(
         '按固定工作流模板细化每个 Agent 的中文职责及产物。模板结构、节点 ID、角色、工具权限、验收和审批均不可改变。只返回指定 Agent 的全部 id、title、prompt 和工作流名称。不要声称执行了真实代码修改或测试。',
         '只输出一个 JSON 对象，不要 Markdown 代码块或任何解释。格式为：{"name":"工作流名称","agents":[{"id":"模板中的节点 id","title":"节点标题","prompt":"补充指令"}]}。',
       ].join('\n'),
-      prompt: JSON.stringify({ requirement: input.prompt, category: selected, template }),
+      prompt: JSON.stringify({
+        requirement: input.prompt,
+        category: selected,
+        agents: template.nodes
+          .filter((n) => n.meta.type === 'agent')
+          .map((n) => ({
+            id: n.definition.id,
+            title: n.meta.title,
+            prompt: agentConfigSchema.parse(n.definition.config).prompt,
+          })),
+      }),
     } as const
     try {
+      if (textual) {
+        const result = await generateText(options)
+        const usage = measuredUsage(result.totalUsage)
+        if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
+        return accept(result.text, true, refine, usage, fallback)
+      }
       const result = await generateText({
         ...options,
         output: Output.object({ schema: refinementSchema }),
       })
       const usage = measuredUsage(result.totalUsage)
       if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
-      return build(
-        () => buildTemplateDocument(selected, result.output, searchEnabled, input.prompt, remote),
-        usage,
-      )
+      return accept(result.output, false, refine, usage, fallback)
     } catch (error) {
-      return recover(error, (value) =>
-        buildTemplateDocument(selected, value, searchEnabled, input.prompt, remote),
-      )
+      return recover(error, refine, fallback)
     }
   }
   const options = {
@@ -455,13 +525,20 @@ export async function generateWorkflow(
     ].join('\n'),
     prompt: input.prompt,
   } as const
+  const build = (value: unknown) => buildGeneratedDocument(value, input.prompt, remote)
   try {
+    if (textual) {
+      const result = await generateText(options)
+      const usage = measuredUsage(result.totalUsage)
+      if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
+      return accept(result.text, true, build, usage)
+    }
     const result = await generateText({ ...options, output: Output.object({ schema: planSchema }) })
     const usage = measuredUsage(result.totalUsage)
     if (result.finishReason !== 'stop') throw outputFailure(result.finishReason, usage)
-    return build(() => buildGeneratedDocument(result.output, input.prompt, remote), usage)
+    return accept(result.output, false, build, usage)
   } catch (error) {
-    return recover(error, (value) => buildGeneratedDocument(value, input.prompt, remote))
+    return recover(error, build)
   }
 }
 

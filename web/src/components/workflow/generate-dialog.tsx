@@ -29,10 +29,12 @@ export function GenerateDialog({
   onCreated,
   initialPrompt = '',
   initialDraft,
+  initialGeneration = 'model',
   initialCategory = 'auto',
 }: {
   initialPrompt?: string
   initialDraft?: ParsedDocument
+  initialGeneration?: 'model' | 'template'
   initialCategory?: GenerationCategory
   open: boolean
   onOpenChange: (value: boolean) => void
@@ -42,6 +44,7 @@ export function GenerateDialog({
   const navigate = useNavigate()
   const [category, setCategory] = useState<GenerationCategory>(initialCategory)
   const [draft, setDraft] = useState<ParsedDocument | null>(initialDraft ?? null)
+  const [generation, setGeneration] = useState(initialGeneration)
   const [busy, setBusy] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [error, setError] = useState('')
@@ -60,8 +63,9 @@ export function GenerateDialog({
     setBusy(true)
     setError('')
     try {
-      const draft = await workflows.generate(prompt, undefined, category)
-      setDraft(draft)
+      const result = await workflows.generate(prompt, undefined, category)
+      setDraft(result.document)
+      setGeneration(result.source)
     } catch (e) {
       setError(e instanceof Error ? e.message : '生成失败')
     } finally {
@@ -173,6 +177,14 @@ export function GenerateDialog({
           <div role="alert" className="text-sm text-destructive">
             {error}
           </div>
+        )}
+        {draft && generation === 'template' && (
+          <p
+            role="status"
+            className="rounded-md border bg-muted px-3 py-2 text-xs text-muted-foreground"
+          >
+            模型正常结束，但未返回合法的节点细化。已使用原任务创建内置模板草稿，未采用模型补充指令、未保存或执行。请确认后继续。
+          </p>
         )}
         {draft && (
           <div className="h-[min(40vh,400px)] min-h-56 rounded border" aria-label="生成工作流预览">

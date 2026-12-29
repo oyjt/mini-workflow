@@ -178,10 +178,10 @@ describe('AI 生成与执行', () => {
     expect(() => extractJson('{"name":"a"')).toThrow(/不完整/)
     const model = new MockLanguageModelV4({ doGenerate: [answer(text)] })
     const doc = await generateWorkflow(model, '生成一篇文章总结的工作流', undefined, 'custom')
-    expect(doc.name).toBe('文章总结')
-    expect(doc.meta.summary?.title).toBe('兼容标签')
-    expect(doc.meta.read?.title).toBe('兼容名称')
-    expect(doc.meta.end?.title).toBe('结束')
+    expect(doc.document.name).toBe('文章总结')
+    expect(doc.document.meta.summary?.title).toBe('兼容标签')
+    expect(doc.document.meta.read?.title).toBe('兼容名称')
+    expect(doc.document.meta.end?.title).toBe('结束')
     const invalid = new MockLanguageModelV4({
       doGenerate: [
         answer(
@@ -202,7 +202,7 @@ describe('AI 生成与执行', () => {
       doGenerate: [answer('说明文字\n```json\n' + JSON.stringify(refinement) + '\n```')],
     })
     const templated = await generateWorkflow(templateModel, '设计读取公开文章并总结的工作流')
-    expect(templated.name).toBe('文章总结')
+    expect(templated.document.name).toBe('文章总结')
   })
   it('真实 ToolLoopAgent 工具循环仅允许读取用户指定 URL', async () => {
     let urlRead = ''
