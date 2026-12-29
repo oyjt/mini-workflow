@@ -74,7 +74,7 @@ export function taskTools(input: unknown, remote = false): AgentTool[] {
       /读取公开网页|读取网页|网页正文|read webpage/i.test(text) ||
       (typeof input === 'object' && input !== null && 'url' in input))
   )
-    tools.push(...(remote ? (['webSearch', 'webExtractor'] as const) : (['readWebpage'] as const)))
+    tools.push(...(remote ? (['webSearch', 'webFetch'] as const) : (['readWebpage'] as const)))
   else if (
     !pure &&
     !noNetwork &&
@@ -83,13 +83,11 @@ export function taskTools(input: unknown, remote = false): AgentTool[] {
         text,
       ))
   )
-    tools.push('webSearch', remote ? 'webExtractor' : 'readWebpage')
+    tools.push('webSearch', remote ? 'webFetch' : 'readWebpage')
   if (hasAttachments(input) || /附件|文件内容|读取文件|CSV|attachment/i.test(text))
     tools.push('readFile')
   if (/计算|百分比|求和|平均值|数值|calculate|percentage|average/i.test(text))
-    tools.push(
-      remote && !noNetwork && !tools.includes('readFile') ? 'codeInterpreter' : 'calculator',
-    )
+    tools.push('calculator')
   return tools
 }
 
@@ -213,7 +211,7 @@ export function workflowTemplate(
       const needsEvidence =
         requested.includes('webSearch') ||
         requested.includes('readWebpage') ||
-        requested.includes('webExtractor')
+        requested.includes('webFetch')
       const second = agent(
         'risk',
         research ? '独立反证与限制' : '风险与成本分析',
@@ -318,7 +316,7 @@ export function workflowTemplate(
       const needsEvidence =
         requested.includes('webSearch') ||
         requested.includes('readWebpage') ||
-        requested.includes('webExtractor')
+        requested.includes('webFetch')
       const testing = agent(
         'testing',
         '测试验收方案',
@@ -429,7 +427,7 @@ export function workflowTemplate(
       }
     }
     case 'knowledge': {
-      if (requested.includes('webExtractor')) {
+      if (requested.includes('webFetch')) {
         const read = agent(
           'read',
           '远程网页提取',
@@ -439,7 +437,7 @@ export function workflowTemplate(
         )
         read.definition.config = agentConfigSchema.parse({
           ...agentConfigSchema.parse(read.definition.config),
-          tools: ['webSearch', 'webExtractor'],
+          tools: ['webSearch', 'webFetch'],
         })
         const summary = agent(
           'summary',
@@ -610,7 +608,7 @@ export function workflowTemplate(
       const needsEvidence =
         factTools.includes('webSearch') ||
         factTools.includes('readWebpage') ||
-        factTools.includes('webExtractor')
+        factTools.includes('webFetch')
       const facts = factTools.length
         ? agent(
             'facts',

@@ -75,7 +75,7 @@ export const workflows = {
           .object({
             search: z.boolean(),
             fetch: z.literal('local'),
-            extractor: z.enum(['documented', 'unavailable']).optional(),
+            nativeFetch: z.enum(['documented', 'unavailable']).optional(),
           })
           .optional(),
       }),

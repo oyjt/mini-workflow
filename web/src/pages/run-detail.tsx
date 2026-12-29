@@ -278,7 +278,7 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
                   <p key={index}>远端图片未下载或保存</p>
                 ),
               )}
-          {tool.name === 'web_extractor' &&
+          {['web_extractor', 'web_fetch'].includes(tool.name) &&
             (() => {
               const item = z
                 .object({ urls: z.array(z.string()), excerpt: z.string(), truncated: z.boolean() })

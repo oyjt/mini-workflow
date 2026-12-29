@@ -73,7 +73,7 @@ export const outputFieldSchema = z.strictObject({
 export const outputTokenBudgetSchema = z.int().min(128).max(1_000_000).nullable()
 export const toolNames = [
   'webSearch',
-  'webExtractor',
+  'webFetch',
   'codeInterpreter',
   'readWebpage',
   'readFile',
@@ -83,8 +83,8 @@ export const toolNameSchema = z.enum(toolNames)
 export type AgentTool = z.infer<typeof toolNameSchema>
 export const toolLabels: Record<AgentTool, string> = {
   webSearch: '模型原生搜索',
-  webExtractor: '远程网页提取',
-  codeInterpreter: '远程代码解释器',
+  webFetch: '原生网页抓取',
+  codeInterpreter: '旧远程代码解释器（已停用）',
   readWebpage: '本地读取指定公开网页',
   readFile: '读取本次输入附件',
   calculator: '确定性计算器',
@@ -93,6 +93,13 @@ export const toolLabels: Record<AgentTool, string> = {
 /** 只读旧定义：仅显式 true 授权；禁止新旧字段混用形成歧义。 */
 function normalizeLegacyTools(raw: unknown) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  if (
+    'tools' in raw &&
+    Array.isArray(raw.tools) &&
+    !Object.hasOwn(raw, 'allowReadWebpage') &&
+    !Object.hasOwn(raw, 'allowWebSearch')
+  )
+    return { ...raw, tools: raw.tools.map((t) => (t === 'webExtractor' ? 'webFetch' : t)) }
   const { allowReadWebpage, allowWebSearch, ...rest } = raw as Record<string, unknown>
   if (!Object.hasOwn(raw, 'allowReadWebpage') && !Object.hasOwn(raw, 'allowWebSearch')) return raw
   if (
@@ -156,7 +163,7 @@ export function hasNetworkTools(config: unknown): boolean {
   return (
     parsed.tools.includes('readWebpage') ||
     parsed.tools.includes('webSearch') ||
-    parsed.tools.includes('webExtractor')
+    parsed.tools.includes('webFetch')
   )
 }
 

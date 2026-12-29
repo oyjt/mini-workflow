@@ -28,10 +28,10 @@ describe('模型原生搜索与本地网页安全', () => {
 
   it('只对兼容连接透传参数，研究模板与 Reviewer 权限保持一致', () => {
     const deepseek = new MockLanguageModelV4({
-      provider: 'openai.responses',
+      provider: 'anthropic.messages',
       modelId: 'deepseek-v4.1-flash-1214',
     })
-    const other = new MockLanguageModelV4({ provider: 'openai.responses', modelId: 'other' })
+    const other = new MockLanguageModelV4({ provider: 'anthropic.messages', modelId: 'other' })
     expect(canRequestNativeSearch(deepseek)).toBe(true)
     expect(defaultNativeSearch(deepseek)).toBe(false)
     expect(canRequestNativeSearch(other)).toBe(true)
@@ -68,7 +68,7 @@ describe('模型原生搜索与本地网页安全', () => {
         config: { prompt: '联网研究', allowWebSearch: true },
         signal: new AbortController().signal,
       }),
-    ).rejects.toThrow(/原生联网参数/)
+    ).rejects.toThrow(/原生工具/)
     expect(model.doGenerateCalls).toHaveLength(0)
   })
 })
@@ -160,7 +160,7 @@ it('本地网页安全错误不泄露原始地址或供应商异常', async () =
 
 it('手动输入即使启用联网的 Agent 也不使用工具，拒绝非法手动协议', async () => {
   const model = new MockLanguageModelV4({
-    provider: 'openai.responses',
+    provider: 'anthropic.messages',
     doGenerate: {
       content: [{ type: 'text', text: '总结' }],
       finishReason: { unified: 'stop', raw: 'stop' },

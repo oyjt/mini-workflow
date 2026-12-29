@@ -22,3 +22,5 @@
 - [Responses API 统一实施前审查](responses-api-preflight.md)
 
 - [Responses API 统一验收报告](responses-api-report.md)
+
+- [Anthropic 原生联网工具迁移验收](anthropic-native-tools-report.md)
