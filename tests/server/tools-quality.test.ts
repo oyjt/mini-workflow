@@ -36,7 +36,7 @@ const source = {
 }
 const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
   new MockLanguageModelV4({
-    provider: 'mini-workflow.chat',
+    provider: 'openai.responses',
     doGenerate: async (options) => {
       const last = options.prompt.at(-1)
       const part = last?.role === 'user' && last.content.find((p) => p.type === 'text')
@@ -69,11 +69,24 @@ const fixture = (withSource: boolean, articleUrl = url, revise = false) =>
             })),
           }),
         )
-      if (JSON.stringify(options.providerOptions ?? {}).includes('enable_search'))
+      if (options.tools?.some((t) => t.type === 'provider' && t.id === 'openai.web_search'))
         return {
           ...answer('测试材料。模型自己构造 https://fake.example/a'),
           content: [
             { type: 'text', text: '测试材料和 https://fake.example/a' },
+            {
+              type: 'tool-call',
+              toolCallId: 'ws',
+              toolName: 'web_search',
+              input: '{}',
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'ws',
+              toolName: 'web_search',
+              result: { sources: withSource ? [{ type: 'url', url }] : [] },
+            },
             ...(withSource ? [source] : []),
           ],
         }
@@ -298,4 +311,84 @@ it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得�
   expect(review.definition.nodes.find((n) => n.id === 'security')?.config).toMatchObject({
     tools: [],
   })
+})
+
+it('仅采信单一来源、未截断且和实际远程工具记录一致的摘录', async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: answer(
+      JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '与摘录一致', evidence: '测试材料' }],
+      }),
+    ),
+  })
+  const evidence = [
+    {
+      url,
+      title: '测试材料',
+      status: 'extracted',
+      summary: '测试材料',
+      publishedAt: null,
+      fetchedAt: new Date().toISOString(),
+    },
+  ]
+  const record = {
+    name: 'web_extractor',
+    status: 'succeeded',
+    output: { urls: [url], excerpt: '测试材料', truncated: false },
+  }
+  const base: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'v',
+    attempt: 1,
+    idempotencyKey: 'r:v',
+    input: issue,
+    config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    upstream: { writer: { text: '测试材料 ' + url }, facts: { evidence, toolResults: [record] } },
+    signal: new AbortController().signal,
+  }
+  expect(await executeVerify(base, model)).toMatchObject({ passed: true })
+  for (const toolResults of [
+    [],
+    [{ ...record, output: { ...record.output, urls: [url, 'https://example.com/other'] } }],
+    [{ ...record, output: { ...record.output, truncated: true } }],
+    [{ ...record, output: { ...record.output, excerpt: '不同正文' } }],
+  ]) {
+    await expect(
+      executeVerify(
+        { ...base, upstream: { ...base.upstream, facts: { evidence, toolResults } } },
+        model,
+      ),
+    ).rejects.toMatchObject({
+      failure: { detail: { failureKind: 'missing_evidence', modelCalled: false } },
+    })
+  }
+  expect(model.doGenerateCalls).toHaveLength(1)
+})
+
+it('自定义 Responses 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
+  expect(taskTools(issue, true)).toEqual(['webSearch', 'webExtractor'])
+  expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
+  expect(taskTools('计算平均值', true)).toEqual(['codeInterpreter'])
+  expect(taskTools('不联网计算平均值', true)).toEqual(['calculator'])
+  expect(taskTools('读取 CSV 附件并计算平均值', true)).toEqual(['readFile', 'calculator'])
+  const doc = buildBuiltinDocument('content', false, issue, true)
+  expect(doc.definition.nodes.find((n) => n.id === 'facts')?.config).toMatchObject({
+    tools: ['webSearch', 'webExtractor'],
+  })
+  expect(
+    doc.definition.nodes
+      .filter((n) => n.executor === 'agent' && n.id !== 'facts')
+      .every((n) => agentConfigSchema.parse(n.config).tools.length === 0),
+  ).toBe(true)
+  expect(doc.definition.nodes.find((n) => n.id === 'verify')?.config).toMatchObject({
+    evidenceSource: 'facts',
+    rework: { target: 'revision', maxRounds: 2 },
+  })
+  const manual = buildBuiltinDocument(
+    'knowledge',
+    false,
+    { source: 'manual', text: '用户提供的原文', url },
+    true,
+  )
+  expect(manual.definition.nodes.find((n) => n.id === 'read')?.executor).toBe('read-webpage')
 })

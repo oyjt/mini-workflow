@@ -76,9 +76,22 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
         }),
       },
     ]
-  if (JSON.stringify(options.providerOptions ?? {}).includes('enable_search'))
+  if (options.tools?.some((t) => t.type === 'provider' && t.id === 'openai.web_search'))
     return [
       { type: 'text' as const, text: '公开测试来源线索' },
+      {
+        type: 'tool-call' as const,
+        toolCallId: 'ws',
+        toolName: 'web_search',
+        input: '{}',
+        providerExecuted: true,
+      },
+      {
+        type: 'tool-result' as const,
+        toolCallId: 'ws',
+        toolName: 'web_search',
+        result: { sources: [{ type: 'url', url: realUrl }] },
+      },
       {
         type: 'source' as const,
         sourceType: 'url' as const,
@@ -98,7 +111,7 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
   ]
 }
 const model = new MockLanguageModelV4({
-  provider: 'mini-workflow.chat',
+  provider: 'openai.responses',
   doGenerate: async (options) => ({
     content: JSON.stringify(options.prompt).includes('TQ_FACTUAL')
       ? qualityFixture(options)

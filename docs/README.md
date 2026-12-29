@@ -18,3 +18,7 @@
 - [Agent 工具与质量闭环审查](tools-quality-preflight.md)
 
 - [Agent 工具与质量闭环验收报告](tools-quality-report.md)
+
+- [Responses API 统一实施前审查](responses-api-preflight.md)
+
+- [Responses API 统一验收报告](responses-api-report.md)

@@ -3,6 +3,7 @@ import { workflowSchema, idSchema, conditionSchema } from '../src/schema.ts'
 import {
   agentConfigSchema,
   hasNetworkTools,
+  hasReplayRestrictedTools,
   verifyConfigSchema,
   defaultVerifyConfig,
 } from './agent.ts'
@@ -237,7 +238,7 @@ export function validateDocument(input: unknown): ParsedDocument {
         if (
           !target ||
           target.executor !== 'agent' ||
-          hasNetworkTools(target.config) ||
+          hasReplayRestrictedTools(target.config) ||
           !doc.definition.edges.some((e) => e.from === target.id && e.to === n.id)
         )
           throw Error('自动返工目标必须为直接上游的无网页工具 Agent：' + n.id)

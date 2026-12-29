@@ -57,8 +57,8 @@ export function Settings() {
               })}
             </ul>
             <p className="text-xs text-muted-foreground">
-              在服务端 .env 配置 AI_MODEL、AI_BASE_URL 与 AI_API_KEY（或
-              AI_GATEWAY_API_KEY）；输出预算由 AI_MAX_OUTPUT_TOKENS 和 AI_MODEL_OUTPUT_TOKENS
+              在服务端 .env 配置 AI_MODEL、AI_API_KEY 和可选 AI_BASE_URL（Responses
+              端点的基础地址）；输出预算由 AI_MAX_OUTPUT_TOKENS 和 AI_MODEL_OUTPUT_TOKENS
               设置，重启后生效。节点可单独覆盖。
             </p>
           </section>
@@ -70,17 +70,25 @@ export function Settings() {
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <dt>搜索</dt>
               <dd>{status.webTools?.search ? '可启用模型原生搜索' : '当前连接不可透传'}</dd>
-              <dt>网页读取</dt>
+              <dt>远程网页提取</dt>
+              <dd>
+                {status.webTools?.extractor === 'documented'
+                  ? '公开协议可尝试，实际中转待验证'
+                  : '当前未配置中转连接'}
+              </dd>
+              <dt>本地网页读取</dt>
               <dd>本地受限 HTTP(S)</dd>
               <dt>文本附件</dt>
               <dd>仅本次运行显式授权</dd>
-              <dt>计算器</dt>
+              <dt>远程代码解释器</dt>
+              <dd>原生工具，服务商实际支持待验证</dd>
+              <dt>确定性计算器</dt>
               <dd>确定性有限运算</dd>
             </dl>
             <p className="text-xs text-muted-foreground">
-              使用现有模型 API，无需额外密钥。启用节点联网时传入
-              enable_search；可透传不等于实际搜索或获得来源。原文读取仅限指定公开 URL
-              或真实搜索来源；不自动发送附件。
+              使用现有模型 API，无需额外密钥。使用 Responses
+              原生搜索；远程提取需同时明确授权搜索。配置可用不等于实际工具成功。
+              本地原文读取仍限公开 URL，保留 SSRF 防护；不自动发送附件或自动回退。
             </p>
           </section>
           <section className="space-y-3 rounded-xl border bg-card p-5">

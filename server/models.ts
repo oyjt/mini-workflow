@@ -1,4 +1,5 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
+import { createOpenAI } from '@ai-sdk/openai'
+import { extractorFetch, registerExtractorModel } from './responses-extractor.ts'
 import type { LanguageModel, LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import { ExecutorFailure } from '../src/executor.ts'
@@ -22,17 +23,27 @@ export function configuredModel(env = process.env, requested?: string): Language
   const ids = configuredModelIds(env)
   const name = requested ?? ids[0]
   if (!name || !ids.includes(name)) return
-  const baseURL = env.AI_BASE_URL?.trim()
-  if (!baseURL) return env.AI_GATEWAY_API_KEY ? name : undefined
+  const apiKey = env.AI_API_KEY?.trim()
+  if (!apiKey) return
+  const baseURL = env.AI_BASE_URL?.trim() || 'https://api.openai.com/v1'
   const url = new URL(baseURL)
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-    throw Error('AI_BASE_URL 必须是合法 HTTP(S) 基础地址')
-  return createOpenAICompatible({
-    name: 'mini-workflow',
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname.endsWith('/responses')
+  )
+    throw Error('AI_BASE_URL 必须是合法 HTTP(S) 基础地址，不含 /responses')
+  const custom = url.hostname !== 'api.openai.com'
+  const model = createOpenAI({
     baseURL,
-    apiKey: env.AI_API_KEY || undefined,
-    supportsStructuredOutputs: env.AI_STRUCTURED_OUTPUTS !== 'false',
-  })(name)
+    apiKey,
+    ...(custom ? { fetch: extractorFetch } : {}),
+  }).responses(name)
+  if (custom) registerExtractorModel(model)
+  return model
 }
 export type ModelResolver = (id: string) => LanguageModel | undefined
 
@@ -75,30 +86,25 @@ export function modelMaxOutputTokens(
   }
 }
 
-/** 仅当前 OpenAI Compatible 连接支持透传扩展参数，不等于服务商一定支持搜索。 */
+/** Responses transport 可声明 SDK 原生工具，真实支持仍须根据运行结果判断。 */
 export function canRequestNativeSearch(model?: LanguageModel | null): boolean {
-  return Boolean(model && typeof model !== 'string' && model.provider === 'mini-workflow.chat')
+  return Boolean(model && typeof model !== 'string' && model.provider === 'openai.responses')
 }
-
-/** 深度研究仅对已知 DeepSeek V4/Flash 系列默认启用；其他兼容模型可由节点显式开启。 */
-export function defaultNativeSearch(model?: LanguageModel | null): boolean {
-  if (!model || !canRequestNativeSearch(model)) return false
-  return /(?:^|\/)deepseek-(?:v4(?:[.-]|$)|flash(?:-|$))/i.test(modelName(model))
+/** 仅用户任务需要或手动授权时启用；不猜测模型名能力。 */
+export function defaultNativeSearch(_model?: LanguageModel | null): boolean {
+  return false
 }
-
-/** 仅在本次节点明确启用时透传联网参数，不影响生成、Judge、Reviewer 等普通调用。 */
-export function reasoningOptions(enableSearch = false) {
+/** 使用 Responses 的正式参数；不保存提供方会话。 */
+export function reasoningOptions() {
   const reasoningEffort = process.env.AI_REASONING_EFFORT?.trim()
-  return reasoningEffort || enableSearch
-    ? {
-        providerOptions: {
-          miniWorkflow: {
-            ...(reasoningEffort ? { reasoningEffort } : {}),
-            ...(enableSearch ? { enable_search: true, include_tool_usage: true } : {}),
-          },
-        },
-      }
-    : {}
+  return {
+    providerOptions: {
+      openai: {
+        store: false,
+        ...(reasoningEffort ? { reasoningEffort, forceReasoning: true } : {}),
+      },
+    },
+  }
 }
 
 /** null 表示提供方未报告；不以估算量或零冒充真实用量。 */

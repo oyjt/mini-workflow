@@ -71,12 +71,21 @@ export const outputFieldSchema = z.strictObject({
 })
 // undefined 继承模型/全局预算，null 显式使用 SDK/Provider 默认。
 export const outputTokenBudgetSchema = z.int().min(128).max(1_000_000).nullable()
-export const toolNames = ['webSearch', 'readWebpage', 'readFile', 'calculator'] as const
+export const toolNames = [
+  'webSearch',
+  'webExtractor',
+  'codeInterpreter',
+  'readWebpage',
+  'readFile',
+  'calculator',
+] as const
 export const toolNameSchema = z.enum(toolNames)
 export type AgentTool = z.infer<typeof toolNameSchema>
 export const toolLabels: Record<AgentTool, string> = {
   webSearch: '模型原生搜索',
-  readWebpage: '读取指定公开网页',
+  webExtractor: '远程网页提取',
+  codeInterpreter: '远程代码解释器',
+  readWebpage: '本地读取指定公开网页',
   readFile: '读取本次输入附件',
   calculator: '确定性计算器',
 }
@@ -144,7 +153,18 @@ export const agentConfigSchema = z.preprocess(
 /** 联网工具可能计费；禁止自动或手动返工重放含联网权限的 Agent。 */
 export function hasNetworkTools(config: unknown): boolean {
   const parsed = agentConfigSchema.parse(config)
-  return parsed.tools.includes('readWebpage') || parsed.tools.includes('webSearch')
+  return (
+    parsed.tools.includes('readWebpage') ||
+    parsed.tools.includes('webSearch') ||
+    parsed.tools.includes('webExtractor')
+  )
+}
+
+/** 远程执行有额外计费/副作用风险，不纳入自动或人工安全重放。 */
+export function hasReplayRestrictedTools(config: unknown): boolean {
+  return (
+    hasNetworkTools(config) || agentConfigSchema.parse(config).tools.includes('codeInterpreter')
+  )
 }
 
 export const reworkPolicySchema = z.strictObject({

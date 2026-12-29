@@ -15,6 +15,7 @@ import {
   categoryExamples,
   workflowTemplate,
 } from '../studio/templates.ts'
+import { canExtract } from './responses-extractor.ts'
 import { listLocalSkills } from './local-skills.ts'
 import {
   configuredModel,
@@ -62,6 +63,7 @@ export function createApp(deps?: {
   if (deps) {
     const model = deps.model === undefined ? configuredModel() : deps.model
     const searchEnabled = defaultNativeSearch(model)
+    const remote = canExtract(model)
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
     app.get('/api/ai/status', (c) =>
       c.json({
@@ -74,7 +76,11 @@ export function createApp(deps?: {
             }))
           : [],
         skills: listLocalSkills(),
-        webTools: { search: canRequestNativeSearch(model), fetch: 'local' },
+        webTools: {
+          search: canRequestNativeSearch(model),
+          fetch: 'local',
+          extractor: remote ? 'documented' : 'unavailable',
+        },
       }),
     )
     app.get('/api/templates', (c) =>
@@ -131,7 +137,7 @@ export function createApp(deps?: {
     service.recover()
     app.route('/api/workflows', workflowRoutes(deps.store))
     app.route('/api/workflows', startRunRoute(service))
-    app.route('/api/runs', runRoutes(service, searchEnabled))
+    app.route('/api/runs', runRoutes(service, searchEnabled, remote))
   }
   app.get('/api/health', (c) => c.json({ status: 'ok' }))
   return app

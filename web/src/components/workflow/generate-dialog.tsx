@@ -165,8 +165,8 @@ export function GenerateDialog({
         />
         {configured === false && (
           <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
-            未配置模型。请在项目 .env 中设置 AI_MODEL 与 AI_BASE_URL / AI_API_KEY（或
-            AI_GATEWAY_API_KEY），然后重新启动服务。
+            未配置模型。请在项目 .env 设置 AI_MODEL、AI_API_KEY 及可选
+            AI_BASE_URL，然后重新启动服务。
           </p>
         )}
         {error && (
