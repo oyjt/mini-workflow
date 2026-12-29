@@ -298,7 +298,7 @@ export function workflowTemplate(
         '知识总结',
         'researcher',
         ['source-check'],
-        '依据传入正文和任务要求，输出核心观点、事实、来源链接及限制。',
+        '仅依据传入正文和任务要求总结核心观点、事实和来源。若 provider=manual，标明用户提供原文、未独立联网验证；truncated=true 必须说明正文已截断、不代表全文，不能补写缺失事实。没有实际正文不生成网页总结。',
       )
       // 读取节点已保留原始任务、正文及实际来源；手动原文不再随根输入重复。
       summary.definition.config = agentConfigSchema.parse({
@@ -369,6 +369,7 @@ export function workflowTemplate(
           report,
           verify('verify', '审查报告验收', {
             mode: 'judge',
+            source: 'report',
             criteria: [
               '报告对真实问题分级并关联定位、证据和修复建议；无缺陷时明确说明',
               '不编造未提供的代码或声称运行了测试',
@@ -381,7 +382,6 @@ export function workflowTemplate(
           ['start', 'security'],
           ['correctness', 'report'],
           ['security', 'report'],
-          ['start', 'verify'],
           ['report', 'verify'],
           ['verify', 'end'],
           ['report', 'end'],

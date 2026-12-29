@@ -368,7 +368,12 @@ function RunDetailContent() {
     run.status === 'failed' &&
     run.definition.nodes.some(
       (definition) =>
-        definition.executor === 'read-webpage' && run.nodes[definition.id]?.status === 'failed',
+        run.nodes[definition.id]?.status === 'failed' &&
+        (definition.executor === 'read-webpage' ||
+          (definition.executor === 'agent' &&
+            z
+              .object({ tool: z.literal('read-webpage') })
+              .safeParse(run.nodes[definition.id]?.failure?.detail).success)),
     )
   const confirmAction = async () => {
     if (confirm === 'rerun') {

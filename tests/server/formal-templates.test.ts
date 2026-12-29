@@ -161,6 +161,10 @@ for (const category of categorySchema.exclude(['custom']).options)
         )
         expect(runUsage(run).totalTokens).toBe(calls.length * 5)
         expect(run.nodes.verify?.output).toMatchObject({ passed: true })
+        if (category === 'review') {
+          const judge = calls.at(-1)
+          expect(JSON.stringify(judge?.prompt).match(/TASK-CONSTRAINT/g)).toHaveLength(1)
+        }
         return { chars, calls, run }
       }
       expect(validateDocument(doc)).toEqual(doc)

@@ -5,6 +5,7 @@ import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { StudioStore } from '../../server/storage.ts'
+import { WebpageError } from '../../server/webpage.ts'
 import type { WorkflowDefinition } from '../../src/types.ts'
 
 const secret = 'test-secret-Authorization-Bearer-provider-response'
@@ -168,4 +169,85 @@ describe('AI 生成及节点安全错误协议', () => {
     expect(run.nodes.end?.status).toBe('skipped')
     expect(JSON.stringify(run)).not.toContain(secret)
   })
+})
+
+it('模型解析器故障和未配置运行入口返回安全模型配置错误，不保存凭据', async () => {
+  for (const executor of ['agent', 'verify'] as const) {
+    const def = flow(executor)
+    def.nodes[1]!.config = { ...(def.nodes[1]!.config as object), model: 'allowed-model' }
+    const engine = new WorkflowEngine(createRegistry(null, undefined, () => broken()))
+    const run = await engine.execute(engine.createRun(def))
+    expect(run.nodes.model?.failure?.code).toBe('model_configuration')
+    expect(run.nodes.end?.status).toBe('skipped')
+    expect(JSON.stringify(run)).not.toContain(secret)
+  }
+  const store = new StudioStore(':memory:')
+  const app = createApp({
+    store,
+    engine: new WorkflowEngine(createRegistry(null), { store }),
+    model: null,
+  })
+  try {
+    const response = await app.request('http://localhost/api/runs/template/knowledge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input: 'https://example.com' }),
+    })
+    expect(await response.json()).toMatchObject({ code: 'model_configuration' })
+    expect(store.list()).toHaveLength(0)
+    const malformed = await app.request('http://localhost/api/workflows', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: secret,
+    })
+    const body = await malformed.json()
+    expect(body).toMatchObject({ code: 'input_error' })
+    expect(JSON.stringify(body)).not.toContain(secret)
+  } finally {
+    store.close()
+  }
+})
+
+it('Agent 网址预检查和实际工具失败保留 Fake-IP、超时原因，手动原文不发网络请求', async () => {
+  const def = flow('agent')
+  def.nodes[1]!.config = { prompt: '阅读网页', allowReadWebpage: true }
+  let reads = 0
+  const model = new MockLanguageModelV4({
+    doGenerate: [
+      {
+        content: [{ type: 'tool-call', toolCallId: 'read', toolName: 'read_webpage', input: '{}' }],
+        finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+        usage,
+        warnings: [],
+      },
+      answer('未经验证的内容'),
+    ],
+  })
+  const engine = new WorkflowEngine(
+    createRegistry(model, async () => {
+      reads++
+      throw new WebpageError('网页读取超时，请检查网络或粘贴正文', 'timeout')
+    }),
+  )
+  const blocked = await engine.execute(engine.createRun(def, 'http://198.18.0.1/article'))
+  expect(blocked.nodes.model?.error).toContain('Fake-IP')
+  expect(blocked.nodes.model?.failure).toMatchObject({
+    code: 'tool_error',
+    detail: { reason: 'fake_ip' },
+  })
+  expect(model.doGenerateCalls).toHaveLength(0)
+  expect(reads).toBe(0)
+  const timed = await engine.execute(engine.createRun(def, 'https://example.com/article'))
+  expect(timed.nodes.model?.error).toContain('超时')
+  expect(timed.nodes.model?.failure).toMatchObject({
+    code: 'tool_error',
+    detail: { reason: 'timeout' },
+  })
+  expect(timed.nodes.end?.status).toBe('skipped')
+  expect(reads).toBe(1)
+  const manual = await engine.execute(
+    engine.createRun(def, { source: 'manual', text: '用户提供的原文', url: 'http://127.0.0.1' }),
+  )
+  expect(manual.nodes.model?.failure?.code).toBe('input_error')
+  expect(reads).toBe(1)
 })
