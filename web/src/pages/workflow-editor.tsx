@@ -79,7 +79,20 @@ function EditorContent() {
         })
     return () => abort.abort()
   }, [id, load])
+  // 属性面板的本地草稿在 blur 提交；非法草稿不能被旧合法快照悄悄覆盖。
+  const checkPropertyDraft = () => {
+    const invalid = document.querySelector<HTMLElement>(
+      '[data-node-properties] [aria-invalid="true"]',
+    )
+    if (!invalid) return true
+    const details = invalid.closest('details')
+    if (details) details.open = true
+    invalid.focus()
+    useEditorStore.getState().setError('请修正无效配置，未保存或启动工作流')
+    return false
+  }
   const save = async () => {
+    if (!checkPropertyDraft()) return
     setSaving(true)
     try {
       const doc = await workflows.save(useEditorStore.getState().document())
@@ -93,6 +106,7 @@ function EditorContent() {
     }
   }
   const startRun = async (input: JsonValue) => {
+    if (!checkPropertyDraft()) throw Error('请修正无效配置')
     setSaving(true)
     try {
       const current = useEditorStore.getState()
@@ -108,6 +122,7 @@ function EditorContent() {
     }
   }
   const validate = () => {
+    if (!checkPropertyDraft()) return
     try {
       validateDocument(useEditorStore.getState().document())
       useEditorStore.getState().setError('校验通过')
@@ -180,7 +195,14 @@ function EditorContent() {
         <span className="ml-auto hidden text-xs text-muted-foreground sm:block">
           {saving ? '保存中…' : dirty ? '未保存' : '已保存'}
         </span>
-        <Button size="sm" variant="outline" disabled={saving} onClick={() => setRunInput(true)}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={() => {
+            if (checkPropertyDraft()) setRunInput(true)
+          }}
+        >
           <Play size={15} /> 运行
         </Button>
         <Button size="sm" disabled={saving} onClick={() => void save()}>
