@@ -1,5 +1,6 @@
 import { Check, CircleAlert, Clock, LoaderCircle, X } from 'lucide-react'
 import type { WorkflowRun } from '../../../../src/types.ts'
+import { Badge } from '../ui/badge.tsx'
 import { runLabels } from '../../lib/run-view.ts'
 
 export function RunStatusLabel({ status }: { status: WorkflowRun['status'] }) {
@@ -22,11 +23,14 @@ export function RunStatusLabel({ status }: { status: WorkflowRun['status'] }) {
           ? 'text-amber-700 dark:text-amber-400'
           : 'text-muted-foreground'
   return (
-    <span
-      className={'inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium ' + color}
+    <Badge
+      variant="outline"
+      className={
+        'gap-1 border-transparent whitespace-nowrap px-1.5 py-0.5 text-xs font-medium ' + color
+      }
     >
       <Icon size={15} className={status === 'running' ? 'animate-spin' : undefined} />
       {status === 'succeeded' ? '已完成' : runLabels[status]}
-    </span>
+    </Badge>
   )
 }

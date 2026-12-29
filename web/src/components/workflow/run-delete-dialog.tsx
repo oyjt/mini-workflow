@@ -1,13 +1,15 @@
+import { Checkbox } from '../ui/checkbox.tsx'
 import { useEffect, useState } from 'react'
 import { runs, type DeletePreview } from '../../api/runs.ts'
 import { Button } from '../ui/button.tsx'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '../ui/dialog.tsx'
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from '../ui/alert-dialog.tsx'
 import { RunStatusLabel } from './run-summary.tsx'
 import type { WorkflowRun } from '../../../../src/types.ts'
 
@@ -48,17 +50,19 @@ export function RunDeleteDialog({
   const selected = preview?.records.map((x) => x.id) ?? ids
   const canRemove = preview?.allowed && (!extra.length || include)
   return (
-    <Dialog
+    <AlertDialog
       open={ids.length > 0}
       onOpenChange={(open) => {
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent showCloseButton={false}>
-        <DialogTitle>删除 {preview?.records.length ?? ids.length} 条运行记录？</DialogTitle>
-        <DialogDescription>
+      <AlertDialogContent>
+        <AlertDialogTitle>
+          删除 {preview?.records.length ?? ids.length} 条运行记录？
+        </AlertDialogTitle>
+        <AlertDialogDescription>
           对应节点、尝试、事件与冻结产物将被删除，无法撤销。已保存工作流不受影响。
-        </DialogDescription>
+        </AlertDialogDescription>
         {preview ? (
           <div className="space-y-2">
             <ul className="max-h-56 overflow-auto divide-y rounded border text-xs">
@@ -73,10 +77,9 @@ export function RunDeleteDialog({
             </ul>
             {extra.length > 0 && (
               <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={include}
-                  onChange={(e) => setInclude(e.target.checked)}
+                  onCheckedChange={(checked) => setInclude(checked === true)}
                 />{' '}
                 一并选择完整返工谱系（另 {extra.length} 条）
               </label>
@@ -90,10 +93,8 @@ export function RunDeleteDialog({
         ) : (
           <p className="text-xs text-muted-foreground">正在检查完整返工谱系…</p>
         )}
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
           <Button
             variant="destructive"
             disabled={busy || !canRemove}
@@ -111,8 +112,8 @@ export function RunDeleteDialog({
           >
             {busy ? '删除中…' : '确认删除'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

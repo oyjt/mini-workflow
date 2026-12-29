@@ -1,10 +1,12 @@
+import { Input } from '../components/ui/input.tsx'
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '../components/ui/dialog.tsx'
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+} from '../components/ui/alert-dialog.tsx'
 import { runs } from '../api/runs.ts'
 import { runLabels } from '../lib/run-view.ts'
 import type { RunSummary } from '../../../studio/run-summary.ts'
@@ -112,12 +114,12 @@ export function WorkflowList() {
         </div>
       </div>
       <div className="mt-5 flex items-center justify-between">
-        <div className="flex w-72 max-w-[70%] items-center gap-2 rounded-md border bg-card px-3">
+        <div className="flex w-72 max-w-[70%] items-center gap-2 rounded-md border bg-card px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
           <Search size={16} className="text-muted-foreground" />
-          <input
+          <Input
             aria-label="搜索工作流"
             placeholder="搜索工作流"
-            className="w-full min-w-0 bg-transparent! py-2.5 text-sm outline-none"
+            className="w-full min-w-0 border-0 bg-transparent! px-0 shadow-none focus-visible:ring-0 focus-visible:outline-none text-sm"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -156,7 +158,7 @@ export function WorkflowList() {
                 className="group flex items-start justify-between gap-3"
               >
                 <div className="flex items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-300">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-primary">
                     <Workflow size={21} />
                   </span>
                   <div className="min-w-0">
@@ -230,19 +232,19 @@ export function WorkflowList() {
           }}
         />
       )}
-      <Dialog
+      <AlertDialog
         open={Boolean(deleting)}
         onOpenChange={(open) => {
           if (!open) setDeleting(null)
         }}
       >
-        <DialogContent showCloseButton={false}>
-          <DialogTitle>删除工作流？</DialogTitle>
-          <DialogDescription>删除「{deleting?.name}」模板，已保存运行不受影响。</DialogDescription>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleting(null)}>
-              取消
-            </Button>
+        <AlertDialogContent>
+          <AlertDialogTitle>删除工作流？</AlertDialogTitle>
+          <AlertDialogDescription>
+            删除「{deleting?.name}」模板，已保存运行不受影响。
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
             <Button
               variant="destructive"
               onClick={() => {
@@ -253,9 +255,9 @@ export function WorkflowList() {
             >
               确认删除
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   )
 }

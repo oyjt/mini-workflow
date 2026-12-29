@@ -43,3 +43,7 @@ Core 维持 compileGraph → ReadyQueue → beginAttempt → NodeExecutor → fi
 模板按用户任务或显式类别选择可信 DAG；模型只细化 Agent 指令。Reviewer 是独立 Agent 调用，无常驻团队与工具权限。详见 [Agent 编排与验收](docs/agent-orchestration.md)。
 
 质量型 Verify 可绑定冻结研究证据，必须引用已读取原文且不得添加虚假来源；可修正引用/质量错误时，仅返工无联网 Writer，重新审核下游。缺失/不可验证证据、模型故障、取消、已处理审批或次数上限时停止。原始定义、结果、输入与审批账本不覆盖。新子运行继承观察到的模型/单次预算及冻结工具/步数，历史未报告不虚构；谱系用量是实际报告合计，不是硬 Token 上限。
+
+## Studio UI 组件规范
+
+基础 UI 使用官方 shadcn/ui New York v4 / Radix 源码及 Tailwind v4 共享 CSS tokens，原生选择框保留表单语义。统一表单、标签页、折叠、表格、状态标记和菜单/确认弹窗，不把 UI 组件或私有状态引入 DAG Core。配色及真实验收依据见 [Studio shadcn/ui 统一改造](docs/studio-shadcn-refactor.md)。

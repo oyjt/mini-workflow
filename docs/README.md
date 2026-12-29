@@ -28,3 +28,5 @@
 - [工作流生成兼容与 Vite 浏览器修复](generation-compat-fix.md)
 
 - [Tavily 联网与 DAG 展示改造验收](tavily-integration-report.md)
+
+- [Studio shadcn/ui 统一改造](studio-shadcn-refactor.md)

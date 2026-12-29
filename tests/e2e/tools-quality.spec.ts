@@ -46,7 +46,7 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   const run = await (await request.get('/api/runs/' + page.url().split('/').at(-1))).json()
   expect(run.nodes.facts.attempts).toBe(0)
   expect(run.definition.edges).toHaveLength(13)
-  await page.getByRole('button', { name: 'DAG 流程' }).click()
+  await page.getByRole('tab', { name: 'DAG 流程' }).click()
   await expect(page.getByText('已折叠 6 条依赖')).toBeVisible()
   await expect(page.locator('.react-flow__edge')).toHaveCount(7)
   await page.locator('.react-flow__node[data-id="facts"]').click()
@@ -63,7 +63,7 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   const unchanged = await (await request.get('/api/runs/' + run.id)).json()
   expect(unchanged.metadata.layout).toEqual(run.metadata.layout)
   expect(unchanged.definition.edges).toEqual(run.definition.edges)
-  await page.getByRole('button', { name: '时间线' }).click()
+  await page.getByRole('tab', { name: '时间线' }).click()
 
   expect(run.nodes.facts.output.evidence).toMatchObject([
     { url: 'https://example.com/evidence', status: 'extracted' },
@@ -74,7 +74,10 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   await expect(page.getByLabel('实际工具与证据')).toContainText('远程摘录（非独立核验全文）')
   const actual = page.getByLabel('实际工具与证据')
   await actual.scrollIntoViewIfNeeded()
-  await actual.locator('summary').first().click()
+  await actual
+    .getByRole('button', { name: /实际远程摘录/ })
+    .first()
+    .click()
   await expect(actual).toContainText('https://example.com/evidence')
   await shot(page, 'tools-quality-evidence')
   // 现有编辑器打开一个实际生成并保存的工作流，核对四项权限。
@@ -111,7 +114,7 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
 
   await page.getByRole('button', { name: '仅主流程' }).click()
   await page.locator('.react-flow__node[data-id="facts"]').click()
-  await page.getByRole('button', { name: '高级', exact: true }).click()
+  await page.getByRole('tab', { name: '高级', exact: true }).click()
   await expect(page.getByLabel('Tavily 搜索')).toBeChecked()
   await expect(page.getByLabel('Tavily 网页提取')).toBeChecked()
   await expect(page.getByLabel('读取本次输入附件')).not.toBeChecked()

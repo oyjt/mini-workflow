@@ -1,3 +1,9 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs.tsx'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../ui/collapsible.tsx'
+import { Checkbox } from '../ui/checkbox.tsx'
+import { NativeSelect, NativeSelectOption } from '../ui/native-select.tsx'
+import { Textarea } from '../ui/textarea.tsx'
+import { Input } from '../ui/input.tsx'
 import {
   agentConfigSchema,
   conditionConfigSchema,
@@ -29,7 +35,7 @@ import { useEditorStore } from '../../stores/editor-store.ts'
 import { AgentFields, VerifyFields } from './config-fields.tsx'
 import type { StudioNode, StudioEdge } from '../../lib/adapter.ts'
 
-const control = 'w-full rounded-md border bg-background px-2 py-1.5 text-xs'
+const control = 'w-full bg-background text-xs md:text-xs'
 type PropertyTab = 'basic' | 'io' | 'advanced'
 function JsonField({
   label,
@@ -49,7 +55,7 @@ function JsonField({
   return (
     <label className="block text-xs font-medium">
       {label}
-      <textarea
+      <Textarea
         aria-label={label}
         aria-invalid={Boolean(error)}
         className={control + ' mt-1 min-h-24 font-mono text-xs'}
@@ -89,7 +95,7 @@ function OutputBudgetField({
     <div className="space-y-2">
       <label className="block text-xs">
         {label}
-        <input
+        <Input
           aria-label={ariaLabel}
           aria-invalid={invalid}
           type="number"
@@ -97,7 +103,7 @@ function OutputBudgetField({
           max={1000000}
           placeholder="继承模型 / 全局（默认 32768）"
           disabled={value === null}
-          className={control + ' mt-1'}
+          className={control + ' h-8 px-2' + ' mt-1'}
           value={draft}
           onChange={(e) => {
             const raw = e.target.value
@@ -115,10 +121,9 @@ function OutputBudgetField({
         {invalid && <span className="text-destructive">请输入 128–1000000 的整数</span>}
       </label>
       <label className="flex items-center gap-2 text-xs">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={value === null}
-          onChange={(e) => onChange(e.target.checked ? null : undefined)}
+          onCheckedChange={(checked) => onChange(checked === true ? null : undefined)}
         />
         使用 SDK / 供应商默认输出上限
       </label>
@@ -142,20 +147,24 @@ function ModelPicker({
   return (
     <label className="block text-xs">
       节点模型
-      <select
+      <NativeSelect
+        size="sm"
+        containerClassName="w-full"
         aria-label="节点模型"
         className={control + ' mt-1'}
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value || undefined)}
       >
-        <option value="">默认服务端模型</option>
-        {value && !ids.includes(value) && <option value={value}>{value}（未登记）</option>}
+        <NativeSelectOption value="">默认服务端模型</NativeSelectOption>
+        {value && !ids.includes(value) && (
+          <NativeSelectOption value={value}>{value}（未登记）</NativeSelectOption>
+        )}
         {ids.map((id) => (
-          <option value={id} key={id}>
+          <NativeSelectOption value={id} key={id}>
             {id}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   )
 }
@@ -178,11 +187,10 @@ function LocalSkillPicker({
       <p className="text-xs font-medium">本地 Markdown Skills</p>
       {[...new Set([...ids, ...value])].map((id) => (
         <label key={id} className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={value.includes(id)}
-            onChange={(e) =>
-              onChange(e.target.checked ? [...value, id] : value.filter((v) => v !== id))
+            onCheckedChange={(checked) =>
+              onChange(checked === true ? [...value, id] : value.filter((v) => v !== id))
             }
           />
           {id}
@@ -229,13 +237,12 @@ function AgentTools({
         .filter((t) => t !== 'codeInterpreter' || value.includes(t))
         .map((t) => (
           <label key={t} className="flex items-start gap-2 text-xs">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label={toolLabels[t]}
               checked={value.includes(t)}
               disabled={reviewer}
-              onChange={(e) =>
-                onChange(e.target.checked ? [...value, t] : value.filter((x) => x !== t))
+              onCheckedChange={(checked) =>
+                onChange(checked === true ? [...value, t] : value.filter((x) => x !== t))
               }
             />
             <span>
@@ -282,34 +289,40 @@ function BusinessConfig({
       return (
         <div className="space-y-3">
           <AgentFields config={config} parents={parents} commit={commitAgent} />
-          <details className="space-y-2 rounded border p-2">
-            <summary className="cursor-pointer text-xs font-semibold">高级 JSON 配置</summary>
-            <JsonField
-              label="字段绑定 (JSON)"
-              value={config.bindings}
-              onCommit={(bindings) => commitAgent(agentConfigSchema.parse({ ...config, bindings }))}
-            />
-            <p className="text-xs text-muted-foreground">
-              例：[
-              {JSON.stringify({
-                name: 'draft',
-                source: 'upstream',
-                nodeId: 'writer',
-                path: ['text'],
-              })}
-              ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
-            </p>
-            <JsonField
-              label="结构化输出字段 (JSON)"
-              value={config.outputFields}
-              onCommit={(outputFields) =>
-                commitAgent(agentConfigSchema.parse({ ...config, outputFields }))
-              }
-            />
-            <p className="text-xs text-muted-foreground">
-              字段为 name、description；留空输出普通文本。
-            </p>
-          </details>
+          <Collapsible className="rounded border p-2">
+            <CollapsibleTrigger className="text-xs font-semibold">
+              高级 JSON 配置
+            </CollapsibleTrigger>
+            <CollapsibleContent forceMount className="space-y-2 pt-2 data-[state=closed]:hidden">
+              <JsonField
+                label="字段绑定 (JSON)"
+                value={config.bindings}
+                onCommit={(bindings) =>
+                  commitAgent(agentConfigSchema.parse({ ...config, bindings }))
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                例：[
+                {JSON.stringify({
+                  name: 'draft',
+                  source: 'upstream',
+                  nodeId: 'writer',
+                  path: ['text'],
+                })}
+                ]。绑定非空时只传绑定字段，不传完整上游。输入 source 为 input，无 nodeId。
+              </p>
+              <JsonField
+                label="结构化输出字段 (JSON)"
+                value={config.outputFields}
+                onCommit={(outputFields) =>
+                  commitAgent(agentConfigSchema.parse({ ...config, outputFields }))
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                字段为 name、description；留空输出普通文本。
+              </p>
+            </CollapsibleContent>
+          </Collapsible>
           <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
             未配置字段绑定时，工作流输入及已激活的直接上游输出自动传入 Agent。
             {!!parents.length && (
@@ -336,9 +349,9 @@ function BusinessConfig({
           />
           <label className="block text-xs">
             最大工具循环步数
-            <input
+            <Input
               aria-label="最大工具循环步数"
-              className={control + ' mt-1'}
+              className={control + ' h-8 px-2' + ' mt-1'}
               type="number"
               min={1}
               max={8}
@@ -393,7 +406,9 @@ function BusinessConfig({
       <div className="space-y-3">
         <label className="block text-xs">
           角色 (Role)
-          <select
+          <NativeSelect
+            size="sm"
+            containerClassName="w-full"
             aria-label="Agent 角色"
             className={control + ' mt-1'}
             value={config.role}
@@ -407,11 +422,11 @@ function BusinessConfig({
             }}
           >
             {Object.entries(roles).map(([key, role]) => (
-              <option key={key} value={key}>
+              <NativeSelectOption key={key} value={key}>
                 {role.label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <ModelPicker value={config.model} onChange={(model) => setConfig({ ...config, model })} />
         <div className="space-y-2">
@@ -430,33 +445,35 @@ function BusinessConfig({
                 {skills[id].label} <X size={12} />
               </button>
             ))}
-            <details className="relative">
-              <summary className="cursor-pointer list-none rounded border px-2 py-1 text-xs">
+            <Collapsible className="relative">
+              <CollapsibleTrigger className="rounded border px-2 py-1 text-xs">
                 ＋ 添加
-              </summary>
-              <div className="mt-1 space-y-2 rounded-md border bg-card p-2">
-                {Object.entries(skills).map(([id, item]) => {
-                  const skill = skillSchema.parse(id)
-                  return (
-                    <label key={id} className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={config.skills.includes(skill)}
-                        onChange={(e) =>
-                          setConfig({
-                            ...config,
-                            skills: e.target.checked
-                              ? [...config.skills, skill]
-                              : config.skills.filter((v) => v !== skill),
-                          })
-                        }
-                      />
-                      {item.label}
-                    </label>
-                  )
-                })}
-              </div>
-            </details>
+              </CollapsibleTrigger>
+              <CollapsibleContent forceMount className="space-y-2 pt-2 data-[state=closed]:hidden">
+                <div className="mt-1 space-y-2 rounded-md border bg-card p-2">
+                  {Object.entries(skills).map(([id, item]) => {
+                    const skill = skillSchema.parse(id)
+                    return (
+                      <label key={id} className="flex items-center gap-2 text-xs">
+                        <Checkbox
+                          checked={config.skills.includes(skill)}
+                          onCheckedChange={(checked) =>
+                            setConfig({
+                              ...config,
+                              skills:
+                                checked === true
+                                  ? [...config.skills, skill]
+                                  : config.skills.filter((v) => v !== skill),
+                            })
+                          }
+                        />
+                        {item.label}
+                      </label>
+                    )
+                  })}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
           <p className="text-[11px] text-muted-foreground">技能只提供指令，不新增工具权限。</p>
         </div>
@@ -466,7 +483,7 @@ function BusinessConfig({
         />
         <label className="block text-xs">
           系统提示词（可选）
-          <textarea
+          <Textarea
             aria-label="系统提示词"
             rows={3}
             className={control + ' mt-1'}
@@ -477,7 +494,7 @@ function BusinessConfig({
 
         <label className="block text-xs">
           任务提示词
-          <textarea
+          <Textarea
             aria-label="Agent Prompt"
             className={control + ' mt-1 min-h-28'}
             value={config.prompt}
@@ -513,7 +530,9 @@ function BusinessConfig({
         <h3 className="text-xs font-semibold">质量验收 · Verify</h3>
         <label className="block text-xs">
           验收方式
-          <select
+          <NativeSelect
+            size="sm"
+            containerClassName="w-full"
             aria-label="验收方式"
             className={control + ' mt-1'}
             value={config.mode}
@@ -529,30 +548,34 @@ function BusinessConfig({
               )
             }}
           >
-            <option value="assert">确定性 Assert</option>
-            <option value="judge">AI Judge</option>
-          </select>
+            <NativeSelectOption value="assert">确定性 Assert</NativeSelectOption>
+            <NativeSelectOption value="judge">AI Judge</NativeSelectOption>
+          </NativeSelect>
         </label>
         <label className="block text-xs">
           验收来源
-          <select
+          <NativeSelect
+            size="sm"
+            containerClassName="w-full"
             aria-label="验收来源"
             className={control + ' mt-1'}
             value={config.source ?? ''}
             onChange={(e) => setConfig({ ...config, source: e.target.value || undefined })}
           >
-            <option value="">自动（单上游产物 / 多上游集合）</option>
+            <NativeSelectOption value="">自动（单上游产物 / 多上游集合）</NativeSelectOption>
             {parents.map((parent) => (
-              <option key={parent.id} value={parent.id}>
+              <NativeSelectOption key={parent.id} value={parent.id}>
                 {parent.data.meta.title}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         {config.mode === 'judge' && (
           <label className="block text-xs">
             事实证据来源（可选，直接上游）
-            <select
+            <NativeSelect
+              size="sm"
+              containerClassName="w-full"
               aria-label="事实证据来源"
               className={control + ' mt-1'}
               value={config.evidenceSource ?? ''}
@@ -560,7 +583,7 @@ function BusinessConfig({
                 setConfig({ ...config, evidenceSource: e.target.value || undefined })
               }
             >
-              <option value="">未配置</option>
+              <NativeSelectOption value="">未配置</NativeSelectOption>
               {parents
                 .filter(
                   (p) =>
@@ -568,11 +591,11 @@ function BusinessConfig({
                     hasNetworkTools(p.data.definition.config),
                 )
                 .map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <NativeSelectOption key={p.id} value={p.id}>
                     {p.data.meta.title}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-            </select>
+            </NativeSelect>
             <span className="block text-muted-foreground">
               配置后必须有已读取原文且引用真实来源，否则验收失败。
             </span>
@@ -580,7 +603,9 @@ function BusinessConfig({
         )}
         <label className="block text-xs">
           自动返工目标
-          <select
+          <NativeSelect
+            size="sm"
+            containerClassName="w-full"
             aria-label="自动返工目标"
             className={control + ' mt-1'}
             value={config.rework?.target ?? ''}
@@ -593,22 +618,22 @@ function BusinessConfig({
               })
             }
           >
-            <option value="">不自动返工</option>
+            <NativeSelectOption value="">不自动返工</NativeSelectOption>
             {parents
               .filter((parent) => parent.data.meta.type === 'agent')
               .map((parent) => (
-                <option key={parent.id} value={parent.id}>
+                <NativeSelectOption key={parent.id} value={parent.id}>
                   {parent.data.meta.title}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
+          </NativeSelect>
         </label>
         {config.rework && (
           <label className="block text-xs">
             返工上限（1–3）
-            <input
+            <Input
               aria-label="返工上限"
-              className={control + ' mt-1'}
+              className={control + ' h-8 px-2' + ' mt-1'}
               type="number"
               min={1}
               max={3}
@@ -625,22 +650,26 @@ function BusinessConfig({
         <VerifyFields config={config} parents={parents} commit={setConfig} />
         {config.mode === 'assert' ? (
           <>
-            <details className="space-y-2 rounded border p-2">
-              <summary className="cursor-pointer text-xs font-semibold">高级 JSON 配置</summary>
-              <JsonField
-                key={node.id + 'assert'}
-                label="断言列表 (JSON)"
-                value={config.assertions}
-                onCommit={(assertions) =>
-                  setConfig(verifyConfigSchema.parse({ ...config, assertions }))
-                }
-              />
-              <p className="text-[11px] text-muted-foreground">
-                每项包含 label、path、op；eq/contains/min_length/max_length 还需 value。path 如
-                [“text”]，空数组代表整体。支持
-                exists、non_empty、eq、contains、min_length、max_length。
-              </p>
-            </details>
+            <Collapsible className="rounded border p-2">
+              <CollapsibleTrigger className="text-xs font-semibold">
+                高级 JSON 配置
+              </CollapsibleTrigger>
+              <CollapsibleContent forceMount className="space-y-2 pt-2 data-[state=closed]:hidden">
+                <JsonField
+                  key={node.id + 'assert'}
+                  label="断言列表 (JSON)"
+                  value={config.assertions}
+                  onCommit={(assertions) =>
+                    setConfig(verifyConfigSchema.parse({ ...config, assertions }))
+                  }
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  每项包含 label、path、op；eq/contains/min_length/max_length 还需 value。path 如
+                  [“text”]，空数组代表整体。支持
+                  exists、non_empty、eq、contains、min_length、max_length。
+                </p>
+              </CollapsibleContent>
+            </Collapsible>
           </>
         ) : (
           <>
@@ -655,20 +684,24 @@ function BusinessConfig({
               value={config.maxOutputTokens}
               onChange={(maxOutputTokens) => setConfig({ ...config, maxOutputTokens })}
             />
-            <details className="space-y-2 rounded border p-2">
-              <summary className="cursor-pointer text-xs font-semibold">高级 JSON 配置</summary>
-              <JsonField
-                key={node.id + 'criteria'}
-                label="验收标准 (JSON 字符串数组)"
-                value={config.criteria}
-                onCommit={(criteria) =>
-                  setConfig(verifyConfigSchema.parse({ ...config, criteria }))
-                }
-              />
-              <p className="text-[11px] text-muted-foreground">
-                独立模型按标准逐项评判并引用证据。验收失败、模型输出错误和调用故障均阻断正常下游。
-              </p>
-            </details>
+            <Collapsible className="rounded border p-2">
+              <CollapsibleTrigger className="text-xs font-semibold">
+                高级 JSON 配置
+              </CollapsibleTrigger>
+              <CollapsibleContent forceMount className="space-y-2 pt-2 data-[state=closed]:hidden">
+                <JsonField
+                  key={node.id + 'criteria'}
+                  label="验收标准 (JSON 字符串数组)"
+                  value={config.criteria}
+                  onCommit={(criteria) =>
+                    setConfig(verifyConfigSchema.parse({ ...config, criteria }))
+                  }
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  独立模型按标准逐项评判并引用证据。验收失败、模型输出错误和调用故障均阻断正常下游。
+                </p>
+              </CollapsibleContent>
+            </Collapsible>
           </>
         )}
       </div>
@@ -695,19 +728,21 @@ function BusinessConfig({
         <h3 className="text-xs font-semibold">条件分支规则</h3>
         <label className="block text-xs">
           比较来源
-          <select
+          <NativeSelect
+            size="sm"
+            containerClassName="w-full"
             aria-label="条件来源"
             className={control + ' mt-1'}
             value={config.source ?? ''}
             onChange={(e) => setConfig({ ...config, source: e.target.value || undefined })}
           >
-            <option value="">自动上游 / 工作流输入</option>
+            <NativeSelectOption value="">自动上游 / 工作流输入</NativeSelectOption>
             {parents.map((n) => (
-              <option key={n.id} value={n.id}>
+              <NativeSelectOption key={n.id} value={n.id}>
                 {n.data.meta.title}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <JsonField
           label="安全条件规则"
@@ -723,16 +758,18 @@ function BusinessConfig({
     return (
       <div className="space-y-3 rounded-lg border p-3">
         <h3 className="text-xs font-semibold">受限数据操作</h3>
-        <select
+        <NativeSelect
+          size="sm"
+          containerClassName="w-full"
           aria-label="脚本操作"
           className={control}
           value={config.operation}
           onChange={(e) => setConfig({ ...config, operation: e.target.value })}
         >
-          <option value="identity">原样返回</option>
-          <option value="count">元素计数</option>
-          <option value="sum">数字求和</option>
-        </select>
+          <NativeSelectOption value="identity">原样返回</NativeSelectOption>
+          <NativeSelectOption value="count">元素计数</NativeSelectOption>
+          <NativeSelectOption value="sum">数字求和</NativeSelectOption>
+        </NativeSelect>
         <JsonField
           label="输入覆盖 (JSON)"
           value={'value' in config ? config.value : undefined}
@@ -749,12 +786,12 @@ function BusinessConfig({
         <h3 className="text-xs font-semibold">任务配置</h3>
         <label className="block text-xs">
           延时 (ms)
-          <input
+          <Input
             aria-label="任务耗时"
             type="number"
             min={0}
             max={60000}
-            className={control + ' mt-1'}
+            className={control + ' h-8 px-2' + ' mt-1'}
             value={config.delayMs}
             onChange={(e) => setConfig({ ...config, delayMs: Number(e.target.value) })}
           />
@@ -785,8 +822,18 @@ function NodeProperties({ node }: { node: StudioNode }) {
   const setDef = (patch: Partial<typeof definition>) =>
     update(node.id, { ...definition, ...patch }, meta)
   return (
-    <div data-node-properties>
-      <div className="flex border-b text-xs">
+    <Tabs
+      data-node-properties
+      value={tab}
+      onValueChange={(value) => setTab(value as PropertyTab)}
+      activationMode="manual"
+      className="gap-0"
+    >
+      <TabsList
+        variant="line"
+        className="w-full h-auto rounded-none border-b px-2 py-0"
+        aria-label="节点属性分类"
+      >
         {(
           [
             ['basic', '基础配置'],
@@ -794,27 +841,18 @@ function NodeProperties({ node }: { node: StudioNode }) {
             ['advanced', '高级'],
           ] as const
         ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={tab === key}
-            onClick={() => setTab(key)}
-            className={
-              'flex-1 border-b-2 px-1 py-2 font-medium ' +
-              (tab === key ? 'border-foreground' : 'border-transparent text-muted-foreground')
-            }
-          >
+          <TabsTrigger key={key} value={key} className="h-9 rounded-none px-1 text-xs">
             {label}
-          </button>
+          </TabsTrigger>
         ))}
-      </div>
-      <div className="space-y-3 p-3">
+      </TabsList>
+      <TabsContent value={tab} key={tab} className="space-y-3 p-3">
         {tab === 'basic' && (
           <label className="block text-xs font-medium">
             节点名称
-            <input
+            <Input
               aria-label="节点名称"
-              className={control + ' mt-1'}
+              className={control + ' h-8 px-2' + ' mt-1'}
               value={meta.title}
               onChange={(e) => update(node.id, definition, { ...meta, title: e.target.value })}
             />
@@ -825,24 +863,26 @@ function NodeProperties({ node }: { node: StudioNode }) {
             <div className="text-[11px] text-muted-foreground break-all">ID: {node.id}</div>
             <label className="block text-xs font-medium">
               汇合规则
-              <select
+              <NativeSelect
+                size="sm"
+                containerClassName="w-full"
                 aria-label="汇合规则"
                 className={control + ' mt-1'}
                 value={definition.join ?? 'all_success'}
                 onChange={(e) => setDef({ join: joinRuleSchema.parse(e.target.value) })}
               >
                 {joinRuleSchema.options.map((j) => (
-                  <option key={j}>{j}</option>
+                  <NativeSelectOption key={j}>{j}</NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             {definition.kind !== 'approval' && (
               <>
                 <label className="block text-xs font-medium">
                   超时（毫秒）
-                  <input
+                  <Input
                     aria-label="超时（毫秒）"
-                    className={control + ' mt-1'}
+                    className={control + ' h-8 px-2' + ' mt-1'}
                     type="number"
                     min="1"
                     value={definition.timeoutMs ?? ''}
@@ -854,10 +894,9 @@ function NodeProperties({ node }: { node: StudioNode }) {
                 {meta.type !== 'agent' && meta.type !== 'verify' && (
                   <>
                     <label className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={definition.idempotent ?? false}
-                        onChange={(e) => setDef({ idempotent: e.target.checked })}
+                        onCheckedChange={(checked) => setDef({ idempotent: checked === true })}
                       />
                       执行器可安全重试（幂等）
                     </label>
@@ -927,8 +966,8 @@ function NodeProperties({ node }: { node: StudioNode }) {
             删除节点
           </Button>
         )}
-      </div>
-    </div>
+      </TabsContent>
+    </Tabs>
   )
 }
 function EdgeProperties({ edge }: { edge: StudioEdge }) {
@@ -967,7 +1006,7 @@ export function PropertyPanel({ onClose }: { onClose?: () => void }) {
   return (
     <aside className="h-full overflow-auto">
       <header className="flex items-center gap-2 border-b p-3">
-        <Icon size={16} className="shrink-0 text-violet-600" />
+        <Icon size={16} className="shrink-0 text-muted-foreground" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
           {node
             ? node.data.meta.title + ' (' + palette[node.data.meta.type].label + ')'
@@ -976,14 +1015,15 @@ export function PropertyPanel({ onClose }: { onClose?: () => void }) {
               : '属性'}
         </h2>
         {onClose && (
-          <button
+          <Button
             type="button"
-            className="rounded p-1 hover:bg-muted"
+            variant="ghost"
+            size="icon-xs"
             aria-label="关闭属性面板"
             onClick={onClose}
           >
             <X size={15} />
-          </button>
+          </Button>
         )}
       </header>
       {node ? (

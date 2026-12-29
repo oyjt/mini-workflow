@@ -1,3 +1,5 @@
+import { NativeSelect, NativeSelectOption } from '../ui/native-select.tsx'
+import { Textarea } from '../ui/textarea.tsx'
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { Sparkles, LoaderCircle } from 'lucide-react'
 import {
@@ -107,7 +109,8 @@ export function GenerateDialog({
         </DialogDescription>
         <label className="block text-sm">
           任务类别
-          <select
+          <NativeSelect
+            containerClassName="w-full"
             aria-label="任务类别"
             value={category}
             onChange={(e) => {
@@ -117,15 +120,15 @@ export function GenerateDialog({
             disabled={busy}
             className="mt-1 w-full rounded-md border bg-background p-2.5 text-sm"
           >
-            <option value="auto">
+            <NativeSelectOption value="auto">
               自动识别{prompt.trim() ? ' · ' + categoryLabels[classifyTask(prompt)] : ''}
-            </option>
+            </NativeSelectOption>
             {Object.entries(categoryLabels).map(([key, label]) => (
-              <option key={key} value={key}>
+              <NativeSelectOption key={key} value={key}>
                 {label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         {!draft && (
           <div className="grid grid-cols-2 gap-2">
@@ -156,7 +159,7 @@ export function GenerateDialog({
         <p className="text-xs text-muted-foreground">
           已知类别由固定 DAG 模板约束验收和审批，AI 仅细化节点职责；自由编排仍需合法性校验。
         </p>
-        <textarea
+        <Textarea
           aria-label="工作流描述"
           value={prompt}
           onChange={(e) => {

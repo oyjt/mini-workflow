@@ -110,7 +110,7 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await page.goto('/')
   const card = page.locator('article').filter({ hasText: '网页分析' })
   await card.getByRole('button', { name: '运行', exact: true }).click()
-  await expect(page.getByRole('button', { name: '文章网址', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '文章网址', exact: true })).toBeVisible()
   await page.getByLabel('工作流输入').fill('帮我总结这篇新闻 https://www.ithome.com/1/047/749.htm')
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败')

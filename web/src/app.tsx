@@ -53,13 +53,13 @@ export function App() {
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden md:flex-row">
       <aside
         aria-label="应用侧栏"
-        className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar px-3 py-2 md:w-52 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:px-3 md:py-4"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar text-sidebar-foreground px-3 py-2 md:w-52 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:px-3 md:py-4"
       >
         <NavLink
           to="/"
           className="flex items-center gap-2 px-2 py-1 text-base font-bold tracking-tight md:mb-6"
         >
-          <GitBranch size={24} className="text-violet-600 dark:text-violet-400" />
+          <GitBranch size={24} className="text-primary" />
           mini-workflow
         </NavLink>
         <nav
@@ -74,8 +74,8 @@ export function App() {
               className={({ isActive }) =>
                 'flex items-center gap-2 rounded-md px-2.5 py-2.5 whitespace-nowrap md:px-3 ' +
                 (isActive
-                  ? 'bg-muted font-semibold text-foreground'
-                  : 'text-foreground/80 hover:bg-muted')
+                  ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                  : 'text-sidebar-foreground/85 hover:bg-sidebar-accent')
               }
             >
               <Icon size={17} />

@@ -1,0 +1,176 @@
+import { test, expect } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { mkdirSync } from 'node:fs'
+import { documentSchema } from '../../studio/document.ts'
+import type { WorkflowRun } from '../../src/types.ts'
+
+async function screenshot(page: Page, name: string) {
+  const dir = process.env.STUDIO_SCREENSHOTS
+  if (dir) {
+    mkdirSync(dir, { recursive: true })
+    await page.screenshot({ path: dir + '/' + name + '.png', animations: 'disabled' })
+  }
+}
+async function checkViewport(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(page.viewportSize()!.width)
+}
+
+test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单、审批式删除、明暗及移动页面', async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
+  await expect(page.getByLabel('任务描述')).toHaveAttribute('data-slot', 'textarea')
+  await expect(page.getByLabel('任务类别')).toHaveAttribute('data-slot', 'native-select')
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
+      ),
+    )
+    .toBe('#f8f9fb')
+  await screenshot(page, 'shadcn-home-light')
+
+  const template = documentSchema.parse(
+    await (await request.get('/api/templates/knowledge')).json(),
+  )
+  const doc = documentSchema.parse(
+    await (await request.post('/api/workflows', { data: template })).json(),
+  )
+  await page.goto('/workflows/' + doc.definition.id)
+  await page.locator('.react-flow__node[data-id="read"]').click()
+  const basic = page.getByRole('tab', { name: '基础配置' })
+  const io = page.getByRole('tab', { name: '输入输出' })
+  await basic.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(io).toBeFocused()
+  expect(
+    await io.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return style.outlineStyle !== 'none' || style.boxShadow !== 'none'
+    }),
+  ).toBe(true)
+  await expect(basic).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(io).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: '高级 JSON 配置' }).click()
+  await expect(page.getByLabel('字段绑定 (JSON)')).toBeVisible()
+  await page.getByRole('button', { name: '高级 JSON 配置' }).click()
+  await expect(page.getByLabel('字段绑定 (JSON)')).not.toBeVisible()
+  const advanced = page.getByRole('tab', { name: '高级', exact: true })
+  await advanced.click()
+  await expect(page.getByLabel('Tavily 网页提取')).toBeChecked()
+  await expect(page.getByLabel('Tavily 网页提取')).toHaveAttribute('data-slot', 'checkbox')
+  await expect(page.getByLabel('节点配置 (JSON)')).toHaveAttribute('data-slot', 'textarea')
+  await screenshot(page, 'shadcn-editor-light')
+  await page.getByRole('button', { name: '更多操作' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: '校验' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '更多操作' })).toBeFocused()
+
+  // 实际持久化路径使用本地 fixture 和手动原文，不向外部模型或 Tavily 发请求。
+  const response = await request.post('/api/runs/template/knowledge', {
+    data: { input: { source: 'manual', title: '主题验证原文', text: '测试材料，DAG 依赖调度。' } },
+  })
+  expect(response.status()).toBe(201)
+  const run = (await response.json()) as WorkflowRun
+  await page.goto('/runs/' + run.id)
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await expect(page.getByTestId('run-status')).toHaveAttribute('data-slot', 'badge')
+  await screenshot(page, 'shadcn-run-light')
+  await page.getByRole('tab', { name: 'DAG 流程' }).click()
+  await expect(page.locator('.react-flow__node')).toHaveCount(5)
+  await screenshot(page, 'shadcn-dag-light')
+  await page.getByRole('tab', { name: '时间线' }).click()
+  await page.getByRole('link', { name: '运行记录' }).click()
+  await expect(page.locator('[data-slot="table"]')).toBeVisible()
+  await screenshot(page, 'shadcn-runs-light')
+  await page.getByRole('checkbox', { name: '选择 ' + run.id.slice(0, 8) }).check()
+  await page.getByRole('button', { name: '批量删除 (1)' }).click()
+  const alert = page.getByRole('alertdialog')
+  await expect(alert).toBeVisible()
+  await expect(alert.getByRole('button', { name: '取消' })).toBeFocused()
+  await alert.getByRole('button', { name: '取消' }).click()
+  await expect(alert).toHaveCount(0)
+  expect((await request.get('/api/runs/' + run.id)).status()).toBe(200)
+
+  await page.getByRole('link', { name: '设置' }).click()
+  await expect(page.locator('[data-slot="card"]')).toHaveCount(4)
+  await screenshot(page, 'shadcn-settings-light')
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('切换主题').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
+      ),
+    )
+    .toBe('#15171c')
+  await screenshot(page, 'shadcn-settings-dark')
+  await page.goto('/workflows/' + doc.definition.id)
+  await page.locator('.react-flow__node[data-id="read"]').click()
+  await advanced.click()
+  await screenshot(page, 'shadcn-editor-dark')
+  await page.goto('/runs/' + run.id)
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await screenshot(page, 'shadcn-run-dark')
+  await page.goto('/runs')
+  await expect(page.locator('[data-slot="table"]')).toBeVisible()
+  await screenshot(page, 'shadcn-runs-dark')
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await screenshot(page, 'shadcn-home-dark')
+  await page.goto('/workflows')
+  await expect(page.getByRole('heading', { name: '我的工作流' })).toBeVisible()
+  await expect(page.locator('article').filter({ hasText: doc.name }).first()).toBeVisible()
+  await screenshot(page, 'shadcn-workflows-dark')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const routes = [
+    ['/', 'home'],
+    ['/workflows', 'workflows'],
+    ['/workflows/' + doc.definition.id, 'editor'],
+    ['/runs', 'runs'],
+    ['/runs/' + run.id, 'run'],
+    ['/settings', 'settings'],
+  ] as const
+  const verifyPage = async (file: string) => {
+    if (file === 'home')
+      await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
+    if (file === 'workflows')
+      await expect(page.locator('article').filter({ hasText: doc.name }).first()).toBeVisible()
+    if (file === 'editor') {
+      await expect(page.locator('.react-flow__node')).toHaveCount(5)
+      await page.getByRole('button', { name: '适应画布' }).click()
+      await expect(page.getByRole('tab', { name: '编辑' })).toHaveAttribute('aria-selected', 'true')
+    }
+    if (file === 'runs') await expect(page.locator('[data-slot="table"]')).toBeVisible()
+    if (file === 'run') await expect(page.getByTestId('run-status')).toHaveText('成功')
+    if (file === 'settings') await expect(page.locator('[data-slot="card"]')).toHaveCount(4)
+    await checkViewport(page)
+  }
+  for (const [url, file] of routes) {
+    await page.goto(url)
+    await verifyPage(file)
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await screenshot(page, 'shadcn-mobile-dark-' + file)
+  }
+  await page.getByTitle('切换主题').click()
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  for (const [url, file] of routes) {
+    await page.goto(url)
+    await verifyPage(file)
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await screenshot(page, 'shadcn-mobile-light-' + file)
+  }
+  expect(errors).toEqual([])
+})

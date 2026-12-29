@@ -1,3 +1,4 @@
+import { Button } from '../ui/button.tsx'
 import { useRef, useMemo, useEffect, useState } from 'react'
 import {
   MarkerType,
@@ -196,18 +197,22 @@ export function WorkflowCanvas({
               >
                 {hidden > 0 ? `已折叠 ${hidden} 条依赖` : '全部依赖可见'}
               </span>
-              <button
+              <Button
+                variant="ghost"
+                size="xs"
                 type="button"
-                className="rounded px-2 py-1 hover:bg-muted"
+                className="h-7"
                 aria-pressed={showAll}
                 onClick={() => setShowAll(!showAll)}
               >
                 {showAll ? '仅主流程' : '显示全部连线'}
-              </button>
+              </Button>
               {readonly && onSelect && (
-                <button
+                <Button
+                  variant="ghost"
+                  size="xs"
                   type="button"
-                  className="rounded px-2 py-1 hover:bg-muted"
+                  className="h-7"
                   aria-pressed={organized}
                   onClick={() => {
                     setOrganized(!organized)
@@ -217,14 +222,16 @@ export function WorkflowCanvas({
                   }}
                 >
                   {organized ? '原始布局' : '整理视图'}
-                </button>
+                </Button>
               )}
             </div>
           </Panel>
         )}
         <Panel position="bottom-left">
           <div className="flex items-center gap-1 rounded-lg border bg-card p-1 text-xs shadow-sm">
-            <button
+            <Button
+              variant="ghost"
+              size="xs"
               type="button"
               title="适应画布"
               aria-label="适应画布"
@@ -232,24 +239,28 @@ export function WorkflowCanvas({
               onClick={() => void instance.fitView({ padding: fitPadding, duration: 200 })}
             >
               <Maximize size={15} />
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
               type="button"
               aria-label="缩小画布"
               className="rounded p-1.5 hover:bg-muted"
               onClick={() => void instance.zoomOut({ duration: 150 })}
             >
               <Minus size={15} />
-            </button>
+            </Button>
             <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-            <button
+            <Button
+              variant="ghost"
+              size="xs"
               type="button"
               aria-label="放大画布"
               className="rounded p-1.5 hover:bg-muted"
               onClick={() => void instance.zoomIn({ duration: 150 })}
             >
               <Plus size={15} />
-            </button>
+            </Button>
           </div>
         </Panel>
         {(flow?.nodes ?? nodes).length > 10 && (

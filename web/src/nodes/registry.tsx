@@ -39,14 +39,26 @@ export const statusInfo: Record<
   { label: string; className: string; icon: typeof Circle }
 > = {
   pending: { label: '待调度', className: 'text-muted-foreground', icon: Circle },
-  ready: { label: '就绪', className: 'text-blue-500', icon: Clock },
-  running: { label: '运行中', className: 'text-blue-500', icon: LoaderCircle },
-  succeeded: { label: '成功', className: 'text-emerald-600', icon: CheckCircle2 },
-  failed: { label: '失败', className: 'text-red-500', icon: XCircle },
+  ready: { label: '就绪', className: 'text-blue-700 dark:text-blue-300', icon: Clock },
+  running: { label: '运行中', className: 'text-blue-700 dark:text-blue-300', icon: LoaderCircle },
+  succeeded: {
+    label: '成功',
+    className: 'text-emerald-700 dark:text-emerald-400',
+    icon: CheckCircle2,
+  },
+  failed: { label: '失败', className: 'text-destructive', icon: XCircle },
   skipped: { label: '已跳过', className: 'text-muted-foreground', icon: MinusCircle },
-  waiting_approval: { label: '待审批', className: 'text-amber-600', icon: ShieldCheck },
-  retry_wait: { label: '等待重试', className: 'text-orange-500', icon: Clock },
-  uncertain: { label: '需核实', className: 'text-orange-600', icon: ShieldCheck },
+  waiting_approval: {
+    label: '待审批',
+    className: 'text-amber-700 dark:text-amber-400',
+    icon: ShieldCheck,
+  },
+  retry_wait: { label: '等待重试', className: 'text-orange-700 dark:text-orange-400', icon: Clock },
+  uncertain: {
+    label: '需核实',
+    className: 'text-orange-700 dark:text-orange-400',
+    icon: ShieldCheck,
+  },
   cancelled: { label: '已取消', className: 'text-muted-foreground', icon: MinusCircle },
 }
 const portStyle = {
@@ -56,16 +68,16 @@ const portStyle = {
   background: 'var(--muted-foreground)',
 }
 const nodeAccent = {
-  start: 'border-emerald-500/70 bg-emerald-500/5 text-emerald-600',
-  end: 'border-slate-400 bg-card text-red-500',
-  task: 'border-slate-300 bg-card text-slate-600',
-  script: 'border-slate-300 bg-card text-slate-600',
-  agent: 'border-violet-500/70 bg-violet-500/5 text-violet-600',
-  verify: 'border-slate-400 bg-card text-emerald-600',
-  'demo-agent': 'border-slate-300 bg-card text-muted-foreground',
-  'read-webpage': 'border-blue-500/70 bg-blue-500/5 text-blue-600',
-  condition: 'border-cyan-500/70 bg-cyan-500/5 text-cyan-600',
-  approval: 'border-amber-500/70 bg-amber-500/5 text-amber-600',
+  start: 'border-emerald-500/70 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400',
+  end: 'border-input bg-card text-muted-foreground',
+  task: 'border-input bg-card text-muted-foreground',
+  script: 'border-input bg-card text-muted-foreground',
+  agent: 'border-input bg-card text-primary',
+  verify: 'border-input bg-card text-emerald-700 dark:text-emerald-400',
+  'demo-agent': 'border-input bg-card text-muted-foreground',
+  'read-webpage': 'border-blue-500/70 bg-blue-500/5 text-blue-700 dark:text-blue-300',
+  condition: 'border-cyan-500/70 bg-cyan-500/5 text-cyan-700 dark:text-cyan-300',
+  approval: 'border-amber-500/70 bg-amber-500/5 text-amber-700 dark:text-amber-400',
 }
 const WorkflowNode = memo(function WorkflowNode({ data, selected }: NodeProps<StudioNode>) {
   const { meta, direction, status } = data
@@ -84,7 +96,7 @@ const WorkflowNode = memo(function WorkflowNode({ data, selected }: NodeProps<St
             ? 'w-36 justify-center rounded-full '
             : 'w-full rounded-lg ') +
           nodeAccent[meta.type] +
-          (selected ? ' ring-2 ring-violet-500/50 shadow-md' : '')
+          (selected ? ' ring-2 ring-ring/70 shadow-md' : '')
         }
       >
         <Icon size={19} className="shrink-0" />
@@ -136,8 +148,8 @@ const WorkflowNode = memo(function WorkflowNode({ data, selected }: NodeProps<St
                 : 'right-[-33px] top-4 h-12 flex-col justify-between')
             }
           >
-            <span className="text-emerald-600">true</span>
-            <span className="text-orange-600">false</span>
+            <span className="text-emerald-700 dark:text-emerald-400">true</span>
+            <span className="text-orange-700 dark:text-orange-400">false</span>
           </span>
         </>
       ) : (

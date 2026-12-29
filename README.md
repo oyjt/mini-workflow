@@ -134,3 +134,5 @@ MIT License
 仅本运行、最多 4 个文件，每个 32,000 字符，总计 64,000 字符；禁止路径与读取其他运行。未经 readFile 的模型仅收到任务和附件名称，Tavily 联网与原始附件不能混用，必要时分开公开研究与私有附件分析。计算器不执行表达式或脚本。详见 [工具权限与质量闭环验收](docs/tools-quality-report.md)。
 
 详细当前协议及安全边界见 [联网工具](docs/network-tools.md)；[Anthropic 原生工具验收](docs/anthropic-native-tools-report.md) 为历史记录。
+
+Studio UI 使用 [shadcn/ui](https://ui.shadcn.com/) New York v4 / Radix 源码按需复用，配色、表单、标签页及反馈交互统一；详见 [UI 组件与主题验收](docs/studio-shadcn-refactor.md)。

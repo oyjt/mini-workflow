@@ -1,3 +1,5 @@
+import { Button } from '../ui/button.tsx'
+import { Input } from '../ui/input.tsx'
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { useReactFlow } from '@xyflow/react'
@@ -17,7 +19,9 @@ export function NodePalette() {
     <section className="h-full overflow-auto p-3">
       <header className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">节点</h2>
-        <button
+        <Button
+          variant="ghost"
+          size="icon-xs"
           type="button"
           aria-label="搜索节点"
           aria-expanded={searchOpen}
@@ -25,10 +29,10 @@ export function NodePalette() {
           onClick={() => setSearchOpen((open) => !open)}
         >
           <Search size={15} />
-        </button>
+        </Button>
       </header>
       {searchOpen && (
-        <input
+        <Input
           aria-label="搜索节点"
           placeholder="搜索节点"
           className="mt-2 w-full rounded-md border px-2 py-1.5 text-xs"
@@ -74,12 +78,12 @@ export function NodePalette() {
                       className={
                         'shrink-0 ' +
                         {
-                          start: 'text-emerald-600',
-                          end: 'text-red-500',
-                          agent: 'text-violet-600',
-                          verify: 'text-emerald-600',
-                          'read-webpage': 'text-blue-600',
-                          approval: 'text-amber-600',
+                          start: 'text-emerald-700 dark:text-emerald-400',
+                          end: 'text-muted-foreground',
+                          agent: 'text-primary',
+                          verify: 'text-emerald-700 dark:text-emerald-400',
+                          'read-webpage': 'text-blue-700 dark:text-blue-300',
+                          approval: 'text-amber-700 dark:text-amber-400',
                           task: 'text-muted-foreground',
                           script: 'text-muted-foreground',
                           condition: 'text-muted-foreground',
