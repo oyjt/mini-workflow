@@ -1,30 +1,8 @@
 import type { WorkflowRun, WorkflowEvent, JsonValue } from '../../../src/types.ts'
-import { documentSchema, inferType } from '../../../studio/document.ts'
+import { runDocument } from '../../../studio/document.ts'
+export { runDocument } from '../../../studio/document.ts'
 import { toFlow } from './adapter.ts'
 import type { FlowData } from './adapter.ts'
-import type { WorkflowDocument } from '../../../studio/document.ts'
-export function runDocument(run: WorkflowRun): WorkflowDocument {
-  const frozen = documentSchema.safeParse(run.metadata)
-  if (frozen.success) return { ...frozen.data, definition: run.definition }
-  return {
-    name: run.definition.id,
-    version: 0,
-    definition: run.definition,
-    layout: {
-      nodes: Object.fromEntries(
-        run.definition.nodes.map((n, index) => [
-          n.id,
-          { x: (index % 4) * 290, y: Math.floor(index / 4) * 160 },
-        ]),
-      ),
-      viewport: { x: 0, y: 0, zoom: 1 },
-      direction: 'LR',
-    },
-    meta: Object.fromEntries(
-      run.definition.nodes.map((n) => [n.id, { title: n.id, type: inferType(n) }]),
-    ),
-  }
-}
 /** 连线以持久化路由决定着色；只读画布不写 editor store。 */
 export function runFlow(run: WorkflowRun, events: WorkflowEvent[], selected = ''): FlowData {
   const flow = toFlow(runDocument(run))

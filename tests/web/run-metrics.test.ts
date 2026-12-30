@@ -4,7 +4,7 @@ import { createRegistry } from '../../server/executors.ts'
 import { buildBuiltinDocument } from '../../server/ai.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
 import type { JsonValue, NodeFailure } from '../../src/types.ts'
-import { isTavilyArticleFailure } from '../../web/src/lib/run-metrics.ts'
+import { articleFallbackKind, isTavilyArticleFailure } from '../../studio/article-fallback.ts'
 
 const network = { provider: 'tavily', extractRequests: 1 }
 const fetchFailure = { id: 'tavily-failure', name: 'web_fetch', status: 'failed' }
@@ -103,4 +103,31 @@ describe('Tavily 原文降级入口', () => {
     })
     expect(isTavilyArticleFailure(run)).toBe(false)
   })
+})
+
+it('本地真实读取失败才允许补录；无网址、权限拒绝、旧手动快照均不开放', () => {
+  const run = knowledgeRun({
+    code: 'tool_error',
+    detail: { tool: 'read-webpage', reason: 'dns_error' },
+  })
+  run.definition.nodes.find((node) => node.id === 'read')!.executor = 'read-webpage'
+  expect(articleFallbackKind(run)).toBe('local')
+  run.nodes.read!.failure = {
+    code: 'tool_error',
+    detail: { tool: 'read-webpage', reason: 'blocked_address' },
+  }
+  expect(articleFallbackKind(run)).toBeNull()
+  run.nodes.read!.failure = {
+    code: 'input_error',
+    detail: { tool: 'read-webpage', reason: 'invalid_input' },
+  }
+  expect(articleFallbackKind(run)).toBeNull()
+  run.nodes.read!.failure = {
+    code: 'tool_error',
+    detail: { tool: 'read-webpage', reason: 'timeout' },
+  }
+  run.input = '无网址'
+  expect(articleFallbackKind(run)).toBeNull()
+  run.input = { source: 'manual', text: '正文', url: 'https://example.com/article' }
+  expect(articleFallbackKind(run)).toBeNull()
 })

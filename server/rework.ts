@@ -10,6 +10,7 @@ import {
 import type { NodeRun, WorkflowRun } from '../src/types.ts'
 import { StudioError, type StudioStore } from './storage.ts'
 import { z } from 'zod'
+import { hasAttachments } from '../studio/tool-input.ts'
 
 /** 新运行冻结旧图；不修改终态、尝试账本或审批，无循环 DAG。仅复用纯粹的已完成/跳过节点。 */
 export function createRework(
@@ -36,6 +37,13 @@ export function createRework(
       return existing
     throw new StudioError('该版本已有返工记录，请进入后续版本', 409)
   }
+  if (
+    hasAttachments(previous.input) ||
+    previous.definition.nodes.some(
+      (n) => n.executor === 'agent' && agentConfigSchema.parse(n.config).tools.includes('readFile'),
+    )
+  )
+    throw new StudioError('旧文本附件或权限已停用，请编辑工作流并创建新运行')
   const round = (previous.rework?.round ?? 0) + 1
   // 冻结图中的最严格验收策略约束整条谱系，手动请求不能提升限制。
   const policies = previous.definition.nodes.flatMap((node) => {

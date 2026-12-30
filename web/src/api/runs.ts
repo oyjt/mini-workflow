@@ -64,6 +64,8 @@ export const runs = {
     request('/runs/delete', z.object({ deleted: z.number() }), 'POST', { ids }),
   startTemplate: (category: string, input: JsonValue) =>
     request('/runs/template/' + encodeURIComponent(category), runSchema, 'POST', { input }),
+  articleFallback: (id: string, input: JsonValue) =>
+    request(path(id) + '/article-fallback', runSchema, 'POST', input),
   startDraft: (document: ParsedDocument, input: JsonValue) =>
     request('/runs/draft', runSchema, 'POST', { document, input }),
   summary: (query: Partial<RunSummaryQuery> = {}, signal?: AbortSignal) => {

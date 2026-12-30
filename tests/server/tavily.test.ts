@@ -5,7 +5,7 @@ import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
-import { isTavilyArticleFailure } from '../../web/src/lib/run-metrics.ts'
+import { isTavilyArticleFailure } from '../../studio/article-fallback.ts'
 import { MockLanguageModelV4 } from 'ai/test'
 
 afterEach(() => {

@@ -278,7 +278,7 @@ export function NodeConfigView({
       'manualOnly' in def.config &&
       def.config.manualOnly === true
         ? '仅用户提供原文'
-        : '指定公开网页或手动原文',
+        : '指定公开网页（读取失败后可补录原文）',
     ])
   }
   if (def.kind === 'task') {

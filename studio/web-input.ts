@@ -52,7 +52,6 @@ export function isHttpArticleUrl(raw: string): boolean {
 
 /** 前端只检查网址输入形状；服务端仍负责 DNS、IP、跳转和 SSRF。 */
 export function hasArticleInput(input: unknown): boolean {
-  if (manualArticleSchema.safeParse(input).success) return true
   const matches =
     typeof input === 'string' ? input.match(/https?:\/\/[^\s<>"'，。；！？]+/gi) : undefined
   const parsed = z.object({ url: z.string() }).safeParse(input)

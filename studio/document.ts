@@ -9,7 +9,7 @@ import {
 } from './agent.ts'
 export { agentConfigSchema, verifyConfigSchema } from './agent.ts'
 import { compileGraph } from '../src/graph.ts'
-import type { NodeDefinition, EdgeDefinition } from '../src/types.ts'
+import type { NodeDefinition, EdgeDefinition, WorkflowRun } from '../src/types.ts'
 
 export const nodeTypeSchema = z.enum([
   'start',
@@ -262,4 +262,28 @@ export function validateDocument(input: unknown): ParsedDocument {
       throw Error('条件节点必须使用 true 或 false 分支')
   }
   return doc
+}
+
+/** 保留运行冻结定义及布局；旧记录无布局时仅生成显示布局。 */
+export function runDocument(run: WorkflowRun): WorkflowDocument {
+  const frozen = documentSchema.safeParse(run.metadata)
+  if (frozen.success) return { ...frozen.data, definition: run.definition }
+  return {
+    name: run.definition.id,
+    version: 0,
+    definition: run.definition,
+    layout: {
+      nodes: Object.fromEntries(
+        run.definition.nodes.map((n, index) => [
+          n.id,
+          { x: (index % 4) * 290, y: Math.floor(index / 4) * 160 },
+        ]),
+      ),
+      viewport: { x: 0, y: 0, zoom: 1 },
+      direction: 'LR',
+    },
+    meta: Object.fromEntries(
+      run.definition.nodes.map((n) => [n.id, { title: n.id, type: inferType(n) }]),
+    ),
+  }
 }
