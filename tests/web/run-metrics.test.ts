@@ -3,7 +3,7 @@ import { WorkflowEngine } from '../../src/engine.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { buildBuiltinDocument } from '../../server/ai.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
-import type { NodeFailure } from '../../src/types.ts'
+import type { JsonValue, NodeFailure } from '../../src/types.ts'
 import { isTavilyArticleFailure } from '../../web/src/lib/run-metrics.ts'
 
 const network = { provider: 'tavily', extractRequests: 1 }
@@ -32,6 +32,32 @@ describe('Tavily 原文降级入口', () => {
       detail: { network, toolResults: [fetchFailure] },
     })
     expect(isTavilyArticleFailure(run)).toBe(true)
+  })
+
+  it('旧误计数回执仅在冻结任务有明确 URL 时显示，不扫描附件或任意字段', () => {
+    const failure: NodeFailure = {
+      code: 'tool_error',
+      detail: { network, toolResults: [fetchFailure] },
+    }
+    const run = knowledgeRun(failure)
+    const invalidInputs: JsonValue[] = [
+      '公开主题',
+      { forbidden: 'https://example.com/article' },
+      { task: '研究', attachments: [{ name: 'a.txt', text: 'https://example.com/article' }] },
+      { source: 'manual', text: '正文', url: 'https://example.com/article' },
+      { url: 'not-a-url' },
+    ]
+    for (const input of invalidInputs) {
+      run.input = input
+      expect(isTavilyArticleFailure(run)).toBe(false)
+    }
+    run.input = { task: '总结 https://example.com/article https://example.com/second' }
+    expect(isTavilyArticleFailure(run)).toBe(true)
+    run.input = { url: 'https://example.com/article', task: '总结' }
+    expect(isTavilyArticleFailure(run)).toBe(true)
+    // 实际冻结节点输入存在时，应优先于根任务快照。
+    run.nodes.read!.input = { input: '无网址', config: null, upstream: {} }
+    expect(isTavilyArticleFailure(run)).toBe(false)
   })
 
   it('输入安全检查拒绝请求时不提供降级', () => {

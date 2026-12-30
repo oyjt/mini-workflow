@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { compileGraph } from '../../../src/graph.ts'
 import { requiresArticleInput } from '../../../studio/agent.ts'
+import { hasAttachments } from '../../../studio/tool-input.ts'
+import {
+  isHttpArticleUrl,
+  isManualArticleInput,
+  taskUrlCandidates,
+} from '../../../studio/web-input.ts'
 import type { NodeFailure, NodeRun, WorkflowRun } from '../../../src/types.ts'
 export { reportUsage, runUsage, type Usage } from '../../../studio/run-usage.ts'
 
@@ -84,6 +90,16 @@ export function isTavilyArticleFailure(run: WorkflowRun): boolean {
   const node = run.definition.nodes.find((node) => node.id === 'read')
   if (node?.executor !== 'agent' || !requiresArticleInput(node)) return false
 
+  // 旧记录可能在缺少网址时误计一次提取；仅复核冻结的实际任务，不改写回执或重新联网。
+  const input = read.input ? read.input.input : run.input
+  const { candidates } = taskUrlCandidates(input)
+  if (
+    isManualArticleInput(input) ||
+    hasAttachments(input) ||
+    !candidates.length ||
+    !candidates.every(isHttpArticleUrl)
+  )
+    return false
   const detail = toolFailureDetail.safeParse(read.failure.detail).data
   return detail?.toolResults.some((tool) => fatalFetch.safeParse(tool).success) ?? false
 }

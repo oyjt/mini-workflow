@@ -747,10 +747,18 @@ export async function executeAgent(
   if (allowWebSearch || allowFetch) {
     try {
       const { query, urls } = publicTask(taskInput)
+      if (allowFetch && !allowWebSearch && !urls.length)
+        throw new ExecutorFailure('请输入至少一个公开 HTTP(S) 文章网址，或改用手动原文模板', {
+          code: 'input_error',
+          detail: { network, evidence, toolResults, modelCalled: false, usage: measuredUsage() },
+        })
       let candidates = urls
       if (allowWebSearch && (!urls.length || !allowFetch)) {
-        network.searchRequests++
-        const searched = await invoke('web_search', () => tavilySearch(query, ctx.signal))
+        const searched = await invoke('web_search', () =>
+          tavilySearch(query, ctx.signal, () => {
+            network.searchRequests++
+          }),
+        )
         const rows = searched.results
         network.searchCredits = searched.credits
         for (const row of rows) addEvidence(row)
@@ -763,8 +771,11 @@ export async function executeAgent(
         candidates = urls.length ? urls : rows.slice(0, 2).map((row) => row.url)
       }
       if (allowFetch) {
-        network.extractRequests++
-        const extracted = await invoke('web_fetch', () => tavilyExtract(candidates, ctx.signal))
+        const extracted = await invoke('web_fetch', () =>
+          tavilyExtract(candidates, ctx.signal, () => {
+            network.extractRequests++
+          }),
+        )
         network.extractCredits = extracted.credits
         for (const row of extracted.results) {
           const title = evidence.find((e) => e.url === row.url)?.title
@@ -795,6 +806,7 @@ export async function executeAgent(
       }
     } catch (error) {
       ctx.signal.throwIfAborted()
+      if (error instanceof ExecutorFailure) throw error
       const message =
         error instanceof AgentToolError || error instanceof WebpageError
           ? error.message

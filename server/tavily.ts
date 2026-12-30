@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { webpageUrl } from './webpage.ts'
 import { AgentToolError } from './tools.ts'
+import { taskUrlCandidates } from '../studio/web-input.ts'
 
 const MAX_BYTES = 1_000_000
 const MAX_RESULTS = 3
@@ -8,11 +9,16 @@ const MAX_EXTRACT = 2
 const MAX_EXCERPT = 4000
 const usageSchema = z.object({ credits: z.number().finite().nonnegative() }).nullish()
 // 固定可信服务入口；用户及模型不能控制请求主机、路径或请求头。
-async function request(path: 'search' | 'extract', body: object, signal: AbortSignal) {
+async function request(
+  path: 'search' | 'extract',
+  body: object,
+  signal: AbortSignal,
+  onRequest?: () => void,
+) {
   const key = process.env.TAVILY_API_KEY?.trim()
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)])
   try {
-    const response = await fetch('https://api.tavily.com/' + path, {
+    const init: RequestInit = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -21,7 +27,11 @@ async function request(path: 'search' | 'extract', body: object, signal: AbortSi
       body: JSON.stringify(body),
       signal: deadline,
       redirect: 'error',
-    })
+    }
+    // 仅在输入校验完成、即将调用传输时记一次；HTTP 或网络错误也属于已尝试请求。
+    deadline.throwIfAborted()
+    onRequest?.()
+    const response = await fetch('https://api.tavily.com/' + path, init)
     if (!response.ok) {
       await response.body?.cancel()
       throw new AgentToolError(
@@ -69,30 +79,20 @@ function publicUrl(value: string) {
 }
 
 export function publicTask(input: unknown) {
-  const task =
-    typeof input === 'string'
-      ? input
-      : input && typeof input === 'object' && 'task' in input && typeof input.task === 'string'
-        ? input.task
-        : input && typeof input === 'object' && 'url' in input && typeof input.url === 'string'
-          ? input.url
-          : ''
+  const { task, candidates } = taskUrlCandidates(input)
   if (
     /\b(?:sk-[\w-]{12,}|tvly-[\w-]{12,}|Bearer\s+[\w.-]{12,}|(?:api[_ -]?key|password|secret)\s*[:=])/i.test(
       task,
     )
   )
     throw new AgentToolError('任务疑似包含凭据，禁止发送至联网服务')
-  const matches: string[] = task.match(/https?:\/\/[^\s<>'"（）()\]，。；！？]+/gi) ?? []
-  if (input && typeof input === 'object' && 'url' in input && typeof input.url === 'string')
-    matches.push(input.url)
-  const urls = [...new Set(matches.map(publicUrl))]
+  const urls = [...new Set(candidates.map(publicUrl))]
   if (urls.length > MAX_EXTRACT) throw new AgentToolError('每个节点最多读取两个公开网址')
   return { query: task.trim().slice(0, 400), urls }
 }
 
 // 摘要只能作为线索；只有实际 Extract 回执中的单 URL 非空正文才作为摘录证据。
-export async function tavilySearch(query: string, signal: AbortSignal) {
+export async function tavilySearch(query: string, signal: AbortSignal, onRequest?: () => void) {
   if (!query) throw new AgentToolError('缺少明确的公开检索主题')
   const parsed = z
     .object({
@@ -118,6 +118,7 @@ export async function tavilySearch(query: string, signal: AbortSignal) {
           include_usage: true,
         },
         signal,
+        onRequest,
       ),
     )
   if (!parsed.success) throw new AgentToolError('Tavily 搜索返回无效结果')
@@ -141,7 +142,7 @@ export async function tavilySearch(query: string, signal: AbortSignal) {
   }
 }
 
-export async function tavilyExtract(urls: string[], signal: AbortSignal) {
+export async function tavilyExtract(urls: string[], signal: AbortSignal, onRequest?: () => void) {
   if (!urls.length || urls.length > MAX_EXTRACT)
     throw new AgentToolError('Tavily 提取仅接受一至两个公开网址')
   const permitted = new Set(urls.map(publicUrl))
@@ -161,6 +162,7 @@ export async function tavilyExtract(urls: string[], signal: AbortSignal) {
           include_usage: true,
         },
         signal,
+        onRequest,
       ),
     )
   if (!parsed.success) throw new AgentToolError('Tavily 提取返回无效结果')
