@@ -106,6 +106,8 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
     if (decision.action === 'succeeded' && current?.status === 'uncertain') {
       // 只预演本次成功会激活的依赖，不改变快照或提前消费核实决定。
       const graph = compileGraph(run.definition)
+      if (graph.nodes.get(node)?.executor === 'verify')
+        throw new StudioError('未取得可确认的验收报告，不能手工判定验收通过；请重试或按失败处理。')
       const source: NodeRun = { ...current, status: 'succeeded', output: decision.output }
       const nodes = { ...run.nodes, [node]: source }
       const targets = new Set<string>()

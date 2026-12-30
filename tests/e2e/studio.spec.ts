@@ -475,7 +475,10 @@ test('长产物完整 JSON 导出、DAG 与时间线选中同步、移动端阅�
     { from: 'artifact', to: 'end' },
   ]
   const res = await request.post('/api/runs/draft', {
-    data: { document: doc, input: '阅读长产物' },
+    data: {
+      document: doc,
+      input: '# 用户长任务\n\n' + '阅读长产物。\n\n'.repeat(500) + '\n用户任务末尾',
+    },
   })
   expect(res.status()).toBe(201)
   const parent = ((await res.json()) as WorkflowRun).id
@@ -492,6 +495,14 @@ test('长产物完整 JSON 导出、DAG 与时间线选中同步、移动端阅�
   await page.getByRole('tab', { name: '预览 (Markdown)', exact: true }).click()
   await page.locator('[data-node-id=artifact]').click()
   await expect(page.locator('[data-node-id=artifact]')).toHaveAttribute('aria-pressed', 'true')
+  const actualInput = page.getByRole('region', { name: '实际输入' })
+  await actualInput.getByRole('button', { name: '展开长内容 · 用户任务' }).click()
+  await expect(
+    actualInput.locator('.run-markdown').getByRole('heading', { name: '用户长任务' }),
+  ).toBeVisible()
+  await expect(actualInput).toContainText('用户任务末尾')
+  await expect(actualInput.locator('pre')).toHaveCount(0)
+  await actualInput.getByRole('button', { name: '折叠长内容 · 用户任务' }).click()
   await page.getByRole('tab', { name: 'DAG 流程' }).click()
   await expect(node(page, 'artifact')).toHaveClass(/selected/)
   await page.getByRole('tab', { name: '时间线' }).click()

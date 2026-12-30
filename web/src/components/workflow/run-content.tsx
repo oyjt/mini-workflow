@@ -121,18 +121,24 @@ function DataValue({ value }: { value: unknown }) {
     </dl>
   )
 }
-function RawJson({ value }: { value: unknown }) {
+export function RawJson({
+  value,
+  title = '原始 JSON（调试）',
+  name = '原始数据',
+}: {
+  value: unknown
+  title?: string
+  name?: string
+}) {
   const [open, setOpen] = useState(false)
   if (value === undefined) return null
   return (
     <Collapsible className="rounded-md border bg-muted/20 p-2" open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="text-xs text-muted-foreground">
-        原始 JSON（调试）
-      </CollapsibleTrigger>
+      <CollapsibleTrigger className="text-xs text-muted-foreground">{title}</CollapsibleTrigger>
       <CollapsibleContent className="pt-2">
         {open && (
           <>
-            <ContentActions name="原始数据" value={value} format="json" icons />
+            <ContentActions name={name} value={value} format="json" icons />
             <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
               {JSON.stringify(value, null, 2)}
             </pre>
@@ -147,12 +153,14 @@ export function ContentView({
   value,
   raw = value,
   previewTabs = false,
+  showRaw = true,
   actions,
 }: {
   title: string
   value: unknown
   raw?: unknown
   previewTabs?: boolean
+  showRaw?: boolean
   actions?: ReactNode | ((format: 'preview' | 'json') => ReactNode)
 }) {
   const [tab, setTab] = useState<'preview' | 'json'>('preview')
@@ -200,10 +208,15 @@ export function ContentView({
     return (
       <section className="min-w-0 space-y-2">
         <h3 className="text-xs font-semibold">{title}</h3>
+        {typeof value === 'string' && (
+          <p className="rounded-lg border bg-background p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {value.slice(0, 400)}…
+          </p>
+        )}
         <Button variant="outline" size="sm" onClick={() => setExpanded(true)}>
           展开长内容 · {title}
         </Button>
-        <ContentActions name={title} value={raw} format="json" icons />
+        {showRaw && <ContentActions name={title} value={raw} format="json" icons />}
       </section>
     )
   return (
@@ -217,7 +230,7 @@ export function ContentView({
       <div className="min-w-0 rounded-lg border bg-background p-3">
         <DataValue value={value} />
       </div>
-      <RawJson value={raw} />
+      {showRaw && <RawJson value={raw} name={title} />}
     </section>
   )
 }
@@ -300,7 +313,7 @@ export function ContentActions({
         {!icons && '复制 ' + label}
       </Button>
       <Button
-        variant="outline"
+        variant={icons ? 'ghost' : 'outline'}
         size={icons ? 'icon-sm' : 'sm'}
         aria-label={'导出 ' + label}
         title={'导出 ' + label}

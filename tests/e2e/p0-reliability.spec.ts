@@ -152,6 +152,32 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await capture(page, 'p0-c-url-success')
+  await page.locator('[data-node-id=verify]').click()
+  const aside = page.locator('main aside')
+  const copy = aside.getByRole('button', { name: '复制 JSON', exact: true })
+  const download = aside.getByRole('button', { name: '导出 JSON', exact: true })
+  for (const control of [copy, download]) {
+    await expect(control).toHaveAttribute('data-variant', 'ghost')
+    await expect(control).toHaveAttribute('data-size', 'icon-sm')
+    await expect(control).toHaveCSS('border-top-width', '0px')
+  }
+  await copy.scrollIntoViewIfNeeded()
+  await capture(page, 'knowledge-artifact-actions')
+  const settings = page.getByRole('region', { name: '节点配置' })
+  await expect(settings).toContainText('知识总结')
+  await expect(settings).toContainText('远程网页提取')
+  await expect(settings).toContainText('最多 2 次')
+  await expect(settings).toContainText('摘要忠实于实际摘录')
+  await expect(settings).not.toContainText('evidenceSource')
+  await settings.scrollIntoViewIfNeeded()
+  await capture(page, 'knowledge-config-readable')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settings.scrollIntoViewIfNeeded()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  await capture(page, 'knowledge-config-mobile')
+  await page.setViewportSize({ width: 1440, height: 900 })
 })
 
 test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调度', async ({ page, request }) => {
@@ -162,7 +188,10 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
     {
       ...defaultNode('agent', 'source'),
       timeoutMs: 100,
-      config: { prompt: 'P0_RECONCILE_TIMEOUT' },
+      config: {
+        prompt: 'P0_RECONCILE_TIMEOUT',
+        outputFields: [{ name: 'heading', description: '标题' }],
+      },
     },
     defaultNode('approval', 'approval'),
     {
@@ -194,16 +223,26 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
   await page.goto('/runs/' + run.id)
   await expect(page.getByTestId('run-status')).toHaveText('需核实')
   await page.locator('[data-node-id=source]').click()
+  await expect(page.getByLabel('核实依据')).not.toBeVisible()
+  await page.getByRole('button', { name: '高级：已取得实际输出' }).click()
   await page.getByLabel('核实依据').fill('已拿到实际产物')
+  await page.getByLabel('实际产物正文').fill('实际正文')
   await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
-  await page.getByLabel('核实输出').fill('null')
-  await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
-  await page.getByLabel('核实输出').fill('{"text":"实际正文"}')
+  await page.getByLabel('heading', { exact: true }).fill('实际标题')
+  await expect(page.getByRole('button', { name: '确认成功' })).toBeEnabled()
   await page.getByRole('button', { name: '确认成功' }).click()
   await expect(page.getByRole('alert')).toContainText('evidence')
   await expect(page.getByTestId('run-status')).toHaveText('需核实')
   await capture(page, 'p0-reconcile-join-rejected')
-  await page.getByLabel('核实输出').fill('{"text":"实际正文","evidence":[]}')
+  await page.getByRole('button', { name: '复杂产物：使用 JSON' }).click()
+  await expect(page.getByLabel('核实输出')).toHaveValue(
+    '{"text":"实际正文","structured":{"heading":"实际标题"}}',
+  )
+  await page.getByLabel('核实输出').fill('null')
+  await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
+  await page
+    .getByLabel('核实输出')
+    .fill('{"text":"实际正文","structured":{"heading":"实际标题"},"evidence":[]}')
   await page.getByRole('button', { name: '确认成功' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已暂停')
   await page.locator('[data-node-id=approval]').click()
@@ -211,4 +250,132 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
   await page.getByRole('button', { name: '恢复', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   await capture(page, 'p0-reconcile-join-resumed')
+})
+
+test('验收超时：无需填写 JSON 即可取消、授权一次重试或按失败处理，不能伪造通过', async ({
+  page,
+  request,
+}) => {
+  const start = async (marker: string) => {
+    const doc = emptyDocument('p0-verify-recovery', '知识总结验收恢复')
+    doc.definition.nodes.splice(
+      1,
+      0,
+      { ...defaultNode('task', 'article'), config: { value: { text: '正文' }, delayMs: 0 } },
+      { ...defaultNode('task', 'summary'), config: { value: { text: '正文总结' }, delayMs: 0 } },
+      {
+        ...defaultNode('verify', 'verify'),
+        timeoutMs: 100,
+        config: { mode: 'judge', source: 'summary', criteria: [marker] },
+      },
+    )
+    for (const [id, type, title] of [
+      ['article', 'task', '远程网页提取'],
+      ['summary', 'task', '知识总结'],
+      ['verify', 'verify', '事实与来源验收'],
+    ] as const) {
+      doc.meta[id] = { type, title }
+      doc.layout.nodes[id] = { x: 100, y: 100 + Object.keys(doc.layout.nodes).length * 100 }
+    }
+    doc.definition.edges = [
+      { from: 'start', to: 'article' },
+      { from: 'article', to: 'summary' },
+      { from: 'summary', to: 'verify' },
+      { from: 'verify', to: 'end' },
+    ]
+    const res = await request.post('/api/runs/draft', {
+      data: { document: doc, input: '测试知识总结' },
+    })
+    expect(res.status()).toBe(201)
+    const run = (await res.json()) as WorkflowRun
+    await page.goto('/runs/' + run.id)
+    await expect(page.getByTestId('run-status')).toHaveText('需核实')
+    await page.locator('[data-node-id=verify]').click()
+    await expect(page.getByRole('button', { name: '重试此节点' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '确认失败', exact: true })).toBeEnabled()
+    await expect(page.getByLabel('核实依据')).toHaveCount(0)
+    await expect(page.getByLabel('核实输出')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '确认成功' })).toHaveCount(0)
+    return run.id
+  }
+  const get = async (id: string) =>
+    (await (await request.get('/api/runs/' + id)).json()) as WorkflowRun
+  const id = await start('P0_VERIFY_RETRY')
+  const old = await get(id)
+  const fake = await request.post('/api/runs/' + id + '/nodes/verify/reconcile', {
+    data: {
+      action: 'succeeded',
+      reason: '未经实际验收的尝试',
+      output: { passed: true, checks: [] },
+    },
+  })
+  expect(fake.status()).toBe(400)
+  expect(await get(id)).toEqual(old)
+  await capture(page, 'verify-recovery-simple')
+  const input = page.getByRole('region', { name: '实际输入' })
+  await expect(input).toContainText('用户任务')
+  await expect(input).not.toContainText('config')
+  await input.getByRole('button', { name: '上游产物 · 1 个节点' }).click()
+  await expect(input).toContainText('知识总结')
+  await expect(input).toContainText('正文总结')
+  const config = page.getByRole('region', { name: '节点配置' })
+  await expect(config).toContainText('AI 验收（LLM Judge）')
+  await expect(config).toContainText('知识总结')
+  await expect(config).toContainText('验收标准')
+  await expect(config).not.toContainText('criteria')
+  await expect(config).not.toContainText('P0_VERIFY_FAIL')
+  await config.scrollIntoViewIfNeeded()
+  await capture(page, 'verify-config-readable')
+  await page.getByRole('button', { name: '原始节点数据（JSON 调试）' }).click()
+  const raw = page.getByText('"mode": "judge"', { exact: false }).last()
+  await expect(raw).toBeVisible()
+  const downloadEvent = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 JSON', exact: true }).last().click()
+  const download = await downloadEvent
+  const { readFileSync } = await import('node:fs')
+  const debug = JSON.parse(readFileSync(await download.path(), 'utf8'))
+  expect(debug.input).toEqual(old.nodes.verify?.input)
+  expect(debug.attempts).toEqual(old.nodes.verify?.attemptHistory)
+  await page.getByRole('button', { name: '原始节点数据（JSON 调试）' }).click()
+  await page.getByRole('button', { name: '重试此节点' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('可能重复产生模型费用或外部副作用')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(await get(id)).toEqual(old)
+  await page.getByRole('button', { name: '重试此节点' }).click()
+  await capture(page, 'verify-retry-confirm')
+  await dialog.getByRole('button', { name: '确认重试' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('已暂停')
+  const ready = await get(id)
+  expect(ready.nodes.verify).toMatchObject({
+    status: 'ready',
+    attempts: 1,
+    reconciliation: { action: 'retry', reason: expect.stringContaining('用户确认授权一次重试') },
+  })
+  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  const done = await get(id)
+  expect(done.nodes.article).toEqual(old.nodes.article)
+  expect(done.nodes.summary).toEqual(old.nodes.summary)
+  expect(done.nodes.verify?.attemptHistory?.map((a) => a.status)).toEqual([
+    'uncertain',
+    'succeeded',
+  ])
+  await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
+  await capture(page, 'verify-recovery-success')
+
+  const failedId = await start('P0_VERIFY_FAIL')
+  await page.getByRole('button', { name: '确认失败', exact: true }).click()
+  await dialog.getByRole('button', { name: '确认按失败处理' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('已暂停')
+  const failed = await get(failedId)
+  expect(failed.nodes.verify).toMatchObject({
+    status: 'failed',
+    attempts: 1,
+    reconciliation: { action: 'failed', reason: expect.stringContaining('用户确认按失败处理') },
+  })
+  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
+  await expect(page.getByTestId('verification-status')).not.toHaveText('验收通过')
+  expect((await get(failedId)).nodes.verify?.attemptHistory).toHaveLength(1)
 })

@@ -94,21 +94,34 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
     },
   ]
 }
+let recoveryJudgeCalls = 0
 const model = new MockLanguageModelV4({
   provider: 'anthropic.messages',
   doGenerate: async (options) => {
+    const recoveryJudge = JSON.stringify(options.prompt).includes('P0_VERIFY_RETRY')
+    const failingJudge = JSON.stringify(options.prompt).includes('P0_VERIFY_FAIL')
+    if ((recoveryJudge && recoveryJudgeCalls++ === 0) || failingJudge)
+      await delay(1000, undefined, { signal: options.abortSignal })
     if (JSON.stringify(options.prompt).includes('P0_RECONCILE_TIMEOUT'))
       await delay(1000, undefined, { signal: options.abortSignal })
     return {
-      content:
-        JSON.stringify(options.prompt).includes('TQ_FACTUAL') ||
-        options.prompt.some(
-          (message) =>
-            message.role === 'user' &&
-            message.content.some(
-              (part) => part.type === 'text' && part.text.includes('"status":"extracted"'),
-            ),
-        )
+      content: recoveryJudge
+        ? [
+            {
+              type: 'text' as const,
+              text: JSON.stringify({
+                checks: [{ criterionId: 0, passed: true, reason: '正文存在', evidence: '正文' }],
+              }),
+            },
+          ]
+        : JSON.stringify(options.prompt).includes('TQ_FACTUAL') ||
+            options.prompt.some(
+              (message) =>
+                message.role === 'user' &&
+                message.content.some(
+                  (part) => part.type === 'text' && part.text.includes('"status":"extracted"'),
+                ),
+            )
           ? qualityFixture(options)
           : [
               {
