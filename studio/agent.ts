@@ -228,3 +228,9 @@ export function requiresArticleInput(node: { executor?: string; config?: unknown
   const config = agentConfigSchema.safeParse(node.config).data
   return Boolean(config?.tools.includes('webFetch') && !config.tools.includes('webSearch'))
 }
+
+/** 保存或编辑中的工作流，仅以真实 Agent 配置判断本次文本附件入口。 */
+export function allowsAttachmentInput(node: { executor?: string; config?: unknown }): boolean {
+  if (node.executor !== 'agent') return false
+  return Boolean(agentConfigSchema.safeParse(node.config).data?.tools.includes('readFile'))
+}

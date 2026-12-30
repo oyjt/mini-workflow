@@ -36,7 +36,7 @@ import { newWorkflowId, exportDocument } from '../lib/import-export.ts'
 import { useEffect, useState, useRef } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Save, Play } from 'lucide-react'
-import { requiresArticleInput } from '../../../studio/agent.ts'
+import { allowsAttachmentInput, requiresArticleInput } from '../../../studio/agent.ts'
 import { validateDocument, emptyDocument } from '../../../studio/document.ts'
 import { Button } from '../components/ui/button.tsx'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
@@ -398,11 +398,9 @@ function EditorContent() {
           open={runInput}
           onOpenChange={setRunInput}
           onRun={startRun}
-          initialJson={
-            !useEditorStore
-              .getState()
-              .nodes.some((n) => ['agent', 'read-webpage'].includes(n.data.meta.type))
-          }
+          allowAttachments={useEditorStore
+            .getState()
+            .nodes.some((n) => allowsAttachmentInput(n.data.definition))}
         />
       )}
       <Dialog open={navConfirm} onOpenChange={setNavConfirm}>

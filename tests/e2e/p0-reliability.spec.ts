@@ -111,6 +111,9 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   const card = page.locator('article').filter({ hasText: '网页分析' })
   await card.getByRole('button', { name: '运行', exact: true }).click()
   await expect(page.getByRole('tab', { name: '文章网址', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '粘贴正文', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'JSON 输入', exact: true })).toHaveCount(0)
+  await capture(page, 'task-input-webpage')
   await page.getByLabel('工作流输入').fill('帮我总结这篇新闻 https://www.ithome.com/1/047/749.htm')
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('失败')
@@ -120,6 +123,8 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await expect(page.locator('main aside')).toContainText('Tavily 未能读取')
   await capture(page, 'tavily-extract-failed')
   await page.getByRole('button', { name: '粘贴原文重试' }).click()
+  await expect(page.getByRole('dialog').getByRole('tablist', { name: '输入方式' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '高级输入（JSON）' })).toHaveCount(0)
   await expect(
     page.getByText('用户提供原文，未独立联网验证。不会请求来源 URL 或自动启用搜索。'),
   ).toBeVisible()

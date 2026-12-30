@@ -1386,7 +1386,7 @@ function RunDetailContent() {
           open={fallback}
           onOpenChange={setFallback}
           webpage
-          manualFirst
+          manualOnly
           initialUrl={urlText ?? ''}
           initialTask={typeof run.input === 'string' && rawInput !== urlText ? run.input : ''}
           onRun={async (input) => {

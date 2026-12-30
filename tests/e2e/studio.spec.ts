@@ -16,9 +16,17 @@ async function connect(page: Page, source: Locator, target: Locator) {
 }
 async function execute(page: Page, input: unknown = null) {
   await page.getByRole('button', { name: '运行', exact: true }).click()
-  await page.getByRole('textbox', { name: '工作流输入' }).fill(JSON.stringify(input))
+  await expect(page.getByRole('dialog').getByRole('tablist', { name: '输入方式' })).toHaveCount(0)
+  if (input !== null && typeof input !== 'string') {
+    await page.getByRole('button', { name: '高级输入（JSON）' }).click()
+    await page.getByLabel('结构化输入（JSON）').fill(JSON.stringify(input))
+  } else if (typeof input === 'string') {
+    await page.getByLabel('工作流输入').fill(input)
+  }
   await page.getByRole('button', { name: '开始执行' }).click()
   await page.waitForURL(/\/runs\//)
+  const result = await (await page.request.get('/api/runs/' + page.url().split('/').at(-1))).json()
+  expect(result.input).toEqual(input)
 }
 const screen = process.env.STUDIO_SCREENSHOTS
 async function screenshot(page: Page, name: string) {
