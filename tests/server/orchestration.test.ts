@@ -242,6 +242,8 @@ describe('确定性与结构化验收', () => {
       { checks: { 0: check }, summary: '附带说明', passed: true },
       { checks: check },
       [check],
+      check,
+      { 0: check },
       { checks: JSON.stringify(check) },
       { checks: JSON.stringify([check]) },
     ]) {
@@ -275,6 +277,7 @@ describe('确定性与结构化验收', () => {
       JSON.stringify({ checks: [fail], passed: true }),
       JSON.stringify({ checks: [pass], passed: 'true' }),
       JSON.stringify({ checks: [pass], unknown: 'secret-provider-key' }),
+      JSON.stringify({ ...pass, unknown: 'secret-provider-key' }),
       JSON.stringify({ checks: { 1: pass } }),
       JSON.stringify({ checks: { invalid: pass } }),
       JSON.stringify({ checks: { checks: [pass] } }),

@@ -649,7 +649,7 @@ export function workflowTemplate(
           prompt:
             cfg.prompt +
             (needsEvidence
-              ? '\n只引用实际事实来源；远程摘录只能支持其明确记载的事实，不等于核验全文。将未经核验和冲突明确标注，无实际依据不得当作事实。最终稿必须注明所用来源 URL；只有 evidence 中 status 为 verified 或 extracted 的来源可列入来源 URL，status 为 unverified 的搜索线索不得作为来源引用。'
+              ? '\n只引用实际事实来源；远程摘录只能支持其明确记载的事实，不等于核验全文。将未经核验和冲突明确标注，无实际依据不得当作事实。最终稿必须注明所用来源 URL；只有 evidence 中 status 为 verified 或 extracted 的来源可列入来源 URL，status 为 unverified 的搜索线索不得作为来源引用。已读取摘录中出现但未读取的延伸链接仅可独立一行标注“延伸阅读（未实际读取）：[链接](URL)”，不得作为事实来源。'
               : '\n依据材料与实际工具结果，不虚构事实或来源。'),
         })
         return node
