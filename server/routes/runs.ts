@@ -8,7 +8,6 @@ import { documentSchema } from '../../studio/document.ts'
 import { buildBuiltinDocument } from '../ai.ts'
 import { compileGraph } from '../../src/graph.ts'
 import { edgeState } from '../../src/router.ts'
-import { readiness } from '../../src/scheduler.ts'
 import type { NodeRun } from '../../src/types.ts'
 import { bindingPaths, validateReconcileOutput } from '../../studio/reconcile.ts'
 import { StudioError } from '../storage.ts'
@@ -112,13 +111,23 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
       const targets = new Set<string>()
       if (!run.cancelRequested) {
         for (const edge of graph.outgoing.get(node) ?? []) {
-          if (edgeState(edge, source) === 'success' && readiness(graph, edge.to, nodes) === 'ready')
-            targets.add(edge.to)
+          if (edgeState(edge, source) !== 'success') continue
+          const target = graph.nodes.get(edge.to)!
+          const states = (graph.incoming.get(edge.to) ?? []).map((incoming) =>
+            edgeState(incoming, nodes[incoming.from]!),
+          )
+          // 未完成的父节点后续可能成功；只有已确定阻断汇合的边才排除校验。
+          const impossible =
+            target.join === 'all_success'
+              ? states.some((state) => state === 'failure' || state === 'skip')
+              : target.join === 'none_failed_min_one_success' && states.includes('failure')
+          if (!impossible) targets.add(edge.to)
         }
       }
       const check = validateReconcileOutput(
         decision.output,
         bindingPaths(run.definition, node, targets),
+        graph.nodes.get(node),
       )
       if (!check.ok) throw new StudioError(check.message)
     }

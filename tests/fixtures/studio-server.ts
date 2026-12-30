@@ -1,5 +1,6 @@
 // 仅供浏览器测试：通过真实 AI SDK 执行，模型及网页内容由可复现的测试数据提供。
 import { MockLanguageModelV4 } from 'ai/test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { createApp } from '../../server/app.ts'
@@ -95,40 +96,44 @@ function qualityFixture(options: Parameters<MockLanguageModelV4['doGenerate']>[0
 }
 const model = new MockLanguageModelV4({
   provider: 'anthropic.messages',
-  doGenerate: async (options) => ({
-    content:
-      JSON.stringify(options.prompt).includes('TQ_FACTUAL') ||
-      options.prompt.some(
-        (message) =>
-          message.role === 'user' &&
-          message.content.some(
-            (part) => part.type === 'text' && part.text.includes('"status":"extracted"'),
-          ),
-      )
-        ? qualityFixture(options)
-        : [
-            {
-              type: 'text',
-              text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
-                ? 'P0_TEST_SECRET_AUTHORIZATION'
-                : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
-                  ? contentDeliveryFixture(options)
-                  : options.responseFormat?.type === 'json'
-                    ? JSON.stringify(refinement)
-                    : JSON.stringify(options.prompt).includes('明确修改为完成')
-                      ? '完成'
-                      : '示例文章总结：DAG 节点在依赖满足时运行。',
-            },
-          ],
-    finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
-      ? { unified: 'length', raw: 'length' }
-      : { unified: 'stop', raw: 'stop' },
-    usage: {
-      inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
-      outputTokens: { total: 3, text: 3, reasoning: undefined },
-    },
-    warnings: [],
-  }),
+  doGenerate: async (options) => {
+    if (JSON.stringify(options.prompt).includes('P0_RECONCILE_TIMEOUT'))
+      await delay(1000, undefined, { signal: options.abortSignal })
+    return {
+      content:
+        JSON.stringify(options.prompt).includes('TQ_FACTUAL') ||
+        options.prompt.some(
+          (message) =>
+            message.role === 'user' &&
+            message.content.some(
+              (part) => part.type === 'text' && part.text.includes('"status":"extracted"'),
+            ),
+        )
+          ? qualityFixture(options)
+          : [
+              {
+                type: 'text',
+                text: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+                  ? 'P0_TEST_SECRET_AUTHORIZATION'
+                  : JSON.stringify(options.prompt).includes('P1_CONTENT_DELIVERY')
+                    ? contentDeliveryFixture(options)
+                    : options.responseFormat?.type === 'json'
+                      ? JSON.stringify(refinement)
+                      : JSON.stringify(options.prompt).includes('明确修改为完成')
+                        ? '完成'
+                        : '示例文章总结：DAG 节点在依赖满足时运行。',
+              },
+            ],
+      finishReason: JSON.stringify(options.prompt).includes('P0_TEST_LENGTH')
+        ? { unified: 'length', raw: 'length' }
+        : { unified: 'stop', raw: 'stop' },
+      usage: {
+        inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 3, text: 3, reasoning: undefined },
+      },
+      warnings: [],
+    }
+  },
 })
 // 只在 E2E 进程内接管固定 Tavily URL；不需要真实密钥、不会调用付费服务。
 const realFetch = globalThis.fetch

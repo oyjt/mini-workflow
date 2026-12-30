@@ -200,7 +200,7 @@ describe('确定性与结构化验收', () => {
     expect(JSON.stringify(run)).not.toContain('secret-provider-key')
     if (code === 'acceptance_failed') expect(runUsage(run).totalTokens).toBe(12)
   })
-  it('Judge 接受逐行逐字引用与首尾空白，仍拒绝虚构行', async () => {
+  it('Judge 接受连续原文与首尾空白，拒绝省略否定上下文、虚构及字段名', async () => {
     const { executeVerify } = await import('../../server/verify.ts')
     const context = {
       runId: 'r',
@@ -221,7 +221,7 @@ describe('确定性与结构化验收', () => {
                 criterionId: 0,
                 passed: true,
                 reason: '事实',
-                evidence: '  第一段事实\n第二段反证  ',
+                evidence: '  第一段事实\n中间说明  ',
               },
               { criterionId: 1, passed: true, reason: '反证', evidence },
             ],
@@ -229,7 +229,14 @@ describe('确定性与结构化验收', () => {
         ),
       })
     await expect(executeVerify(context, model('中间说明'))).resolves.toMatchObject({ passed: true })
-    for (const citation of ['中间说明\n虚构内容', '测试\n通过', 'text', '第二段反证\n第一段事实']) {
+    for (const citation of [
+      '中间说明\n虚构内容',
+      '测试\n通过',
+      'text',
+      '第一段事实\n第二段反证',
+      '中间说明\n第二段反证',
+      '第二段反证\n第一段事实',
+    ]) {
       await expect(executeVerify(context, model(citation))).rejects.toMatchObject({
         message: expect.stringContaining('验收模型未逐项返回'),
         failure: {

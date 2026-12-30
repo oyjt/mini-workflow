@@ -1,5 +1,5 @@
 import { readPath } from '../src/json-path.ts'
-import type { JsonValue, ParsedWorkflow } from '../src/types.ts'
+import type { JsonValue, ParsedWorkflow, ParsedNode } from '../src/types.ts'
 import { agentConfigSchema } from './agent.ts'
 
 export type JsonPath = readonly (string | number)[]
@@ -22,13 +22,40 @@ export function formatPaths(paths: readonly JsonPath[]) {
   return [...new Set(paths.map((path) => path.join('.') || '根'))].join('、')
 }
 
-export function validateReconcileOutput(value: JsonValue, required: readonly JsonPath[]) {
-  if (value === null)
-    return {
-      ok: false,
-      reason: 'null',
-      message: '核实输出不能为 null，请填写实际输出，或选择授权一次重试/确认失败。',
-    } as const
+export function validateReconcileOutput(
+  value: JsonValue,
+  required: readonly JsonPath[],
+  source?: Pick<ParsedNode, 'executor' | 'config'>,
+) {
+  // 普通 JSON 任务允许 null（含根路径绑定）；Agent 成功产物至少符合已声明的内容协议。
+  if (source?.executor === 'agent') {
+    const config = agentConfigSchema.safeParse(source.config ?? {}).data
+    const text = readPath(value, ['text']).value
+    if (typeof text !== 'string' || !text.trim())
+      return {
+        ok: false,
+        reason: 'agent_output',
+        message: 'Agent 核实输出必须包含非空 text 字符串，请填写真实产物。',
+      } as const
+    const fields = config?.outputFields ?? []
+    if (fields.length) {
+      const structured = readPath(value, ['structured']).value
+      if (
+        !structured ||
+        typeof structured !== 'object' ||
+        Array.isArray(structured) ||
+        Object.keys(structured).length !== fields.length ||
+        fields.some((field) => typeof readPath(structured, [field.name]).value !== 'string')
+      )
+        return {
+          ok: false,
+          reason: 'agent_output',
+          message:
+            'Agent 核实输出的 structured 必须包含声明的字符串字段：' +
+            fields.map((f) => f.name).join('、'),
+        } as const
+    }
+  }
   const missing = required.filter((path) => !readPath(value, path).found)
   if (missing.length)
     return {

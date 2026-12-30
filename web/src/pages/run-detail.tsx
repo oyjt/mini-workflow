@@ -614,7 +614,11 @@ function RunDetailContent() {
     }
     setConfirm(null)
   }
-  const resultCheck = checkReconcileOutput(result, requiredBindings)
+  const resultCheck = checkReconcileOutput(
+    result,
+    requiredBindings,
+    run.definition.nodes.find((node) => node.id === selected),
+  )
   return (
     <Tabs
       value={view}
@@ -1200,7 +1204,7 @@ function RunDetailContent() {
                   />
                   <Textarea
                     aria-label="核实输出"
-                    placeholder='填写该节点核实后的实际输出，例如 {"text":"..."}'
+                    placeholder='填写实际 JSON 输出；Agent 例如 {"text":"..."}'
                     className="w-full rounded border p-2 font-mono text-xs"
                     value={result}
                     onChange={(e) => setResult(e.target.value)}

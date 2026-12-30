@@ -153,3 +153,62 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await capture(page, 'p0-c-url-success')
 })
+
+test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调度', async ({ page, request }) => {
+  const doc = emptyDocument('p0-reconcile-join', '人工核实汇合测试')
+  doc.definition.nodes.splice(
+    1,
+    0,
+    {
+      ...defaultNode('agent', 'source'),
+      timeoutMs: 100,
+      config: { prompt: 'P0_RECONCILE_TIMEOUT' },
+    },
+    defaultNode('approval', 'approval'),
+    {
+      ...defaultNode('agent', 'report'),
+      config: {
+        prompt: '生成总结',
+        bindings: [{ name: 'evidence', source: 'upstream', nodeId: 'source', path: ['evidence'] }],
+      },
+    },
+  )
+  for (const [id, type, title] of [
+    ['source', 'agent', '核实源'],
+    ['approval', 'approval', '并行审批'],
+    ['report', 'agent', '汇合报告'],
+  ] as const) {
+    doc.meta[id] = { type, title }
+    doc.layout.nodes[id] = { x: 100, y: 130 + Object.keys(doc.layout.nodes).length * 100 }
+  }
+  doc.definition.edges = [
+    { from: 'start', to: 'source' },
+    { from: 'start', to: 'approval' },
+    { from: 'source', to: 'report' },
+    { from: 'approval', to: 'report' },
+    { from: 'report', to: 'end' },
+  ]
+  const response = await request.post('/api/runs/draft', { data: { document: doc, input: '任务' } })
+  expect(response.status()).toBe(201)
+  const run = (await response.json()) as WorkflowRun
+  await page.goto('/runs/' + run.id)
+  await expect(page.getByTestId('run-status')).toHaveText('需核实')
+  await page.locator('[data-node-id=source]').click()
+  await page.getByLabel('核实依据').fill('已拿到实际产物')
+  await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
+  await page.getByLabel('核实输出').fill('null')
+  await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
+  await page.getByLabel('核实输出').fill('{"text":"实际正文"}')
+  await page.getByRole('button', { name: '确认成功' }).click()
+  await expect(page.getByRole('alert')).toContainText('evidence')
+  await expect(page.getByTestId('run-status')).toHaveText('需核实')
+  await capture(page, 'p0-reconcile-join-rejected')
+  await page.getByLabel('核实输出').fill('{"text":"实际正文","evidence":[]}')
+  await page.getByRole('button', { name: '确认成功' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('已暂停')
+  await page.locator('[data-node-id=approval]').click()
+  await page.getByRole('button', { name: '批准', exact: true }).click()
+  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  await capture(page, 'p0-reconcile-join-resumed')
+})
