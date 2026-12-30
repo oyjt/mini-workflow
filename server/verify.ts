@@ -94,6 +94,8 @@ function evidenceFound(texts: string[], citation: string) {
 
 const MAX_JUDGE_REASON = 1000
 const MAX_JUDGE_EVIDENCE = 4000
+// 保留路径内成对的英文括号，Markdown 链接的外层右括号仍是分隔符。
+const citedUrlPattern = /https?:\/\/(?:[^\s<>'"（）()\]，。；！？]|\([^\s<>'"()]*\))+/gi
 
 const judgeSchema = z.strictObject({
   checks: z
@@ -143,7 +145,7 @@ function parseJudgeOutput(text: string): z.infer<typeof judgeSchema> {
       throw Error('验收模型未返回唯一完整 JSON')
     value = parseUniqueJson(fences[0]![1]!.trim())
   }
-  if (Array.isArray(value)) return judgeSchema.parse({ checks: value })
+  if (value && typeof value === 'object' && !('checks' in value)) value = { checks: value }
   const envelope = z
     .strictObject({
       checks: z.unknown(),
@@ -265,6 +267,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       .safeParse(ctx.upstream[config.evidenceSource]).data
     // 远程摘录只能凭真实工具的单一 URL、实际保存的内容进行核验，不能凭 Agent 自述。
     // Tavily 标明原始回执的本地截取，Judge 仅能核对该精确摘录中的事实。
+    const shortenedExcerpts = new Set<string>()
     const verified = source?.evidence.filter(
       (e) =>
         e.summary.trim() &&
@@ -285,11 +288,12 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
                   provider: z.literal('tavily').optional(),
                 })
                 .safeParse(r.output).data
-              return (
-                out?.urls[0] === e.url &&
-                out.excerpt === e.summary &&
-                (!out.truncated || (out.provider === 'tavily' && out.shortened === true))
-              )
+              if (out?.urls[0] !== e.url || out.excerpt !== e.summary) return false
+              if (out.truncated) {
+                if (out.provider !== 'tavily' || !out.shortened) return false
+                shortenedExcerpts.add(e.url)
+              }
+              return true
             }))),
     )
     const rejectEvidence = (
@@ -324,6 +328,39 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         : serialized
     // 回执校验仍使用完整 URL；展示/返工原因不复制查询参数或超长路径。
     const known = new Set(verified?.map((e) => e.url))
+    // 已核验摘录正文中真实出现的延伸链接仅是原文位置线索，不算已读取来源。
+    const excerptCited = new Set(
+      verified?.flatMap((e) => {
+        const matches: string[] = []
+        // 本地摘要达到保存上限时，只有完整原文回执能证明末尾网址未被截断。
+        const uncertainEnd =
+          e.status === 'extracted'
+            ? shortenedExcerpts.has(e.url)
+            : e.summary.length >= 4000 &&
+              !source?.toolResults?.some(
+                (r) =>
+                  r.name === 'read_webpage' &&
+                  r.status === 'succeeded' &&
+                  z
+                    .object({
+                      url: z.literal(e.url),
+                      text: z.literal(e.summary),
+                      truncated: z.literal(false),
+                    })
+                    .safeParse(r.output).success,
+              )
+        for (const match of e.summary.matchAll(citedUrlPattern)) {
+          const end = match.index + match[0].length
+          if (e.summary[end] === '(' || (uncertainEnd && end === e.summary.length)) continue
+          try {
+            matches.push(webpageUrl(match[0]).href)
+          } catch {
+            // 摘录中的非法地址不作为证据。
+          }
+        }
+        return matches
+      }),
+    )
     const unverified = new Set(
       (source?.evidence ?? []).filter((e) => !known.has(e.url)).map((e) => e.url),
     )
@@ -332,7 +369,9 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       return address.slice(0, 200) + (address.length > 200 || url.search ? '…' : '')
     }
     let hasVerifiedCitation = false
-    for (const match of artifactText.matchAll(/https?:\/\/[^\s<>'"（）()\]，。；！？]+/gi)) {
+    for (const match of artifactText.matchAll(citedUrlPattern)) {
+      if (artifactText[match.index + match[0].length] === '(')
+        rejectEvidence('format_error', '最终稿包含无法确认边界的来源网址')
       let url: URL
       try {
         url = webpageUrl(match[0])
@@ -344,6 +383,7 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         hasVerifiedCitation = true
         continue
       }
+      if (excerptCited.has(url.href) && !unverified.has(url.href)) continue
       // 裸 URL 末尾的英文标点也可能是合法路径。仅用于指出可能的搜索线索，
       // 不得借此把实际不同的 URL 当作已核验引用。
       let lead = unverified.has(url.href)

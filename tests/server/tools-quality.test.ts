@@ -454,6 +454,87 @@ it('最终稿引用未核实的搜索线索时，返工原因指明网址与未�
   expect(model.doGenerateCalls).toHaveLength(0)
 })
 
+it('最终稿可复述已核验摘录中的延伸链接，但仍拒绝摘录外来源和未核实线索', async () => {
+  const detail = 'https://example.com/detail'
+  const model = new MockLanguageModelV4({
+    doGenerate: answer(
+      JSON.stringify({
+        checks: [{ criterionId: 0, passed: true, reason: '与摘录一致', evidence: '测试材料' }],
+      }),
+    ),
+  })
+  const summary = '测试材料，延伸链接 [详情](' + detail + ')'
+  const evidence = [
+    {
+      url,
+      title: '测试材料',
+      status: 'extracted',
+      summary,
+      publishedAt: null,
+      fetchedAt: new Date().toISOString(),
+    },
+  ]
+  const record = {
+    name: 'web_extractor',
+    status: 'succeeded',
+    output: { urls: [url], excerpt: summary, truncated: false },
+  }
+  const base: ExecutorContext = {
+    runId: 'r',
+    nodeId: 'v',
+    attempt: 1,
+    idempotencyKey: 'r:v',
+    input: issue,
+    config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    upstream: {
+      writer: { text: '测试材料，来源 ' + url + '，延伸链接 [详情](' + detail + ')' },
+      facts: { evidence, toolResults: [record] },
+    },
+    signal: new AbortController().signal,
+  }
+  expect(await executeVerify(base, model)).toMatchObject({ passed: true })
+  const clipped = '测试材料'.padEnd(4000 - detail.length) + detail
+  const partial = { ...evidence[0]!, summary: clipped }
+  const shortened = {
+    ...record,
+    output: { urls: [url], excerpt: clipped, truncated: true, shortened: true, provider: 'tavily' },
+  }
+  const localFacts = (text: string) => ({
+    evidence: [{ ...partial, summary: text.slice(0, 4000), status: 'verified' }],
+    toolResults: [
+      { name: 'read_webpage', status: 'succeeded', output: { url, text, truncated: false } },
+    ],
+  })
+  await expect(
+    executeVerify({ ...base, upstream: { ...base.upstream, facts: localFacts(clipped) } }, model),
+  ).resolves.toMatchObject({ passed: true })
+  const rejected: ExecutorContext['upstream'][] = [
+    { writer: { text: '测试材料，来源 ' + url + ' https://example.com/unknown' } },
+    { writer: { text: '测试材料，延伸链接 [详情](' + detail + ')' } },
+    {
+      facts: {
+        evidence: [...evidence, { ...partial, url: detail, status: 'unverified' }],
+        toolResults: [record],
+      },
+    },
+    { facts: { evidence: [partial], toolResults: [shortened] } },
+    { facts: localFacts(clipped + '/123') },
+    { facts: localFacts(detail + '(2026)') },
+    { writer: { text: '测试材料，来源 ' + url + ' ' + detail + '(2026)' } },
+  ]
+  for (const override of rejected) {
+    await expect(
+      executeVerify({ ...base, upstream: { ...base.upstream, ...override } }, model),
+    ).rejects.toMatchObject({
+      failure: {
+        code: 'acceptance_failed',
+        detail: { failureKind: 'format_error', modelCalled: false },
+      },
+    })
+  }
+  expect(model.doGenerateCalls).toHaveLength(2)
+})
+
 it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不会静默升级工具', () => {
   expect(taskTools(issue, true)).toEqual(['webSearch', 'webFetch'])
   expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
