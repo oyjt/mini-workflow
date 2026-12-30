@@ -200,6 +200,52 @@ describe('确定性与结构化验收', () => {
     expect(JSON.stringify(run)).not.toContain('secret-provider-key')
     if (code === 'acceptance_failed') expect(runUsage(run).totalTokens).toBe(12)
   })
+  it('Judge 接受连续原文与首尾空白，拒绝省略否定上下文、虚构及字段名', async () => {
+    const { executeVerify } = await import('../../server/verify.ts')
+    const context = {
+      runId: 'r',
+      nodeId: 'verify',
+      attempt: 1,
+      idempotencyKey: 'r:verify',
+      input: { task: '检查' },
+      upstream: { a: { text: '第一段事实\n中间说明\n测试未通过\n第二段反证' } },
+      config: { mode: 'judge', source: 'a', criteria: ['事实', '反证'] },
+      signal: new AbortController().signal,
+    }
+    const model = (evidence: string) =>
+      new MockLanguageModelV4({
+        doGenerate: answer(
+          JSON.stringify({
+            checks: [
+              {
+                criterionId: 0,
+                passed: true,
+                reason: '事实',
+                evidence: '  第一段事实\n中间说明  ',
+              },
+              { criterionId: 1, passed: true, reason: '反证', evidence },
+            ],
+          }),
+        ),
+      })
+    await expect(executeVerify(context, model('中间说明'))).resolves.toMatchObject({ passed: true })
+    for (const citation of [
+      '中间说明\n虚构内容',
+      '测试\n通过',
+      'text',
+      '第一段事实\n第二段反证',
+      '中间说明\n第二段反证',
+      '第二段反证\n第一段事实',
+    ]) {
+      await expect(executeVerify(context, model(citation))).rejects.toMatchObject({
+        message: expect.stringContaining('验收模型未逐项返回'),
+        failure: {
+          code: 'invalid_output',
+          detail: { issues: [{ criterionId: 1, issue: 'evidence_not_found' }] },
+        },
+      })
+    }
+  })
   it('Judge 兼容忽略结构化输出的模型并传递推理配置', async () => {
     const previousEffort = process.env.AI_REASONING_EFFORT
     const previousTokens = process.env.AI_MAX_OUTPUT_TOKENS

@@ -6,6 +6,11 @@ import { runSummaryQuerySchema } from '../../studio/run-summary.ts'
 import { categorySchema } from '../../studio/templates.ts'
 import { documentSchema } from '../../studio/document.ts'
 import { buildBuiltinDocument } from '../ai.ts'
+import { compileGraph } from '../../src/graph.ts'
+import { edgeState } from '../../src/router.ts'
+import type { NodeRun } from '../../src/types.ts'
+import { bindingPaths, validateReconcileOutput } from '../../studio/reconcile.ts'
+import { StudioError } from '../storage.ts'
 import { StudioService } from '../service.ts'
 const runId = z.uuid()
 const approval = z.strictObject({ approved: z.boolean(), output: z.json().optional() })
@@ -95,8 +100,38 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
   app.post('/:id/nodes/:nodeId/reconcile', async (c) => {
     const id = runId.parse(c.req.param('id')),
       node = idSchema.parse(c.req.param('nodeId'))
-    service.read(id)
-    return c.json(service.engine.reconcile(id, node, reconcile.parse(await c.req.json())))
+    const decision = reconcile.parse(await c.req.json())
+    const run = service.read(id)
+    const current = run.nodes[node]
+    if (decision.action === 'succeeded' && current?.status === 'uncertain') {
+      // 只预演本次成功会激活的依赖，不改变快照或提前消费核实决定。
+      const graph = compileGraph(run.definition)
+      const source: NodeRun = { ...current, status: 'succeeded', output: decision.output }
+      const nodes = { ...run.nodes, [node]: source }
+      const targets = new Set<string>()
+      if (!run.cancelRequested) {
+        for (const edge of graph.outgoing.get(node) ?? []) {
+          if (edgeState(edge, source) !== 'success') continue
+          const target = graph.nodes.get(edge.to)!
+          const states = (graph.incoming.get(edge.to) ?? []).map((incoming) =>
+            edgeState(incoming, nodes[incoming.from]!),
+          )
+          // 未完成的父节点后续可能成功；只有已确定阻断汇合的边才排除校验。
+          const impossible =
+            target.join === 'all_success'
+              ? states.some((state) => state === 'failure' || state === 'skip')
+              : target.join === 'none_failed_min_one_success' && states.includes('failure')
+          if (!impossible) targets.add(edge.to)
+        }
+      }
+      const check = validateReconcileOutput(
+        decision.output,
+        bindingPaths(run.definition, node, targets),
+        graph.nodes.get(node),
+      )
+      if (!check.ok) throw new StudioError(check.message)
+    }
+    return c.json(service.engine.reconcile(id, node, decision))
   })
   app.get('/:id/events', (c) => {
     const id = runId.parse(c.req.param('id'))

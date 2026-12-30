@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
+import { UncertainExecutionError } from '../../src/retry.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { WebpageError } from '../../server/webpage.ts'
 import type { WorkflowDefinition } from '../../src/types.ts'
@@ -72,6 +73,164 @@ const flow = (executor: 'agent' | 'verify', timeoutMs?: number): WorkflowDefinit
   ],
 })
 describe('AI 生成及节点安全错误协议', () => {
+  it('人工核实拒绝空输出和激活分支缺失的字段，保留待核实状态', async () => {
+    const store = new StudioStore(':memory:')
+    try {
+      const model = new MockLanguageModelV4({
+        doGenerate: async (options) => {
+          await delay(1000, undefined, { signal: options.abortSignal })
+          return answer('正文')
+        },
+      })
+      const engine = new WorkflowEngine(createRegistry(model), { store })
+      const app = createApp({ store, engine, model })
+      const definition = flow('agent', 25)
+      definition.nodes.push({
+        id: 'report',
+        executor: 'agent',
+        config: {
+          bindings: [{ name: 'body', source: 'upstream', nodeId: 'model', path: ['evidence'] }],
+        },
+      })
+      definition.edges.push({
+        from: 'model',
+        to: 'report',
+        when: { op: 'eq', path: ['use'], value: true },
+      })
+      const id = engine.createRun(definition)
+      expect((await engine.execute(id)).status).toBe('uncertain')
+      const submit = (output: unknown) =>
+        app.request('http://localhost/api/runs/' + id + '/nodes/model/reconcile', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'succeeded', reason: '已核实', output }),
+        })
+      for (const output of [null, { text: '真实正文', use: true }]) {
+        expect((await submit(output)).status).toBe(400)
+        expect(engine.getRun(id).nodes.model?.status).toBe('uncertain')
+      }
+      expect((await submit({ text: '真实正文', use: false })).status).toBe(200)
+      expect(engine.getRun(id).nodes.model?.status).toBe('succeeded')
+    } finally {
+      store.close()
+    }
+  })
+  it('等待另一前驱时也校验可能激活的三种汇合，真实恢复不丢失依赖', async () => {
+    for (const join of ['all_success', 'all_done', 'none_failed_min_one_success'] as const) {
+      const store = new StudioStore(':memory:')
+      try {
+        const model = new MockLanguageModelV4({
+          doGenerate: async (options) => {
+            if (JSON.stringify(options.prompt).includes('待核实源')) {
+              await delay(1000, undefined, { signal: options.abortSignal })
+            }
+            return answer('恢复后的真实产物')
+          },
+        })
+        const engine = new WorkflowEngine(createRegistry(model), { store })
+        const app = createApp({ store, engine, model })
+        const definition = flow('agent', 25)
+        definition.nodes.find((n) => n.id === 'model')!.config = { prompt: '待核实源' }
+        definition.nodes.push(
+          { id: 'other', kind: 'approval' },
+          {
+            id: 'report',
+            executor: 'agent',
+            join,
+            config: {
+              prompt: '总结正文',
+              bindings: [
+                { name: 'facts', source: 'upstream', nodeId: 'model', path: ['evidence'] },
+              ],
+            },
+          },
+        )
+        definition.edges.push({ from: 'model', to: 'report' }, { from: 'other', to: 'report' })
+        const id = engine.createRun(definition)
+        const initial = await engine.execute(id)
+        expect(initial.status).toBe('uncertain')
+        expect(initial.nodes.other?.status).toBe('waiting_approval')
+        const submit = (output: unknown) =>
+          app.request('http://localhost/api/runs/' + id + '/nodes/model/reconcile', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'succeeded', reason: '已核实', output }),
+          })
+        expect((await submit({ text: '真实正文' })).status).toBe(400)
+        expect(engine.getRun(id).nodes.model?.status).toBe('uncertain')
+        expect((await submit({ text: '真实正文', evidence: [] })).status).toBe(200)
+        engine.approve(id, 'other', { approved: true })
+        const done = await engine.resume(id)
+        expect(done.status).toBe('succeeded')
+        expect(done.nodes.report?.status).toBe('succeeded')
+      } finally {
+        store.close()
+      }
+    }
+  })
+  it('普通任务核实允许 null 与根路径绑定，已确定跳过的汇合不要求字段', async () => {
+    const store = new StudioStore(':memory:')
+    try {
+      const model = new MockLanguageModelV4({ doGenerate: answer('收到根值') })
+      const registry = createRegistry(model).register('effect', () => {
+        throw new UncertainExecutionError('回执丢失')
+      })
+      const engine = new WorkflowEngine(registry, { store })
+      const app = createApp({ store, engine, model })
+      const submit = (id: string, output: unknown) =>
+        app.request('http://localhost/api/runs/' + id + '/nodes/source/reconcile', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'succeeded', reason: '已核实实际空值', output }),
+        })
+      const id = engine.createRun({
+        id: 'null-flow',
+        nodes: [
+          { id: 'source', executor: 'effect' },
+          {
+            id: 'report',
+            executor: 'agent',
+            config: {
+              prompt: '处理结果',
+              bindings: [{ name: 'root', source: 'upstream', nodeId: 'source', path: [] }],
+            },
+          },
+        ],
+        edges: [{ from: 'source', to: 'report' }],
+      })
+      expect((await engine.execute(id)).status).toBe('uncertain')
+      expect((await submit(id, null)).status).toBe(200)
+      const done = await engine.resume(id)
+      expect(done.nodes.source?.output).toBeNull()
+      expect(done.nodes.report?.status).toBe('succeeded')
+      const skipped = engine.createRun({
+        id: 'skip-flow',
+        nodes: [
+          { id: 'source', executor: 'effect' },
+          { id: 'other', kind: 'approval' },
+          {
+            id: 'report',
+            executor: 'agent',
+            join: 'all_success',
+            config: {
+              prompt: '处理结果',
+              bindings: [{ name: 'body', source: 'upstream', nodeId: 'source', path: ['text'] }],
+            },
+          },
+        ],
+        edges: [
+          { from: 'source', to: 'report' },
+          { from: 'other', to: 'report' },
+        ],
+      })
+      expect((await engine.execute(skipped)).status).toBe('uncertain')
+      engine.approve(skipped, 'other', { approved: false })
+      expect((await submit(skipped, null)).status).toBe(200)
+      expect((await engine.resume(skipped)).nodes.report?.status).toBe('skipped')
+    } finally {
+      store.close()
+    }
+  })
   it('生成长度限制、协议、服务、未配置分别返回可操作 code，不泄露请求或原始输出', async () => {
     const length = await generate(new MockLanguageModelV4({ doGenerate: answer(secret, 'length') }))
     expect(length.body).toMatchObject({

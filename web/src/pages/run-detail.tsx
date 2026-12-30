@@ -70,6 +70,8 @@ import {
   artifactText,
 } from '../components/workflow/run-content.tsx'
 import { timelineNodes } from '../lib/run-view.ts'
+import { formatPaths } from '../../../studio/reconcile.ts'
+import { checkReconcileOutput, requiredPaths } from '../lib/reconcile-output.ts'
 import { statusInfo } from '../nodes/registry.tsx'
 /** 摘要只引用真实执行值，不把长 JSON 或工具凭据复制进时间线。 */
 function briefValue(value: unknown, limit = 115): string {
@@ -497,7 +499,18 @@ function RunDetailContent() {
   const [selected, setSelected] = useState(''),
     [busy, setBusy] = useState(false),
     [reason, setReason] = useState(''),
-    [result, setResult] = useState('null')
+    [result, setResult] = useState('')
+  useEffect(() => {
+    setReason('')
+    setResult('')
+  }, [selected])
+  const requiredBindings = useMemo(
+    () =>
+      run?.nodes[selected]?.status === 'uncertain' && !run.cancelRequested
+        ? requiredPaths(run.definition, selected)
+        : [],
+    [run, selected],
+  )
   const currentStatus = run?.id === id ? run.status : undefined
   useEffect(() => {
     if (!currentStatus || !['succeeded', 'failed', 'cancelled'].includes(currentStatus)) return
@@ -601,6 +614,11 @@ function RunDetailContent() {
     }
     setConfirm(null)
   }
+  const resultCheck = checkReconcileOutput(
+    result,
+    requiredBindings,
+    run.definition.nodes.find((node) => node.id === selected),
+  )
   return (
     <Tabs
       value={view}
@@ -1186,23 +1204,37 @@ function RunDetailContent() {
                   />
                   <Textarea
                     aria-label="核实输出"
+                    placeholder='填写实际 JSON 输出；Agent 例如 {"text":"..."}'
                     className="w-full rounded border p-2 font-mono text-xs"
                     value={result}
                     onChange={(e) => setResult(e.target.value)}
                   />
+                  <p className="text-xs text-muted-foreground">
+                    {requiredBindings.length
+                      ? '下游依赖字段：' +
+                        formatPaths(requiredBindings) +
+                        '；仅在实际拿到该节点产物时确认成功。'
+                      : '仅在实际拿到该节点产物时确认成功；否则选择授权一次重试或确认失败。'}
+                  </p>
+                  {!resultCheck.ok && result.trim() && (
+                    <p className="text-xs text-destructive" role="alert">
+                      {resultCheck.message}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
-                      disabled={busy || !reason.trim()}
-                      onClick={() =>
+                      disabled={busy || !reason.trim() || !resultCheck.ok}
+                      onClick={() => {
+                        if (!resultCheck.ok) return
                         void action(() =>
                           runs.reconcile(id, selected, {
                             action: 'succeeded',
                             reason,
-                            output: z.json().parse(JSON.parse(result)),
+                            output: resultCheck.value,
                           }),
                         )
-                      }
+                      }}
                     >
                       确认成功
                     </Button>
