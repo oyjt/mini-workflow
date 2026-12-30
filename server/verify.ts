@@ -103,7 +103,7 @@ function* citedUrls(text: string) {
     const start = match.index
     const lineStart = text.lastIndexOf('\n', start) + 1
     const beforeUrl = text.slice(lineStart, start)
-    const markdown = start === urlLabelTarget || /(?:^|[^\\])\[[^\[\]\n]+\]\($/.test(beforeUrl)
+    const markdown = start === urlLabelTarget || /(?:^|[^\\])\[[^[\]\n]+\]\($/.test(beforeUrl)
     const angle = text[start - 1] === '<' && text[start - 2] !== '\\'
     // [https://来源](https://目标) 的可见 URL 与真实目标都要核对，不能把 ]( 当裸 URL 后缀。
     const urlLabel =
