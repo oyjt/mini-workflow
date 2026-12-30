@@ -8,14 +8,14 @@
 
 | 实际复用 | 位置 |
 | --- | --- |
-| Input / Textarea / NativeSelect / Checkbox | 首页任务输入、生成/运行弹窗、工作流列表搜索、属性配置、节点模型/权限、运行筛选与人工反馈 |
+| Input / Textarea / Select / Checkbox | 首页任务输入、生成/运行弹窗、工作流列表搜索、属性配置、节点模型/权限、运行筛选与人工反馈 |
 | Tabs / Collapsible | 编辑/运行记录、节点属性、输入方式、运行视图、输出格式、JSON/证据与执行事件 |
 | Table / Badge | 运行记录、结构化数据，语义状态、工作流名称、设置配置状态 |
 | DropdownMenu | 运行操作、编辑器更多操作，支持键盘导航及 Escape |
 | AlertDialog / Card | 运行/工作流删除确认（取消优先获得焦点）、设置卡片 |
 | 原有 Button / Dialog | 统一交互颜色、中文关闭、Popover 背景 |
 
-使用 NativeSelect 而非自制 Select，保留真实 select 表单事件和原有值域；使用 Radix Checkbox、Tabs、DropdownMenu、Collapsible、AlertDialog 原生可访问行为。标签页支持方向键移动焦点和 Enter/Space 确认，避免仅移动键盘焦点时切换属性并丢失草稿。折叠的属性 JSON 保持挂载而不可见，保留尚未提交的草稿；日志/证据可按需展开。删除仍需显式确认并经过原服务端安全预检/原子事务；异步操作完成前不会因 UI 自动关闭而重复提交。
+V2 已改用官方 Radix Select（同一固定 registry 提交），统一 SelectField 的值变化接口及空值映射，不自制下拉，也不改变业务值域；使用 Radix Checkbox、Tabs、DropdownMenu、Collapsible、AlertDialog 原生可访问行为。标签页支持方向键移动焦点和 Enter/Space 确认，避免仅移动键盘焦点时切换属性并丢失草稿。折叠的属性 JSON 保持挂载而不可见，保留尚未提交的草稿；日志/证据可按需展开。删除仍需显式确认并经过原服务端安全预检/原子事务；异步操作完成前不会因 UI 自动关闭而重复提交。
 
 保留定制 React Flow 业务节点、端口、连线、画布与时间线业务布局；不为简单业务卡片增建复杂组件。隐藏的 JSON 文件选择器和 Markdown 的原生 table 仍是最合适的语义 HTML，不为追求组件数量包装它们。
 
@@ -29,13 +29,14 @@
 | Popover | #FFFFFF | #242832 |
 | Foreground | #252B36 | #E8ECF3 |
 | Brand（Logo） | Tailwind violet-600（OKLCH 54.1% 0.281 293.009） | Tailwind violet-400（OKLCH 70.2% 0.183 293.541） |
-| Primary | #293344 | #E1E7F0 |
+| Primary | #7C3AED | #A78BFA |
+| Primary foreground | #FFFFFF | #211638 |
 | Ring | #8B80E8 | #9F96EF |
 | Accent | #EEECF6 | #353044 |
 | Border | #DCE1E9 | #363E4C |
 | Input | #CFD6E1 | #4B5565 |
 
-保持已确认四页面视觉和布局，不重做信息架构。统一 8–9 高度的基础输入、低饱和蓝灰描边、圆角和轻阴影，紫用于品牌 Logo、焦点、选中与淡紫灰交互背景，不参与成功/失败/等待审批等业务状态；成功绿色、失败红色、审批琥珀色、运行蓝色，深色提供相应可读文本。保留浅色、深色、跟随系统、移动导航及编辑器按需开启节点/属性面板。
+保持已确认四页面视觉和布局，不重做信息架构。统一 8–9 高度的基础输入、低饱和蓝灰描边、圆角和轻阴影，紫用于品牌 Logo、主要操作、焦点、选中与淡紫灰交互背景，不参与成功/失败/等待审批等业务状态；成功绿色、失败红色、审批琥珀色、运行蓝色，深色提供相应可读文本。保留浅色、深色、跟随系统、移动导航及编辑器按需开启节点/属性面板。
 
 ## 改造边界及验收
 
@@ -50,3 +51,10 @@
 品牌色回归修复：合并 PR #20 时将共享侧栏/移动导航 GitBranch 图标由 `text-violet-600 dark:text-violet-400` 改成了 `text-primary`，Logo 因而随深蓝灰主色变色。独立语义 Token `brand` 恢复原有浅/深紫色，其余主按钮、状态色、焦点 Ring 与布局不变。沿用既有真实浏览器主题验收，检查桌面及移动端六页面 Logo 的 SVG 实际 color/stroke、Primary、Ring。
 
 品牌修复验证（Node 22.23.2）：`pnpm check` 全通过（168 项 Vitest）；现有 shadcn Studio Playwright 场景通过，桌面/移动六页面浅、深主题均核对 Logo 的实际 SVG color/stroke。真实 `pnpm dev` 和 `pnpm start` 均在 1440px / 390px 实际浏览器验证原 violet-600 与 violet-400，pageerror=[]，未启用模型。Primary 与 Ring 保持现有值。
+
+
+## 已确认 V2 紫色主视觉
+
+基于 main `39a5e2cec96319f34ed0a26dcf2aae18779e8ac9`，按用户确认的第二版实际 Studio 原型实施。官方 [Select 源码](https://github.com/shadcn-ui/ui/blob/00d00f6a6c64c5854dcfa5be1351d9f00c57383c/apps/v4/registry/new-york-v4/ui/select.tsx) 沿用 MIT 许可与 New York v4。浅/深主按钮文字对比度分别为 5.70:1、6.24:1，满足普通文字 AA；品牌标识与业务状态色不变。一级生成、保存/运行、确认执行采用实心紫色；重复的卡片运行使用淡紫，次要按钮保持中性。我的工作流保留版本、最近状态、节点与连线数；分类图标仅用于展示，不改变执行类型；编辑图标和操作更多菜单明确区分。运行记录表格行直接显示眼睛图标与「查看」，更多菜单只保留重新运行、复制工作流、删除；移动端操作列固定，表格其余列可横向滚动。所有确认对话框复用现有安全接口，数据来自真实服务端，未引入原型演示数据或标识。设置页保持只读。
+
+V2 实际验收：Node.js 22.23.2，`pnpm check`（Lint、格式、类型检查、34 文件 169 项测试、构建）全通过，22 项真实 Chromium E2E 全通过；其中真实 Radix Select、运行记录查看眼睛图标与三项更多、工作流编辑铅笔图标、六类卡片、明暗和移动宽度均在实际浏览器中验证。独立临时 SQLite、空模型/联网密钥的 `pnpm dev` 和 `pnpm start` 均验证首屏、选择操作、真实保存刷新、设置、移动深色，pageerror=[]。模型/联网场景沿用本地协议 fixture，不调用付费服务或用户数据库。首屏 JS gzip 193.84 kB、CSS gzip 11.82 kB；官方 Select 复用现有 Radix 依赖，未修改依赖清单与锁文件。

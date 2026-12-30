@@ -8,7 +8,7 @@ import {
   TableCell,
 } from '../components/ui/table.tsx'
 import { Checkbox } from '../components/ui/checkbox.tsx'
-import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx'
+import { SelectField, SelectOption } from '../components/ui/select-field.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  Eye,
   History,
   RefreshCw,
   Search,
@@ -137,38 +138,38 @@ export function RunList() {
               }}
             />
           </div>
-          <NativeSelect
+          <SelectField
             aria-label="工作流筛选"
             value={workflow}
-            onChange={(e) => {
-              setWorkflow(e.target.value)
+            onValueChange={(selectedValue) => {
+              setWorkflow(selectedValue)
               setPage(1)
             }}
             className={control + ' max-w-40'}
           >
-            <NativeSelectOption value="">全部工作流</NativeSelectOption>
+            <SelectOption value="">全部工作流</SelectOption>
             {names.map((name) => (
-              <NativeSelectOption key={name} value={name}>
+              <SelectOption key={name} value={name}>
                 {name}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
-          <NativeSelect
+          </SelectField>
+          <SelectField
             aria-label="状态筛选"
             value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value)
+            onValueChange={(selectedValue) => {
+              setFilter(selectedValue)
               setPage(1)
             }}
             className={control}
           >
-            <NativeSelectOption value="">全部状态</NativeSelectOption>
+            <SelectOption value="">全部状态</SelectOption>
             {Object.entries(runLabels).map(([key, label]) => (
-              <NativeSelectOption value={key} key={key}>
+              <SelectOption value={key} key={key}>
                 {key === 'succeeded' ? '已完成' : label}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </SelectField>
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-xs text-muted-foreground">开始</span>
             <Input
@@ -234,7 +235,15 @@ export function RunList() {
                   </TableHead>
                   {['任务名称', '工作流', '状态', '开始时间', '耗时', 'Token', '操作'].map(
                     (label) => (
-                      <TableHead className="px-3 py-3 whitespace-nowrap" key={label}>
+                      <TableHead
+                        className={
+                          'px-3 py-3 whitespace-nowrap ' +
+                          (label === '操作'
+                            ? 'max-sm:sticky max-sm:right-0 max-sm:z-10 max-sm:bg-muted'
+                            : '')
+                        }
+                        key={label}
+                      >
                         {label}
                       </TableHead>
                     ),
@@ -292,13 +301,13 @@ export function RunList() {
                           ? '—'
                           : (usage.partial ? '≥' : '') + usage.totalTokens.toLocaleString()}
                       </TableCell>
-                      <TableCell className="px-3 py-2">
+                      <TableCell className="px-3 py-2 max-sm:sticky max-sm:right-0 max-sm:z-10 max-sm:bg-card max-sm:border-l">
                         <div className="flex items-center gap-1">
                           <Link
                             to={'/runs/' + run.id}
-                            className="text-xs font-medium whitespace-nowrap hover:underline"
+                            className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap hover:underline"
                           >
-                            查看
+                            <Eye size={15} aria-hidden="true" /> 查看
                           </Link>
                           <RunActions
                             run={run}
@@ -333,21 +342,21 @@ export function RunList() {
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>共 {total} 条</span>
-            <NativeSelect
+            <SelectField
               aria-label="每页条数"
               value={pageSize}
               className="h-8 rounded-md border bg-card px-2"
-              onChange={(e) => {
-                setPageSize(Number(e.target.value))
+              onValueChange={(selectedValue) => {
+                setPageSize(Number(selectedValue))
                 setPage(1)
               }}
             >
               {[10, 20, 50].map((size) => (
-                <NativeSelectOption key={size} value={size}>
+                <SelectOption key={size} value={size}>
                   每页 {size}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </SelectField>
             <Button
               size="icon-sm"
               variant="outline"

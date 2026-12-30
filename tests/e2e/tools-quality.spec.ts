@@ -1,3 +1,4 @@
+import { choose } from './select.ts'
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
@@ -86,8 +87,8 @@ test('公众号事实工作流生成、工具权限、实际来源、有限返�
   )
   await page.goto('/workflows/' + doc.definition.id)
   await expect(page.locator('.react-flow__edge')).toHaveCount(7)
-  await page.getByLabel('自动布局').selectOption('LR')
-  await page.getByLabel('自动布局').selectOption('TB')
+  await choose(page.getByLabel('自动布局'), 'LR')
+  await choose(page.getByLabel('自动布局'), 'TB')
   await page.getByRole('button', { name: '适应画布' }).click()
   await expect(page.locator('.react-flow__edge')).toHaveCount(7)
   await shot(page, 'dag-editor-main')

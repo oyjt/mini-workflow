@@ -5,7 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.tsx'
-import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx'
+import { SelectField, SelectOption } from '../components/ui/select-field.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { EditorRecentRun } from '../components/workflow/editor-recent-run.tsx'
 import {
@@ -213,7 +213,7 @@ function EditorContent() {
         </span>
         <Button
           size="sm"
-          variant="outline"
+          variant={dirty ? 'outline' : 'default'}
           disabled={saving}
           onClick={() => {
             if (checkPropertyDraft()) setRunInput(true)
@@ -221,7 +221,12 @@ function EditorContent() {
         >
           <Play size={15} /> 运行
         </Button>
-        <Button size="sm" disabled={saving} onClick={() => void save()}>
+        <Button
+          size="sm"
+          variant={dirty ? 'default' : 'outline'}
+          disabled={saving}
+          onClick={() => void save()}
+        >
           <Save size={15} /> 保存
         </Button>
         <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
@@ -289,32 +294,32 @@ function EditorContent() {
             </Button>
             <label className="flex items-center gap-1 text-xs">
               <LayoutGrid size={14} />
-              <NativeSelect
+              <SelectField
                 aria-label="自动布局"
                 size="sm"
                 className="text-xs"
                 value=""
-                onChange={(e) => {
-                  if (e.target.value === 'LR' || e.target.value === 'TB') autoLayout(e.target.value)
+                onValueChange={(selectedValue) => {
+                  if (selectedValue === 'LR' || selectedValue === 'TB') autoLayout(selectedValue)
                 }}
               >
-                <NativeSelectOption value="">自动布局</NativeSelectOption>
-                <NativeSelectOption value="LR">从左向右</NativeSelectOption>
-                <NativeSelectOption value="TB">从上向下</NativeSelectOption>
-              </NativeSelect>
+                <SelectOption value="">自动布局</SelectOption>
+                <SelectOption value="LR">从左向右</SelectOption>
+                <SelectOption value="TB">从上向下</SelectOption>
+              </SelectField>
             </label>
-            <NativeSelect
+            <SelectField
               aria-label="布局间距"
               title="布局间距"
               value={spacing}
-              onChange={(e) => setSpacing(e.target.value)}
+              onValueChange={(selectedValue) => setSpacing(selectedValue)}
               size="sm"
               className="text-xs"
             >
-              <NativeSelectOption value="compact">紧凑</NativeSelectOption>
-              <NativeSelectOption value="normal">标准</NativeSelectOption>
-              <NativeSelectOption value="wide">宽松</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="compact">紧凑</SelectOption>
+              <SelectOption value="normal">标准</SelectOption>
+              <SelectOption value="wide">宽松</SelectOption>
+            </SelectField>
             <Button
               aria-label="切换节点面板"
               title="切换节点面板"

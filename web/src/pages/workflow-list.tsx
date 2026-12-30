@@ -1,3 +1,9 @@
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '../components/ui/dropdown-menu.tsx'
 import { Input } from '../components/ui/input.tsx'
 import {
   AlertDialog,
@@ -12,6 +18,13 @@ import { runLabels } from '../lib/run-view.ts'
 import type { RunSummary } from '../../../studio/run-summary.ts'
 import {
   Workflow,
+  ShieldCheck,
+  Code2,
+  Pencil,
+  Globe2,
+  Layers3,
+  MoreHorizontal,
+  Play,
   Search,
   Plus,
   Upload,
@@ -32,6 +45,43 @@ import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { requiresArticleInput } from '../../../studio/agent.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
 
+// 仅用于展示分类图标；未知名称保留通用工作流图标，不改变定义或执行语义。
+const categoryIcons = [
+  {
+    match: /研究/,
+    Icon: Search,
+    color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300',
+  },
+  { match: /研发|开发/, Icon: Code2, color: 'bg-muted text-primary' },
+  {
+    match: /代码|审查/,
+    Icon: ShieldCheck,
+    color: 'bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300',
+  },
+  {
+    match: /内容|公众号/,
+    Icon: Pencil,
+    color: 'bg-orange-50 text-orange-600 dark:bg-orange-950 dark:text-orange-300',
+  },
+  {
+    match: /网页|知识/,
+    Icon: Globe2,
+    color: 'bg-sky-50 text-sky-600 dark:bg-sky-950 dark:text-sky-300',
+  },
+  {
+    match: /评估|方案/,
+    Icon: Layers3,
+    color: 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300',
+  },
+]
+function categoryIcon(name: string) {
+  return (
+    categoryIcons.find((i) => i.match.test(name)) ?? {
+      Icon: Workflow,
+      color: 'bg-muted text-primary',
+    }
+  )
+}
 export function WorkflowList() {
   const [recent, setRecent] = useState<RunSummary[]>([])
   const [docs, setDocs] = useState<ParsedDocument[]>([]),
@@ -105,7 +155,7 @@ export function WorkflowList() {
             <Upload size={16} />
             导入 JSON
           </Button>
-          <Button asChild>
+          <Button asChild variant="outline">
             <Link to="/workflows/new">
               <Plus size={16} />
               创建工作流
@@ -158,8 +208,16 @@ export function WorkflowList() {
                 className="group flex items-start justify-between gap-3"
               >
                 <div className="flex items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-primary">
-                    <Workflow size={21} />
+                  <span
+                    className={
+                      'grid size-10 shrink-0 place-items-center rounded-lg ' +
+                      categoryIcon(doc.name).color
+                    }
+                  >
+                    {(() => {
+                      const Icon = categoryIcon(doc.name).Icon
+                      return <Icon size={21} />
+                    })()}
                   </span>
                   <div className="min-w-0">
                     <h2 className="truncate font-semibold">{doc.name}</h2>
@@ -177,31 +235,45 @@ export function WorkflowList() {
                   className="text-muted-foreground group-hover:text-primary"
                 />
               </Link>
-              <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-2">
-                <Button size="sm" variant="outline" onClick={() => setRunningDoc(doc)}>
-                  运行
-                </Button>
+              <div className="mt-4 flex items-center gap-2 border-t pt-2">
                 <Button
                   size="sm"
-                  variant="ghost"
-                  onClick={() => void action(() => workflows.save(copyDocument(doc)))}
+                  variant="outline"
+                  className="border-transparent bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+                  onClick={() => setRunningDoc(doc)}
                 >
-                  <Copy size={14} />
-                  复制
+                  <Play size={14} /> 运行
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => exportDocument(doc)}>
-                  <Download size={14} />
-                  导出
+                <Button size="sm" variant="outline" asChild>
+                  <Link to={'/workflows/' + doc.definition.id}>
+                    <Pencil size={14} /> 编辑
+                  </Link>
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ml-auto text-destructive"
-                  onClick={() => setDeleting(doc)}
-                >
-                  <Trash2 size={14} />
-                  删除
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className="ml-auto"
+                      aria-label={'工作流操作 ' + doc.name}
+                    >
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => void action(() => workflows.save(copyDocument(doc)))}
+                    >
+                      <Copy /> 复制
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => exportDocument(doc)}>
+                      <Download /> 导出
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(doc)}>
+                      <Trash2 /> 删除
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </article>
           ))}
