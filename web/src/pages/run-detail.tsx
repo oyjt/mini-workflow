@@ -44,6 +44,7 @@ import { workflows } from '../api/client.ts'
 import { copyDocument } from '../lib/import-export.ts'
 import { validateDocument } from '../../../studio/document.ts'
 import { agentConfigSchema, toolLabels } from '../../../studio/agent.ts'
+import { isHttpArticleUrl, taskUrlCandidates } from '../../../studio/web-input.ts'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
 import { RunLogPanel } from '../components/workflow/run-log-panel.tsx'
 import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
@@ -590,6 +591,14 @@ function RunDetailContent() {
   const rawInput = artifactText(run.input)
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
+  // 手动原文的新运行只沿用真实任务和明确来源，不从附件或其他 JSON 字段猜测网址。
+  const articleTask = taskUrlCandidates(run.input)
+  const explicitArticleUrl = z.object({ url: z.string() }).safeParse(run.input).data?.url
+  const fallbackUrl =
+    explicitArticleUrl && isHttpArticleUrl(explicitArticleUrl)
+      ? explicitArticleUrl
+      : articleTask.candidates.find(isHttpArticleUrl)
+  const fallbackTask = articleTask.task.trim() === fallbackUrl ? '' : articleTask.task
   const verification = verificationSummary(run)
   const tavilyArticleFailed = isTavilyArticleFailure(run)
   const webpageFailed =
@@ -1387,8 +1396,8 @@ function RunDetailContent() {
           onOpenChange={setFallback}
           webpage
           manualOnly
-          initialUrl={urlText ?? ''}
-          initialTask={typeof run.input === 'string' && rawInput !== urlText ? run.input : ''}
+          initialUrl={fallbackUrl ?? ''}
+          initialTask={fallbackTask}
           onRun={async (input) => {
             const next = tavilyArticleFailed
               ? await runs.startTemplate('knowledge', input)

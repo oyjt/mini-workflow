@@ -125,6 +125,7 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await page.getByRole('button', { name: '粘贴原文重试' }).click()
   await expect(page.getByRole('dialog').getByRole('tablist', { name: '输入方式' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '高级输入（JSON）' })).toHaveCount(0)
+  await expect(page.getByLabel('任务要求（可选）')).toHaveValue(old.input as string)
   await expect(
     page.getByText('用户提供原文，未独立联网验证。不会请求来源 URL 或自动启用搜索。'),
   ).toBeVisible()
@@ -145,11 +146,29 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
     title: '测试文章',
     url: 'https://www.ithome.com/1/047/749.htm',
   })
+  expect(next.input).toMatchObject({ task: old.input })
   expect(await (await request.get('/api/runs/' + failedId)).json()).toEqual(old)
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await page.locator('[data-node-id=read]').click()
   await expect(page.locator('main aside')).toContainText('用户提供原文，未独立联网验证')
   await capture(page, 'p0-c-manual-success')
+  await page.goto('/')
+  await card.getByRole('button', { name: '运行', exact: true }).click()
+  await page.getByRole('button', { name: '高级输入（JSON）' }).click()
+  const structuredTask = { url: 'https://www.ithome.com/1/047/749.htm', task: '保留明确的任务要求' }
+  await page.getByLabel('结构化输入（JSON）').fill(JSON.stringify(structuredTask))
+  await page.getByRole('button', { name: '开始执行' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
+  await page.getByRole('button', { name: '粘贴原文重试' }).click()
+  await expect(page.getByLabel('任务要求（可选）')).toHaveValue(structuredTask.task)
+  await expect(page.getByLabel('来源网址（可选，只作标记）')).toHaveValue(structuredTask.url)
+  await page.getByLabel('粘贴文章正文').fill('用户提供的原文：DAG 按依赖调度。')
+  await page.getByRole('button', { name: '开始执行' }).click()
+  await expect(page.getByTestId('run-status')).toHaveText('成功')
+  const structuredNext = (await (
+    await request.get('/api/runs/' + page.url().split('/').at(-1))
+  ).json()) as WorkflowRun
+  expect(structuredNext.input).toMatchObject({ source: 'manual', ...structuredTask })
   await page.goto('/')
   await card.getByRole('button', { name: '运行', exact: true }).click()
   await page.getByLabel('工作流输入').fill('https://example.com/article')
