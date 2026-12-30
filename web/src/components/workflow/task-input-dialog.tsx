@@ -1,11 +1,8 @@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs.tsx'
 import { Textarea } from '../ui/textarea.tsx'
 import { Input } from '../ui/input.tsx'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.tsx'
-import { Plus, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { z } from 'zod'
-import { attachmentInputSchema, hasAttachments } from '../../../../studio/tool-input.ts'
 import {
   manualArticleSchema,
   MAX_ARTICLE_TEXT,
@@ -22,9 +19,7 @@ import {
 import { Button } from '../ui/button.tsx'
 import type { JsonValue } from '../../../../src/types.ts'
 
-type AttachmentDraft = { id: number; name: string; text: string }
-
-/** 普通任务为自然语言，结构化输入由用户显式开启；仍使用既有运行输入协议。 */
+/** 普通任务仅接收自然语言；网页可按实际权限提供网址或原文。 */
 export function TaskInputDialog({
   title,
   open,
@@ -33,7 +28,6 @@ export function TaskInputDialog({
   webpage = false,
   manualOnly = false,
   allowManual = true,
-  allowAttachments = false,
   initialUrl = '',
   initialTask = '',
 }: {
@@ -44,7 +38,6 @@ export function TaskInputDialog({
   webpage?: boolean
   manualOnly?: boolean
   allowManual?: boolean
-  allowAttachments?: boolean
   initialUrl?: string
   initialTask?: string
 }) {
@@ -54,21 +47,10 @@ export function TaskInputDialog({
   const [sourceUrl, setSourceUrl] = useState(initialUrl)
   const [sourceTitle, setSourceTitle] = useState('')
   const [task, setTask] = useState(initialTask)
-  const [attachments, setAttachments] = useState<AttachmentDraft[]>([])
-  const attachmentId = useRef(0)
-  const [advanced, setAdvanced] = useState(false)
-  const [json, setJson] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const totalChars = attachments.reduce((sum, item) => sum + item.text.length, 0)
   const updateText = (value: string) => {
     setText(value)
-    setError('')
-  }
-  const updateAttachment = (id: number, field: 'name' | 'text', value: string) => {
-    setAttachments((items) =>
-      items.map((item) => (item.id === id ? { ...item, [field]: value } : item)),
-    )
     setError('')
   }
   const ordinaryInput = (): JsonValue => {
@@ -81,25 +63,13 @@ export function TaskInputDialog({
         ...(task.trim() ? { task: task.trim() } : {}),
       }
     }
-    return attachments.length
-      ? {
-          task: text.trim(),
-          attachments: attachments.map(({ name, text }) => ({ name: name.trim(), text })),
-        }
-      : text.trim() || null
+    return text.trim() || null
   }
   const submit = async () => {
     setError('')
     setBusy(true)
     try {
       let input = ordinaryInput()
-      if (advanced) {
-        try {
-          input = z.json().parse(JSON.parse(json ?? ''))
-        } catch {
-          throw Error('JSON 格式无效，请检查括号、引号和逗号。')
-        }
-      }
       if (isManualArticleInput(input)) {
         const parsed = manualArticleSchema.safeParse(input)
         if (!parsed.success) throw Error('粘贴正文不能为空或超过 32,000 字符，请检查来源和任务信息')
@@ -107,10 +77,6 @@ export function TaskInputDialog({
           throw Error('此工作流需要 Tavily 公开来源；手动原文请使用首页网页分析模板。')
         input = z.json().parse(parsed.data)
       }
-      if (hasAttachments(input) && !attachmentInputSchema.safeParse(input).success)
-        throw Error(
-          '附件需提供任务描述、1–4 个有效且名称唯一的文本附件；每项正文最多 32,000 字符，合计不超过 64,000 字符，名称不能含本机路径。',
-        )
       if (webpage && !hasArticleInput(input))
         throw Error(
           allowManual
@@ -205,85 +171,6 @@ export function TaskInputDialog({
             onChange={(event) => updateText(event.target.value)}
           />
         </label>
-        {!webpage && allowAttachments && (
-          <div className="space-y-2 border-t pt-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-medium">文本附件（可选）</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={attachments.length >= 4}
-                onClick={() => {
-                  const id = ++attachmentId.current
-                  setAttachments((items) => [...items, { id, name: '', text: '' }])
-                  setError('')
-                }}
-              >
-                <Plus /> 添加附件
-              </Button>
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              粘贴文本内容，不读取本机文件。最多 4 项，每项 32,000 字符，合计 64,000 字符。
-            </p>
-            {attachments.map((item, index) => (
-              <div key={item.id} className="space-y-2 rounded-md border p-3">
-                <div className="flex items-center gap-2">
-                  <label className="min-w-0 flex-1 space-y-1 text-xs">
-                    附件名称 {index + 1}
-                    <Input
-                      aria-label={'附件名称 ' + (index + 1)}
-                      placeholder="例如 notes.md"
-                      value={item.name}
-                      onChange={(e) => updateAttachment(item.id, 'name', e.target.value)}
-                    />
-                  </label>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={'移除附件 ' + (index + 1)}
-                    title="移除附件"
-                    className="mt-4 text-destructive"
-                    onClick={() => {
-                      setAttachments((items) => items.filter((entry) => entry.id !== item.id))
-                      setError('')
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-                <label className="block space-y-1 text-xs">
-                  附件正文 {index + 1}
-                  <Textarea
-                    aria-label={'附件正文 ' + (index + 1)}
-                    className="min-h-24"
-                    value={item.text}
-                    placeholder="粘贴文本内容"
-                    onChange={(e) => updateAttachment(item.id, 'text', e.target.value)}
-                  />
-                </label>
-                <p
-                  className={
-                    'text-xs ' +
-                    (item.text.length > 32_000 ? 'text-destructive' : 'text-muted-foreground')
-                  }
-                >
-                  {item.text.length.toLocaleString()} / 32,000 字符
-                </p>
-              </div>
-            ))}
-            {attachments.length > 0 && (
-              <p
-                className={
-                  'text-xs ' + (totalChars > 64_000 ? 'text-destructive' : 'text-muted-foreground')
-                }
-              >
-                {attachments.length} / 4 项 · 合计 {totalChars.toLocaleString()} / 64,000 字符
-              </p>
-            )}
-          </div>
-        )}
       </div>
     )
 
@@ -306,56 +193,24 @@ export function TaskInputDialog({
               : '描述任务，工作流将按当前版本执行并记录结果。无需输入时可以留空。'}
         </DialogDescription>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-          {!advanced &&
-            (webpage && allowManual && !manualOnly ? (
-              <Tabs
-                value={mode}
-                onValueChange={(value) => {
-                  setMode(value as typeof mode)
-                  setError('')
-                }}
-                activationMode="manual"
-                className="gap-3"
-              >
-                <TabsList className="w-full" aria-label="输入方式">
-                  <TabsTrigger value="text">文章网址</TabsTrigger>
-                  <TabsTrigger value="manual">粘贴正文</TabsTrigger>
-                </TabsList>
-                <TabsContent value={mode}>{normalFields}</TabsContent>
-              </Tabs>
-            ) : (
-              normalFields
-            ))}
-          {!manualOnly && (
-            <Collapsible
-              open={advanced}
-              onOpenChange={(value) => {
-                if (value && json === null) setJson(JSON.stringify(ordinaryInput(), null, 2))
-                setAdvanced(value)
+          {webpage && allowManual && !manualOnly ? (
+            <Tabs
+              value={mode}
+              onValueChange={(value) => {
+                setMode(value as typeof mode)
                 setError('')
               }}
-              className="border-t pt-2"
+              activationMode="manual"
+              className="gap-3"
             >
-              <CollapsibleTrigger className="px-1 py-2 text-xs text-muted-foreground">
-                高级输入（JSON）
-              </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-2 pt-1">
-                <p className="text-xs text-muted-foreground">
-                  当前将提交下方 JSON
-                  值，而非普通任务。收起后返回原普通输入；两种草稿分别保留。仅提交 JSON 不会自动为
-                  Agent 增加工具权限。
-                </p>
-                <Textarea
-                  aria-label="结构化输入（JSON）"
-                  className="min-h-36 font-mono"
-                  value={json ?? ''}
-                  onChange={(e) => {
-                    setJson(e.target.value)
-                    setError('')
-                  }}
-                />
-              </CollapsibleContent>
-            </Collapsible>
+              <TabsList className="w-full" aria-label="输入方式">
+                <TabsTrigger value="text">文章网址</TabsTrigger>
+                <TabsTrigger value="manual">粘贴正文</TabsTrigger>
+              </TabsList>
+              <TabsContent value={mode}>{normalFields}</TabsContent>
+            </Tabs>
+          ) : (
+            normalFields
           )}
           {error && (
             <div role="alert" className="text-sm text-destructive">

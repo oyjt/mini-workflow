@@ -42,7 +42,7 @@ import { copyDocument, importDocument, exportDocument } from '../lib/import-expo
 import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { GenerateDialog } from '../components/workflow/generate-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
-import { allowsAttachmentInput, requiresArticleInput } from '../../../studio/agent.ts'
+import { requiresArticleInput } from '../../../studio/agent.ts'
 import type { ParsedDocument } from '../../../studio/document.ts'
 
 // 仅用于展示分类图标；未知名称保留通用工作流图标，不改变定义或执行语义。
@@ -295,7 +295,6 @@ export function WorkflowList() {
         <TaskInputDialog
           title={runningDoc.name}
           webpage={runningDoc.definition.nodes.some(requiresArticleInput)}
-          allowAttachments={runningDoc.definition.nodes.some(allowsAttachmentInput)}
           allowManual={runningDoc.definition.nodes.some((n) => n.executor === 'read-webpage')}
           open={true}
           onOpenChange={(open) => {

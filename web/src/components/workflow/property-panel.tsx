@@ -227,14 +227,14 @@ function AgentTools({
     webFetch: '仅提取用户指定网址或经授权搜索实际返回的来源，最多两条。',
     codeInterpreter: '旧权限已停用，取消后可按需明确选择确定性计算器。',
     readWebpage: '仅旧本地受限读取路径使用，保留 DNS、SSRF 防护，不与 Tavily 混用。',
-    readFile: '只读取当前运行 JSON 输入的文本附件，不访问本机路径。',
+    readFile: '旧附件权限已停用，请取消后保存。',
     calculator: '有限四则、百分比、求和、平均值和最值；不执行代码。',
   }
   return (
     <fieldset className="space-y-2 rounded-md border p-2">
       <legend className="px-1 text-xs font-medium">工具权限</legend>
       {toolNames
-        .filter((t) => t !== 'codeInterpreter' || value.includes(t))
+        .filter((t) => !['codeInterpreter', 'readFile'].includes(t) || value.includes(t))
         .map((t) => (
           <label key={t} className="flex items-start gap-2 text-xs">
             <Checkbox

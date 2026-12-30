@@ -17,7 +17,7 @@ TAVILY_API_KEY=
 - URL 使用既有公网语法、标准端口、内网/保留 IP 字面量检查，拒绝包含凭据的 URL。提取只接受用户指定或搜索实际返回的 URL，返回 URL 必须与请求匹配。Tavily 在其网络环境执行抓取，本机不会直连目标，不受本机 Fake-IP DNS 影响；无法独立观察供应商内部 DNS/重定向和抓取隔离，因此不声称验证这些内部行为。旧本地 readWebpage/网页节点保持原 DNS 固定连接、跳转验证和 SSRF 防护，不混用 Tavily。
 - 提取单一实际 URL 的非空正文，最多保存 4000 字符，并标明截取。仅实际回执与证据内容严格一致的摘录进入 Verify，不能宣称全文核验或全部事实获证；空/失败/不匹配的回执无证据。部分结果不得冒充其他来源。请求次数与回执持久化；通过 include_usage 请求供应商报告 credits；未报告或失败未取得真实回执时为未知，不用请求次数冒充收费额。
 - 旧模型原生联网权限、旧 `webExtractor` 只读识别，不自动授权 Tavily。已有工作流在属性面板明确重新授权（或重新生成），保存后创建新运行。历史快照不修改；无新授权的旧待执行联网运行安全拒绝。成功节点不重复执行，返工只复用先前证据，不重放联网。
-- 原文提取失败可从网页分析页选择粘贴正文，明确新建手动原文模板运行，用户原文不等于独立联网核验，手动模板拒绝 URL 读取；不静默回退，不伪造证据。旧本地网页、附件和确定性计算器保留其原权限。
+- 原文提取失败可从网页分析页选择粘贴正文，明确新建手动原文模板运行，用户原文不等于独立联网核验，手动模板拒绝 URL 读取；不静默回退，不伪造证据。旧本地网页和确定性计算器保留其原权限；文本附件工具已停用，旧数据仅供查看。
 
 参考：[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)、[Keyless](https://docs.tavily.com/documentation/keyless)。本轮未使用付费模型或真实密钥。
 

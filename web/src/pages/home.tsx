@@ -338,8 +338,6 @@ export function Home() {
           open
           title={run.title}
           webpage={run.id === 'knowledge'}
-          // 内置非网页模板已按显式附件输入动态授予 readFile；不改变服务端工具规则。
-          allowAttachments={run.id !== 'knowledge'}
           onOpenChange={(open) => {
             if (!open) setRun(null)
           }}

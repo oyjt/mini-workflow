@@ -154,10 +154,14 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await capture(page, 'p0-c-manual-success')
   await page.goto('/')
   await card.getByRole('button', { name: '运行', exact: true }).click()
-  await page.getByRole('button', { name: '高级输入（JSON）' }).click()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
   const structuredTask = { url: 'https://www.ithome.com/1/047/749.htm', task: '保留明确的任务要求' }
-  await page.getByLabel('结构化输入（JSON）').fill(JSON.stringify(structuredTask))
-  await page.getByRole('button', { name: '开始执行' }).click()
+  // 结构值仅作为真实 API/历史数据，不再存在用户输入编辑器。
+  const response = await request.post('/api/runs/template/knowledge', {
+    data: { input: structuredTask },
+  })
+  expect(response.status()).toBe(201)
+  await page.goto('/runs/' + (await response.json()).id)
   await expect(page.getByTestId('run-status')).toHaveText('失败')
   await page.getByRole('button', { name: '粘贴原文重试' }).click()
   await expect(page.getByLabel('任务要求（可选）')).toHaveValue(structuredTask.task)
