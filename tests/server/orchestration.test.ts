@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { SQLiteStore } from '../../src/storage/sqlite.ts'
 import { createRegistry } from '../../server/executors.ts'
-import { checkAssertion } from '../../server/verify.ts'
+import { checkAssertion, executeVerify } from '../../server/verify.ts'
 import { buildTemplateDocument } from '../../server/ai.ts'
 import { classifyTask, workflowTemplate } from '../../studio/templates.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
@@ -200,8 +200,57 @@ describe('确定性与结构化验收', () => {
     expect(JSON.stringify(run)).not.toContain('secret-provider-key')
     if (code === 'acceptance_failed') expect(runUsage(run).totalTokens).toBe(12)
   })
+  it('Judge 接受较长连续证据并记录结构化失败详情', async () => {
+    const longEvidence = '证据'.repeat(2000)
+    const context = {
+      runId: 'r',
+      nodeId: 'verify',
+      attempt: 1,
+      idempotencyKey: 'r:verify',
+      input: { task: '检查' },
+      upstream: { a: { text: longEvidence + '尾' } },
+      config: { mode: 'judge', source: 'a', criteria: ['事实'] },
+      signal: new AbortController().signal,
+    }
+    const check = {
+      criterionId: 0,
+      passed: true,
+      reason: '长'.repeat(1500),
+      evidence: longEvidence,
+    }
+    const verify = (output: unknown) =>
+      executeVerify(
+        context,
+        new MockLanguageModelV4({ doGenerate: answer(JSON.stringify(output)) }),
+      )
+    await expect(verify({ checks: [check] })).resolves.toMatchObject({ passed: true })
+    await expect(
+      verify({ checks: [{ ...check, evidence: longEvidence + '尾' }] }),
+    ).rejects.toMatchObject({
+      failure: {
+        code: 'invalid_output',
+        detail: { outputIssues: [{ path: 'checks.0.evidence', code: 'too_big' }] },
+      },
+    })
+    for (const output of [
+      { checks: { 0: check }, summary: '附带说明' },
+      [check],
+      { checks: JSON.stringify(check) },
+      { checks: JSON.stringify([check]) },
+    ]) {
+      await expect.soft(verify(output)).resolves.toMatchObject({ passed: true })
+    }
+    await expect(verify({ checks: [{ ...check, evidence: 123 }] })).rejects.toMatchObject({
+      failure: {
+        code: 'invalid_output',
+        detail: {
+          outputIssues: [{ path: 'checks.0.evidence', code: 'invalid_type' }],
+          outputLength: expect.any(Number),
+        },
+      },
+    })
+  })
   it('Judge 接受连续原文与首尾空白，拒绝省略否定上下文、虚构及字段名', async () => {
-    const { executeVerify } = await import('../../server/verify.ts')
     const context = {
       runId: 'r',
       nodeId: 'verify',

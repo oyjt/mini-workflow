@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { APICallError } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
@@ -443,6 +444,46 @@ describe('AI 生成及节点安全错误协议', () => {
         detail: { finishReason: 'error', usage: { totalTokens: 12 } },
       })
       expect(run.nodes.end?.status).toBe('skipped')
+      expect(JSON.stringify(run)).not.toContain(secret)
+    },
+  )
+  it('Judge 正常结束但输出无效时不保存模型原文', async () => {
+    const model = new MockLanguageModelV4({ doGenerate: answer(secret) })
+    const engine = new WorkflowEngine(createRegistry(model))
+    const run = await engine.execute(engine.createRun(flow('verify')))
+    expect(run.nodes.model?.failure).toMatchObject({
+      code: 'invalid_output',
+      detail: { outputLength: secret.length },
+    })
+    expect(JSON.stringify(run)).not.toContain(secret)
+  })
+  it.each([
+    ['agent', 503, true],
+    ['verify', 503, true],
+    ['agent', 401, false],
+    ['verify', 401, false],
+  ] as const)(
+    '%s 供应商 HTTP %i 故障仅记录安全状态并区分可重试性',
+    async (executor, statusCode, retryable) => {
+      const model = new MockLanguageModelV4({
+        doGenerate: async () => {
+          throw new APICallError({
+            message: secret,
+            url: 'https://example.test/messages',
+            requestBodyValues: { secret },
+            statusCode,
+            responseBody: secret,
+          })
+        },
+      })
+      const engine = new WorkflowEngine(createRegistry(model))
+      const run = await engine.execute(engine.createRun(flow(executor)))
+      expect(run.nodes.model?.failure).toMatchObject({
+        code: 'model_error',
+        detail: { statusCode, retryable },
+      })
+      expect(run.nodes.model?.error?.includes('请稍后重新运行')).toBe(retryable)
+      if (retryable) expect(run.nodes.model?.error).toContain('HTTP 503')
       expect(JSON.stringify(run)).not.toContain(secret)
     },
   )

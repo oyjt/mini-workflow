@@ -1,6 +1,6 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 const customModels = new WeakSet<object>()
-import type { LanguageModel, LanguageModelUsage } from 'ai'
+import { APICallError, type LanguageModel, type LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import { ExecutorFailure } from '../src/executor.ts'
 import { outputTokenBudgetSchema } from '../studio/agent.ts'
@@ -43,6 +43,23 @@ export function configuredModel(env = process.env, requested?: string): Language
   return model
 }
 export type ModelResolver = (id: string) => LanguageModel | undefined
+
+/** 仅记录可安全展示的供应商 HTTP 状态与是否可重试，不保留响应体或请求。 */
+export function providerFailureDetail(error: unknown): {
+  statusCode?: number
+  retryable?: boolean
+} {
+  if (!APICallError.isInstance(error)) return {}
+  return {
+    ...(error.statusCode !== undefined ? { statusCode: error.statusCode } : {}),
+    retryable: error.isRetryable,
+  }
+}
+
+export function providerRetryMessage(statusCode?: number): string {
+  const status = statusCode ? `（HTTP ${statusCode}）` : ''
+  return `模型服务暂时不可用${status}，请稍后重新运行。`
+}
 
 export function modelName(model: LanguageModel): string {
   return typeof model === 'string' ? model : model.modelId

@@ -30,6 +30,8 @@ import {
   modelMaxOutputTokens,
   reasoningOptions,
   isCustomAnthropic,
+  providerFailureDetail,
+  providerRetryMessage,
 } from './models.ts'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
@@ -969,6 +971,7 @@ export async function executeAgent(
     const invalidOutput =
       finishReason !== 'error' &&
       (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error))
+    const provider = providerFailureDetail(error)
     const message =
       finishReason === 'length'
         ? 'Agent 输出达到单次长度限制，产物不完整；请提高输出 Token 预算后重新运行。'
@@ -976,7 +979,9 @@ export async function executeAgent(
           ? toolFailure.message
           : invalidOutput
             ? 'Agent 结构化输出不符合字段协议，请检查模型能力或调整字段配置。'
-            : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
+            : provider.retryable
+              ? providerRetryMessage(provider.statusCode)
+              : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
     throw new ExecutorFailure(message, {
       code:
         finishReason === 'length'
@@ -991,6 +996,7 @@ export async function executeAgent(
         usagePartial: true,
         maxOutputTokens: maxOutputTokens ?? null,
         ...(finishReason ? { finishReason } : {}),
+        ...provider,
         ...networkDetail,
         evidence,
         toolResults,
