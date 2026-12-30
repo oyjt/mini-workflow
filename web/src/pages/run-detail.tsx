@@ -6,7 +6,6 @@ import {
   CollapsibleContent,
 } from '../components/ui/collapsible.tsx'
 import { Textarea } from '../components/ui/textarea.tsx'
-import { Input } from '../components/ui/input.tsx'
 import { useReactFlow } from '@xyflow/react'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
@@ -70,8 +69,7 @@ import {
   artifactText,
 } from '../components/workflow/run-content.tsx'
 import { timelineNodes } from '../lib/run-view.ts'
-import { formatPaths } from '../../../studio/reconcile.ts'
-import { checkReconcileOutput, requiredPaths } from '../lib/reconcile-output.ts'
+import { ReconcilePanel } from '../components/workflow/reconcile-panel.tsx'
 import { statusInfo } from '../nodes/registry.tsx'
 /** 摘要只引用真实执行值，不把长 JSON 或工具凭据复制进时间线。 */
 function briefValue(value: unknown, limit = 115): string {
@@ -497,20 +495,7 @@ function RunDetailContent() {
     connection = useRunStore((s) => s.connection),
     error = useRunStore((s) => s.error)
   const [selected, setSelected] = useState(''),
-    [busy, setBusy] = useState(false),
-    [reason, setReason] = useState(''),
-    [result, setResult] = useState('')
-  useEffect(() => {
-    setReason('')
-    setResult('')
-  }, [selected])
-  const requiredBindings = useMemo(
-    () =>
-      run?.nodes[selected]?.status === 'uncertain' && !run.cancelRequested
-        ? requiredPaths(run.definition, selected)
-        : [],
-    [run, selected],
-  )
+    [busy, setBusy] = useState(false)
   const currentStatus = run?.id === id ? run.status : undefined
   useEffect(() => {
     if (!currentStatus || !['succeeded', 'failed', 'cancelled'].includes(currentStatus)) return
@@ -566,8 +551,10 @@ function RunDetailContent() {
     try {
       await fn()
       useRunStore.getState().setError('')
+      return true
     } catch (e) {
       useRunStore.getState().setError(e instanceof Error ? e.message : '操作失败')
+      return false
     } finally {
       setBusy(false)
     }
@@ -614,11 +601,6 @@ function RunDetailContent() {
     }
     setConfirm(null)
   }
-  const resultCheck = checkReconcileOutput(
-    result,
-    requiredBindings,
-    run.definition.nodes.find((node) => node.id === selected),
-  )
   return (
     <Tabs
       value={view}
@@ -1191,82 +1173,22 @@ function RunDetailContent() {
                 </div>
               )}
               {node.status === 'uncertain' && (
-                <div className="space-y-2 rounded-md border border-amber-500/50 p-3">
-                  <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">
-                    核实外部执行结果
-                  </h3>
-                  <Input
-                    aria-label="核实依据"
-                    placeholder="填写核实依据"
-                    className="w-full rounded border p-2 text-xs"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                  <Textarea
-                    aria-label="核实输出"
-                    placeholder='填写实际 JSON 输出；Agent 例如 {"text":"..."}'
-                    className="w-full rounded border p-2 font-mono text-xs"
-                    value={result}
-                    onChange={(e) => setResult(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {requiredBindings.length
-                      ? '下游依赖字段：' +
-                        formatPaths(requiredBindings) +
-                        '；仅在实际拿到该节点产物时确认成功。'
-                      : '仅在实际拿到该节点产物时确认成功；否则选择授权一次重试或确认失败。'}
-                  </p>
-                  {!resultCheck.ok && result.trim() && (
-                    <p className="text-xs text-destructive" role="alert">
-                      {resultCheck.message}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      disabled={busy || !reason.trim() || !resultCheck.ok}
-                      onClick={() => {
-                        if (!resultCheck.ok) return
-                        void action(() =>
-                          runs.reconcile(id, selected, {
-                            action: 'succeeded',
-                            reason,
-                            output: resultCheck.value,
-                          }),
-                        )
-                      }}
-                    >
-                      确认成功
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || !reason.trim()}
-                      onClick={() =>
-                        void action(() =>
-                          runs.reconcile(id, selected, {
-                            action: 'failed',
-                            reason,
-                            error: '人工核实失败',
-                          }),
-                        )
-                      }
-                    >
-                      确认失败
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={busy || !reason.trim() || run.cancelRequested}
-                      onClick={() =>
-                        void action(() => runs.reconcile(id, selected, { action: 'retry', reason }))
-                      }
-                    >
-                      授权一次重试
-                    </Button>
-                  </div>
-                </div>
+                <ReconcilePanel
+                  key={id + ':' + selected + ':' + node.attempts}
+                  run={run}
+                  node={node}
+                  definition={def}
+                  busy={busy}
+                  onDecision={(decision) => action(() => runs.reconcile(id, selected, decision))}
+                />
               )}
+              {run.status === 'paused' &&
+                node.reconciliation?.action === 'retry' &&
+                node.status === 'ready' && (
+                  <p className="rounded-md border p-3 text-sm text-muted-foreground">
+                    已授权重试此节点。点击顶部「恢复」继续执行，已完成节点不会重新运行。
+                  </p>
+                )}
               <JsonView title="实际输入" value={node.input} />
               <OutputView
                 key={selected}
