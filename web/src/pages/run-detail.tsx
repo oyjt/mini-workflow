@@ -44,6 +44,8 @@ import { workflows } from '../api/client.ts'
 import { copyDocument } from '../lib/import-export.ts'
 import { validateDocument } from '../../../studio/document.ts'
 import { agentConfigSchema, toolLabels } from '../../../studio/agent.ts'
+import { articleFallbackContext, articleFallbackKind } from '../../../studio/article-fallback.ts'
+import { isManualArticleInput } from '../../../studio/web-input.ts'
 import { ReactFlowProvider, WorkflowCanvas } from '../components/workflow/workflow-canvas.tsx'
 import { RunLogPanel } from '../components/workflow/run-log-panel.tsx'
 import { useWorkflowEvents } from '../hooks/use-workflow-events.ts'
@@ -55,7 +57,6 @@ import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/r
 import {
   failureLabel,
   failureAdvice,
-  isTavilyArticleFailure,
   nodeDuration,
   reportUsage,
   runUsage,
@@ -590,19 +591,10 @@ function RunDetailContent() {
   const rawInput = artifactText(run.input)
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
+  const { url: fallbackUrl, task: fallbackTask } = articleFallbackContext(run)
   const verification = verificationSummary(run)
-  const tavilyArticleFailed = isTavilyArticleFailure(run)
-  const webpageFailed =
-    run.status === 'failed' &&
-    run.definition.nodes.some(
-      (definition) =>
-        run.nodes[definition.id]?.status === 'failed' &&
-        (definition.executor === 'read-webpage' ||
-          (definition.executor === 'agent' &&
-            z
-              .object({ tool: z.literal('read-webpage') })
-              .safeParse(run.nodes[definition.id]?.failure?.detail).success)),
-    )
+  const fallbackKind = articleFallbackKind(run)
+  const isManualRun = isManualArticleInput(run.input)
   const confirmAction = async () => {
     if (confirm === 'rerun') {
       const next = await runs.startDraft(validateDocument({ ...doc, version: 0 }), run.input)
@@ -626,7 +618,7 @@ function RunDetailContent() {
           <ArrowLeft size={16} />
         </Link>
         <h1 className="text-base font-semibold">运行详情</h1>
-        {(webpageFailed || tavilyArticleFailed) && (
+        {fallbackKind && (
           <Button variant="default" size="sm" onClick={() => setFallback(true)}>
             粘贴原文重试
           </Button>
@@ -637,8 +629,9 @@ function RunDetailContent() {
             <>
               <Button
                 size="sm"
-                variant={webpageFailed || tavilyArticleFailed ? 'outline' : 'default'}
-                disabled={busy || !canDeleteRun(run)}
+                variant={fallbackKind ? 'outline' : 'default'}
+                disabled={busy || !canDeleteRun(run) || isManualRun}
+                title={isManualRun ? '补录原文仅可从真实读取失败的运行启动' : undefined}
                 onClick={() => setConfirm('rerun')}
               >
                 <RefreshCw size={14} /> 重新运行
@@ -711,6 +704,9 @@ function RunDetailContent() {
             )}
             <div className="flex flex-wrap gap-2">
               <Badge variant="secondary">{doc.name}</Badge>
+              {isManualRun && (
+                <Badge variant="secondary">原文补录 · 重新补录请返回读取失败的记录</Badge>
+              )}
               <Badge
                 variant="outline"
                 data-testid="run-status"
@@ -1382,17 +1378,15 @@ function RunDetailContent() {
       </TabsContent>
       {fallback && (
         <TaskInputDialog
-          title={tavilyArticleFailed ? '使用网页分析模板处理手动原文（新运行）' : doc.name}
+          title={fallbackKind === 'tavily' ? '补录网页原文（新运行）' : doc.name}
           open={fallback}
           onOpenChange={setFallback}
           webpage
-          manualFirst
-          initialUrl={urlText ?? ''}
-          initialTask={typeof run.input === 'string' && rawInput !== urlText ? run.input : ''}
+          fallback
+          initialUrl={fallbackUrl ?? ''}
+          initialTask={fallbackTask}
           onRun={async (input) => {
-            const next = tavilyArticleFailed
-              ? await runs.startTemplate('knowledge', input)
-              : await runs.startDraft(validateDocument({ ...doc, version: 0 }), input)
+            const next = await runs.articleFallback(run.id, input)
             navigate('/runs/' + next.id)
           }}
         />

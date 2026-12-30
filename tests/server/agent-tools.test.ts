@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { executeAgent } from '../../server/ai.ts'
-import { calculate, attachmentInput, readAuthorizedFile } from '../../server/tools.ts'
+import { calculate } from '../../server/tools.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
 import type { ExecutorContext } from '../../src/types.ts'
 const usage = {
@@ -58,48 +58,33 @@ it('工具白名单、旧字段显式 true、重复/混合/未知权限拒绝，
     'webSearch',
   ])
 })
-it('确定性计算范围、附件名称与当前运行隔离', () => {
+it('确定性计算范围', () => {
   expect(calculate({ operation: 'percentage', values: [200, 15] }).result).toBe(30)
   expect(calculate({ operation: 'average', values: [2, 6] }).result).toBe(4)
   expect(calculate({ operation: 'add', values: [4, 6] }).result).toBe(10)
   expect(() => calculate({ operation: 'divide', values: [1, 0] })).toThrow(/零/)
   expect(() => calculate({ operation: 'sum', values: [Infinity] })).toThrow()
-  const files = attachmentInput({ task: '分析', attachments: [{ name: 'data.csv', text: 'a,b' }] })
-  expect(readAuthorizedFile(files, 'data.csv').text).toBe('a,b')
-  for (const name of ['../data.csv', '/tmp/data.csv', 'other.csv'])
-    expect(() => readAuthorizedFile(files, name)).toThrow(/授权/)
-  expect(() =>
-    attachmentInput({ task: '分析', attachments: [{ name: 'x.pdf', text: 'fake' }] }),
-  ).toThrow()
-  expect(() =>
-    attachmentInput({ task: '分析', attachments: [{ name: 'x.txt', text: 'a'.repeat(32001) }] }),
-  ).toThrow()
 })
-it('真实 SDK 工具循环只暴露已授权工具，附件正文不自动进入未授权 Agent 或原生搜索', async () => {
+it('真实 SDK 工具循环仅授权工具，旧附件与旧联网配置在模型调用前拒绝', async () => {
   const input = {
     task: '分析',
     attachments: [{ name: 'data.csv', text: 'attachment-private-marker' }],
   }
   const noTools = new MockLanguageModelV4({ doGenerate: answer() })
-  await executeAgent(noTools, ctx({}, input))
-  expect(JSON.stringify(noTools.doGenerateCalls)).not.toContain('attachment-private-marker')
+  await executeAgent(noTools, ctx({}))
   expect(noTools.doGenerateCalls[0]?.tools ?? []).toHaveLength(0)
-  const read = new MockLanguageModelV4({
-    doGenerate: [call('read_file', { name: 'data.csv' }), answer()],
+  const retired = new MockLanguageModelV4({ doGenerate: answer() })
+  await expect(executeAgent(retired, ctx({ tools: ['readFile'] }, input))).rejects.toMatchObject({
+    failure: { code: 'tool_configuration' },
   })
-  const result = await executeAgent(read, ctx({ tools: ['readFile'] }, input))
-  expect(result.toolResults).toMatchObject([
-    { name: 'read_file', status: 'succeeded', output: { name: 'data.csv', read: true } },
-  ])
-  expect(JSON.stringify(read.doGenerateCalls[1]?.prompt)).toContain('attachment-private-marker')
-  expect(JSON.stringify(result.toolResults)).not.toContain('attachment-private-marker')
+  await expect(executeAgent(retired, ctx({}, input))).rejects.toMatchObject({
+    failure: { code: 'input_error' },
+  })
+  expect(retired.doGenerateCalls).toHaveLength(0)
   const search = new MockLanguageModelV4({ provider: 'anthropic.messages', doGenerate: answer() })
   await expect(
     executeAgent(search, ctx({ tools: ['webSearch'], webProvider: 'tavily' }, input)),
-  ).rejects.toMatchObject({
-    failure: { code: 'tool_configuration' },
-  })
-  expect(search.doGenerateCalls).toHaveLength(0)
+  ).rejects.toMatchObject({ failure: { code: 'input_error' } })
   await expect(
     executeAgent(search, ctx({ allowReadWebpage: true, allowWebSearch: true }, '公开主题')),
   ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
@@ -133,15 +118,6 @@ it('未验证 extractor 不请求模型，授权 code interpreter 无实际执�
   expect(model.doGenerateCalls).toHaveLength(0)
   await expect(
     executeAgent(model, ctx({ tools: ['codeInterpreter'] }, '计算')),
-  ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
-  await expect(
-    executeAgent(
-      model,
-      ctx(
-        { tools: ['codeInterpreter'] },
-        { task: '分析', attachments: [{ name: 'secret.txt', text: 'private' }] },
-      ),
-    ),
   ).rejects.toMatchObject({ failure: { code: 'tool_configuration' } })
   expect(model.doGenerateCalls).toHaveLength(0)
 })

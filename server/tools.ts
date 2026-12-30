@@ -1,8 +1,4 @@
-import {
-  calculatorSchema,
-  attachmentInputSchema,
-  attachmentNameSchema,
-} from '../studio/tool-input.ts'
+import { calculatorSchema } from '../studio/tool-input.ts'
 import { ExecutorFailure } from '../src/executor.ts'
 import { z } from 'zod'
 import type { JsonValue } from '../src/types.ts'
@@ -48,26 +44,7 @@ export function calculate(input: z.infer<typeof calculatorSchema>) {
   return { operation, result }
 }
 
-export function attachmentInput(input: unknown) {
-  const parsed = attachmentInputSchema.safeParse(input)
-  if (!parsed.success)
-    throw new ExecutorFailure(
-      '附件输入格式无效，使用 task 与 attachments 文本；不允许路径、重复名称或超限内容',
-      { code: 'input_error' },
-    )
-  return parsed.data
-}
-
-export const readFileSchema = z.strictObject({ name: attachmentNameSchema })
-/** 正文只能来自当前运行显式输入的附件；不接受文件路径或运行 ID。 */
-export function readAuthorizedFile(input: ReturnType<typeof attachmentInput>, name: string) {
-  const parsed = readFileSchema.safeParse({ name })
-  const file = parsed.success && input.attachments.find((item) => item.name === parsed.data.name)
-  if (!file) throw new AgentToolError('该附件未在本次运行授权，或名称无效')
-  return { name: file.name, text: file.text, source: 'user_attachment' }
-}
-
-/** 去除通过 Start、Task 透传或历史结构复制的原始附件；只有 read_file 能取原文。 */
+/** 保护旧运行通过 Start、Task 或返工透传的原始附件，避免再次发送模型。 */
 export function redactAttachments(value: JsonValue, depth = 0): JsonValue {
   if (depth > 100) throw new ExecutorFailure('任务输入层级过深', { code: 'input_error' })
   if (Array.isArray(value)) return value.map((item) => redactAttachments(item, depth + 1))

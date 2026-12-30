@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
 } from '../ui/dropdown-menu.tsx'
 import type { RunSummary } from '../../../../studio/run-summary.ts'
+import { isManualArticleInput } from '../../../../studio/web-input.ts'
 import { documentSchema } from '../../../../studio/document.ts'
 import { runs } from '../../api/runs.ts'
 import { workflows } from '../../api/client.ts'
@@ -42,6 +43,8 @@ export function RunActions({
         const doc = await workflows.save(copyDocument(runDocument(snapshot)))
         navigate('/workflows/' + doc.definition.id)
       } else {
+        if (isManualArticleInput(snapshot.input))
+          throw Error('此运行来自手动原文补录，请从原网页读取失败的运行补录重试。')
         const next = await runs.startDraft(
           documentSchema.parse(runDocument(snapshot)),
           snapshot.input,

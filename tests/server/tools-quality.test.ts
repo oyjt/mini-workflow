@@ -239,7 +239,7 @@ it('Judge、嵌套 Task/Start 透传附件与未授权 Agent 不发送原始附�
   expect(JSON.stringify(model.doGenerateCalls)).not.toContain('private-attachment-body')
   expect(JSON.stringify(model.doGenerateCalls)).toContain('a.txt')
   const agent = new MockLanguageModelV4({ doGenerate: answer('完成') })
-  await executeAgent(agent, { ...base, config: {} })
+  await executeAgent(agent, { ...base, input: '新任务', config: {} })
   expect(JSON.stringify(agent.doGenerateCalls)).not.toContain('private-attachment-body')
   expect(JSON.stringify(agent.doGenerateCalls)).toContain('status 为 unverified 的条目仅为搜索线索')
 })
@@ -309,13 +309,8 @@ it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得�
     source: 'testing',
     rework: { target: 'testing', maxRounds: 2 },
   })
-  const review = buildBuiltinDocument('review', false, {
-    task: '代码审查附件',
-    attachments: [{ name: 'main.ts', text: 'const n=1' }],
-  })
-  expect(review.definition.nodes.find((n) => n.id === 'materials')?.config).toMatchObject({
-    tools: ['readFile'],
-  })
+  const review = buildBuiltinDocument('review', false, '代码审查：const n=1')
+  expect(review.definition.nodes.find((n) => n.id === 'materials')).toBeUndefined()
   expect(review.definition.nodes.find((n) => n.id === 'correctness')?.config).toMatchObject({
     tools: [],
   })
@@ -464,7 +459,7 @@ it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不
   expect(taskTools('仅润色小米汽车稿，不联网', true)).toEqual([])
   expect(taskTools('计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('不联网计算平均值', true)).toEqual(['calculator'])
-  expect(taskTools('读取 CSV 附件并计算平均值', true)).toEqual(['readFile', 'calculator'])
+  expect(taskTools('粘贴 CSV 内容并计算平均值', true)).toEqual(['calculator'])
   const doc = buildBuiltinDocument('content', false, issue, true)
   expect(doc.definition.nodes.find((n) => n.id === 'facts')?.config).toMatchObject({
     tools: ['webSearch', 'webFetch'],

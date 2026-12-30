@@ -82,14 +82,12 @@ export function Settings() {
               </dd>
               <dt>本地网页读取</dt>
               <dd>本地受限 HTTP(S)</dd>
-              <dt>文本附件</dt>
-              <dd>仅本次运行显式授权</dd>
               <dt>确定性计算器</dt>
               <dd>确定性有限运算</dd>
             </dl>
             <p className="text-xs text-muted-foreground">
               与模型连接解耦，公开联网须明确授权。服务端 TAVILY_API_KEY 可选；
-              未配置时采用免密模式。配置不代表实际联网成功。不发送附件、不自动回退。
+              未配置时采用免密模式。配置不代表实际联网成功。不自动回退。
             </p>
           </Card>
           <Card className="gap-3 p-5 shadow-xs">

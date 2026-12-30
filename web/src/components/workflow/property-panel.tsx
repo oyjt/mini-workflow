@@ -227,14 +227,14 @@ function AgentTools({
     webFetch: '仅提取用户指定网址或经授权搜索实际返回的来源，最多两条。',
     codeInterpreter: '旧权限已停用，取消后可按需明确选择确定性计算器。',
     readWebpage: '仅旧本地受限读取路径使用，保留 DNS、SSRF 防护，不与 Tavily 混用。',
-    readFile: '只读取当前运行 JSON 输入的文本附件，不访问本机路径。',
+    readFile: '旧附件权限已停用，请取消后保存。',
     calculator: '有限四则、百分比、求和、平均值和最值；不执行代码。',
   }
   return (
     <fieldset className="space-y-2 rounded-md border p-2">
       <legend className="px-1 text-xs font-medium">工具权限</legend>
       {toolNames
-        .filter((t) => t !== 'codeInterpreter' || value.includes(t))
+        .filter((t) => !['codeInterpreter', 'readFile'].includes(t) || value.includes(t))
         .map((t) => (
           <label key={t} className="flex items-start gap-2 text-xs">
             <Checkbox
@@ -717,7 +717,7 @@ function BusinessConfig({
     return (
       <div className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
         {value && typeof value === 'object' && 'manualOnly' in value && value.manualOnly === true
-          ? '本模板仅处理用户粘贴的原文，不发生联网。'
+          ? '旧原文补录副本：仅用于网页读取失败后的原文处理，不能直接运行。不发生联网。'
           : '从任务输入的 URL（纯文本链接或 JSON 的 url 字段）进行旧本地受限网页读取。'}
         输出 title、url、text、truncated。
       </div>

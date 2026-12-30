@@ -14,11 +14,14 @@ async function connect(page: Page, source: Locator, target: Locator) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 15 })
   await page.mouse.up()
 }
-async function execute(page: Page, input: unknown = null) {
+async function execute(page: Page, input: string | null = null) {
   await page.getByRole('button', { name: '运行', exact: true }).click()
-  await page.getByRole('textbox', { name: '工作流输入' }).fill(JSON.stringify(input))
+  await expect(page.getByRole('dialog').getByRole('tablist', { name: '输入方式' })).toHaveCount(0)
+  if (input !== null) await page.getByLabel('工作流输入').fill(input)
   await page.getByRole('button', { name: '开始执行' }).click()
   await page.waitForURL(/\/runs\//)
+  const result = await (await page.request.get('/api/runs/' + page.url().split('/').at(-1))).json()
+  expect(result.input).toEqual(input)
 }
 const screen = process.env.STUDIO_SCREENSHOTS
 async function screenshot(page: Page, name: string) {
@@ -154,7 +157,7 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   const workflowUrl = page.url()
   await page.waitForTimeout(350) // 等待真实视口动画结束再截图。
   await screenshot(page, '01-editor')
-  await execute(page, { requirement: '实现可视化 DAG 工作流' })
+  await execute(page, '实现可视化 DAG 工作流')
   await expect(page.getByTestId('run-status')).toHaveText('待审批', { timeout: 15000 })
   await page.reload()
   await expect(page.getByTestId('run-status')).toHaveText('待审批')

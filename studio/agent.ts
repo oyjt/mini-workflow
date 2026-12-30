@@ -76,9 +76,11 @@ export const toolNames = [
   'webFetch',
   'codeInterpreter',
   'readWebpage',
-  'readFile',
+  'readFile', // 停用权限，仅用于历史定义读取与明确拒绝。
   'calculator',
 ] as const
+export const activeToolNames = ['webSearch', 'webFetch', 'readWebpage', 'calculator'] as const
+export type ActiveAgentTool = (typeof activeToolNames)[number]
 export const toolNameSchema = z.enum(toolNames)
 export type AgentTool = z.infer<typeof toolNameSchema>
 export const toolLabels: Record<AgentTool, string> = {
@@ -86,7 +88,7 @@ export const toolLabels: Record<AgentTool, string> = {
   webFetch: 'Tavily 网页提取',
   codeInterpreter: '旧远程代码解释器（已停用）',
   readWebpage: '本地读取指定公开网页',
-  readFile: '读取本次输入附件',
+  readFile: '旧文本附件（已停用）',
   calculator: '确定性计算器',
 }
 
@@ -172,7 +174,8 @@ export function hasNetworkTools(config: unknown): boolean {
 /** 远程执行有额外计费/副作用风险，不纳入自动或人工安全重放。 */
 export function hasReplayRestrictedTools(config: unknown): boolean {
   return (
-    hasNetworkTools(config) || agentConfigSchema.parse(config).tools.includes('codeInterpreter')
+    hasNetworkTools(config) ||
+    agentConfigSchema.parse(config).tools.some((t) => t === 'codeInterpreter' || t === 'readFile')
   )
 }
 
@@ -227,4 +230,12 @@ export function requiresArticleInput(node: { executor?: string; config?: unknown
   if (node.executor !== 'agent') return false
   const config = agentConfigSchema.safeParse(node.config).data
   return Boolean(config?.tools.includes('webFetch') && !config.tools.includes('webSearch'))
+}
+
+/** 历史原文补录快照不允许从普通入口重新运行。 */
+export function requiresManualArticle(node: { executor?: string; config?: unknown }): boolean {
+  return (
+    node.executor === 'read-webpage' &&
+    z.object({ manualOnly: z.literal(true) }).safeParse(node.config).success
+  )
 }
