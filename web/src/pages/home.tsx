@@ -22,6 +22,7 @@ import { TemplateDialog } from '../components/workflow/template-dialog.tsx'
 import { TaskInputDialog } from '../components/workflow/task-input-dialog.tsx'
 import { RunStatusLabel } from '../components/workflow/run-summary.tsx'
 import { RunActions } from '../components/workflow/run-actions.tsx'
+import { RunDeleteDialog } from '../components/workflow/run-delete-dialog.tsx'
 import { durationLabel, relativeStartLabel, startedAtLabel } from '../lib/run-present.ts'
 import {
   classifyTask,
@@ -75,6 +76,7 @@ export function Home() {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState<Template[]>([])
   const [history, setHistory] = useState<RunSummary[]>([])
+  const [deleting, setDeleting] = useState<string[]>([])
   const [prompt, setPrompt] = useState('')
   const [category, setCategory] = useState<GenerationCategory>('auto')
   const [configured, setConfigured] = useState<boolean | null>(null)
@@ -85,6 +87,13 @@ export function Home() {
   const [copying, setCopying] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [run, setRun] = useState<Template | null>(null)
+  const refreshHistory = async () => {
+    try {
+      setHistory((await runs.summary({ pageSize: 5 })).items)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '加载运行记录失败')
+    }
+  }
   useEffect(() => {
     void workflows
       .aiStatus()
@@ -95,10 +104,7 @@ export function Home() {
       .then(setTemplates)
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
-    void runs
-      .summary({ pageSize: 5 })
-      .then((value) => setHistory(value.items))
-      .catch((e) => setError(String(e)))
+    void refreshHistory()
   }, [])
   const generate = async () => {
     if (generating || configured !== true || prompt.trim().length < 5) return
@@ -259,7 +265,7 @@ export function Home() {
             {history.map((item) => (
               <div
                 key={item.id}
-                className="flex min-w-0 items-center gap-3 border-b px-3 py-2 last:border-b-0 hover:bg-muted/40"
+                className="flex min-w-0 items-center gap-1.5 border-b px-2 py-2 last:border-b-0 hover:bg-muted/40 sm:gap-3 sm:px-3"
               >
                 <FileText size={16} className="shrink-0 text-muted-foreground" />
                 <Link
@@ -281,7 +287,7 @@ export function Home() {
                 <span className="hidden text-xs tabular-nums text-muted-foreground lg:inline">
                   {durationLabel(item)}
                 </span>
-                <RunActions run={item} onError={setError} />
+                <RunActions run={item} onDelete={() => setDeleting([item.id])} onError={setError} />
               </div>
             ))}
           </div>
@@ -291,6 +297,19 @@ export function Home() {
           </p>
         )}
       </section>
+      {deleting.length > 0 && (
+        <RunDeleteDialog
+          ids={deleting}
+          onClose={() => setDeleting([])}
+          onError={setError}
+          onDeleted={async (ids) => {
+            setHistory((old) => old.filter((item) => !ids.includes(item.id)))
+            setError('')
+            await refreshHistory()
+            setDeleting([])
+          }}
+        />
+      )}
       {draft && (
         <GenerateDialog
           open

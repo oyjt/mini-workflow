@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Copy, MoreHorizontal, Play, Trash2 } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Copy, Eye, MoreHorizontal, Play, Trash2 } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -28,7 +28,7 @@ export function RunActions({
   onError,
 }: {
   run: RunSummary
-  onDelete?: () => void
+  onDelete: () => void
   onError: (message: string) => void
 }) {
   const navigate = useNavigate()
@@ -57,31 +57,37 @@ export function RunActions({
   }
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={'运行操作 ' + run.id.slice(0, 8)}
-            disabled={busy}
-          >
-            <MoreHorizontal size={17} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={5} className="min-w-36">
-          <DropdownMenuItem disabled={!run.canDelete} onSelect={() => setRepeat(true)}>
-            <Play size={15} /> 重新运行
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void execute('copy')}>
-            <Copy size={15} /> 复制工作流
-          </DropdownMenuItem>
-          {onDelete && (
+      <div className="flex shrink-0 items-center gap-1">
+        <Link
+          to={'/runs/' + run.id}
+          className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap hover:underline"
+        >
+          <Eye size={15} aria-hidden="true" /> 查看
+        </Link>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={'运行操作 ' + run.id.slice(0, 8)}
+              disabled={busy}
+            >
+              <MoreHorizontal size={17} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={5} className="min-w-36">
+            <DropdownMenuItem disabled={!run.canDelete} onSelect={() => setRepeat(true)}>
+              <Play size={15} /> 重新运行
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void execute('copy')}>
+              <Copy size={15} /> 复制工作流
+            </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" disabled={!run.canDelete} onSelect={onDelete}>
               <Trash2 size={15} /> 删除
             </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <Dialog
         open={repeat}
         onOpenChange={(open) => {
