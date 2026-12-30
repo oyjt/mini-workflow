@@ -17,6 +17,66 @@ async function checkViewport(page: Page) {
     .toBeLessThanOrEqual(page.viewportSize()!.width)
 }
 
+/** 检查真实渲染像素而非仅选中状态：DAG 画布此前遮挡越界的紫色指示线。 */
+async function checkRunTabIndicator(page: Page, label: string) {
+  const tabList = page.getByRole('tablist', { name: '运行视图' })
+  const tab = tabList.getByRole('tab', { name: label, exact: true })
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(tabList.locator('[aria-selected=true]')).toHaveCount(1)
+  await tab.evaluate((element) => (element as HTMLElement).blur())
+  const line = await tab.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const border = parseFloat(getComputedStyle(element).borderBottomWidth)
+    const after = getComputedStyle(element, '::after')
+    return {
+      x: Math.floor(rect.left + rect.width / 2),
+      y: Math.floor(rect.bottom - border - parseFloat(after.bottom) - parseFloat(after.height) / 2),
+      tabBottom: rect.bottom,
+      panelTop: document.querySelector('[data-slot=tabs-content]')!.getBoundingClientRect().top,
+      color: after.backgroundColor,
+      opacity: after.opacity,
+      height: parseFloat(after.height),
+    }
+  })
+  expect(line.height).toBe(2)
+  expect(line.opacity).toBe('1')
+  expect(line.y).toBeLessThan(line.tabBottom)
+  expect(line.y).toBeLessThan(line.panelTop)
+  const png = (await page.screenshot({ animations: 'disabled', scale: 'css' })).toString('base64')
+  const pixels = await page.evaluate(
+    async ({ png, x, y, color }) => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + png
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, x, y, 1, 1, 0, 0, 1, 1)
+      const actual = Array.from(context.getImageData(0, 0, 1, 1).data)
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      return { actual, expected: Array.from(context.getImageData(0, 0, 1, 1).data) }
+    },
+    { png, x: line.x, y: line.y, color: line.color },
+  )
+  expect(pixels.actual).toEqual(pixels.expected)
+}
+
+async function checkRunTabs(page: Page, screenshotName: string) {
+  const list = page.getByRole('tablist', { name: '运行视图' })
+  for (const [label, key] of [
+    ['时间线', 'timeline'],
+    ['DAG 流程', 'dag'],
+    ['运行结果', 'result'],
+  ] as const) {
+    await list.getByRole('tab', { name: label, exact: true }).click()
+    await checkRunTabIndicator(page, label)
+    if (key === 'dag') await expect(page.locator('.react-flow__node')).toHaveCount(5)
+    if (key !== 'timeline') await screenshot(page, 'run-tabs-' + key + '-' + screenshotName)
+  }
+  await list.getByRole('tab', { name: '时间线', exact: true }).click()
+}
+
 /** 独立品牌色保持原 violet-600 / violet-400，不随主按钮配色变化。 */
 async function checkBrand(page: Page, dark: boolean) {
   const logo = page.getByRole('link', { name: 'mini-workflow', exact: true }).locator('svg')
@@ -133,11 +193,25 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.goto('/runs/' + run.id)
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   await expect(page.getByTestId('run-status')).toHaveAttribute('data-slot', 'badge')
+  await checkRunTabIndicator(page, '时间线')
   await screenshot(page, 'shadcn-run-light')
-  await page.getByRole('tab', { name: 'DAG 流程' }).click()
+  const runViewList = page.getByRole('tablist', { name: '运行视图' })
+  const dagTab = runViewList.getByRole('tab', { name: 'DAG 流程', exact: true })
+  await dagTab.click()
   await expect(page.locator('.react-flow__node')).toHaveCount(5)
+  await checkRunTabIndicator(page, 'DAG 流程')
   await screenshot(page, 'shadcn-dag-light')
-  await page.getByRole('tab', { name: '时间线' }).click()
+  // 手动激活模式：方向键仅移动焦点，Enter 确认切换后才出现选中线。
+  await dagTab.focus()
+  await page.keyboard.press('ArrowRight')
+  const resultTab = runViewList.getByRole('tab', { name: '运行结果', exact: true })
+  await expect(resultTab).toBeFocused()
+  await expect(dagTab).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await checkRunTabIndicator(page, '运行结果')
+  await screenshot(page, 'run-tabs-result-light')
+  await runViewList.getByRole('tab', { name: '时间线', exact: true }).click()
+  await checkRunTabIndicator(page, '时间线')
   await page.getByRole('link', { name: '运行记录' }).click()
   await expect(page.locator('[data-slot="table"]')).toBeVisible()
   await screenshot(page, 'shadcn-runs-light')
@@ -210,6 +284,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.goto('/runs/' + run.id)
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   await screenshot(page, 'shadcn-run-dark')
+  await checkRunTabs(page, 'desktop-dark')
   await page.goto('/runs')
   await expect(page.locator('[data-slot="table"]')).toBeVisible()
   await screenshot(page, 'shadcn-runs-dark')
@@ -259,7 +334,11 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
       await expect(page.getByRole('tab', { name: '编辑' })).toHaveAttribute('aria-selected', 'true')
     }
     if (file === 'runs') await expect(page.locator('[data-slot="table"]')).toBeVisible()
-    if (file === 'run') await expect(page.getByTestId('run-status')).toHaveText('成功')
+    if (file === 'run') {
+      await expect(page.getByTestId('run-status')).toHaveText('成功')
+      const dark = await page.locator('html').evaluate((el) => el.classList.contains('dark'))
+      await checkRunTabs(page, dark ? 'mobile-dark' : 'mobile-light')
+    }
     if (file === 'settings') await expect(page.locator('[data-slot="card"]')).toHaveCount(4)
     await checkViewport(page)
   }

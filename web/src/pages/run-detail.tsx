@@ -780,6 +780,7 @@ function RunDetailContent() {
         </div>
       )}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-card px-4">
+        {/* 运行视图与画布紧贴，指示线留在 Tab 内部，避免 DAG 内容覆盖越界的伪元素。 */}
         <TabsList variant="line" className="h-auto rounded-none px-0 py-0" aria-label="运行视图">
           {(
             [
@@ -788,7 +789,11 @@ function RunDetailContent() {
               ['result', '运行结果', FileText],
             ] as const
           ).map(([key, label, Icon]) => (
-            <TabsTrigger key={key} value={key} className="h-9 rounded-none px-3 text-xs">
+            <TabsTrigger
+              key={key}
+              value={key}
+              className="h-9 rounded-none px-3 text-xs group-data-[orientation=horizontal]/tabs:after:bottom-0"
+            >
               <Icon size={15} />
               {label}
             </TabsTrigger>
