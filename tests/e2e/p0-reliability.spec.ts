@@ -113,6 +113,7 @@ test('网页分析仅网址；实际提取失败后才可补录并创建独立�
   await expect(page.getByRole('dialog').getByRole('tablist')).toHaveCount(0)
   await expect(page.getByLabel('粘贴文章正文')).toHaveCount(0)
   await expect(page.getByLabel('工作流输入')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('文章网址', { exact: true })).toHaveCount(0)
   const manual = { source: 'manual', text: '原文' }
   expect(
     (await request.post('/api/runs/template/knowledge', { data: { input: manual } })).status(),

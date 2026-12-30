@@ -25,6 +25,9 @@ test('普通弹窗仅自然语言；网页只显示可用方式；旧权限明�
     await expect(dialog.getByRole('button', { name: /高级输入|添加附件/ })).toHaveCount(0)
     await expect(dialog.getByLabel('结构化输入（JSON）')).toHaveCount(0)
     await expect(dialog.locator('textarea')).toHaveCount(1)
+    await expect(task).toBeVisible()
+    await expect(dialog.getByText('任务描述', { exact: true })).toHaveCount(0)
+    await expect(dialog.getByText('文章网址', { exact: true })).toHaveCount(0)
   }
   await page
     .locator('article')

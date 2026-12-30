@@ -134,20 +134,15 @@ export function TaskInputDialog({
       </div>
     </div>
   ) : (
-    <div className="space-y-3">
-      <label className="block space-y-1 text-sm">
-        {webpage ? '文章网址' : '任务描述'}
-        <Textarea
-          aria-label="工作流输入"
-          className={webpage ? 'min-h-20' : 'min-h-32'}
-          placeholder={
-            webpage ? '粘贴一个公开文章网址，也可以补充总结要求…' : '描述希望工作流完成的任务…'
-          }
-          value={text}
-          onChange={(event) => updateText(event.target.value)}
-        />
-      </label>
-    </div>
+    <Textarea
+      aria-label="工作流输入"
+      className={webpage ? 'min-h-20' : 'min-h-32'}
+      placeholder={
+        webpage ? '粘贴一个公开文章网址，也可以补充总结要求…' : '描述希望工作流完成的任务…'
+      }
+      value={text}
+      onChange={(event) => updateText(event.target.value)}
+    />
   )
 
   return (
