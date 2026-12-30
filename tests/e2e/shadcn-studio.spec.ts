@@ -141,6 +141,39 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.getByRole('link', { name: '运行记录' }).click()
   await expect(page.locator('[data-slot="table"]')).toBeVisible()
   await screenshot(page, 'shadcn-runs-light')
+  const checkQueryFields = async (vertical: boolean) => {
+    const fields = await page.locator('.run-query-grid > div:has(label)').evaluateAll((items) =>
+      items.map((item) => {
+        const label = item.querySelector('label')!.getBoundingClientRect()
+        const control = item.children[1]!.getBoundingClientRect()
+        return { label: label.toJSON(), control: control.toJSON() }
+      }),
+    )
+    expect(fields).toHaveLength(4)
+    for (const field of fields) {
+      if (vertical) expect(field.control.top).toBeGreaterThanOrEqual(field.label.bottom - 1)
+      else
+        expect(
+          Math.abs(
+            field.label.y + field.label.height / 2 - field.control.y - field.control.height / 2,
+          ),
+        ).toBeLessThan(1)
+    }
+    await expect(page.getByRole('button', { name: '查询', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '重置', exact: true })).toBeEnabled()
+    await checkViewport(page)
+  }
+  await checkQueryFields(false)
+  await expect(page.locator('.run-query-grid')).toHaveCSS(
+    'grid-template-columns',
+    /px.*px.*px.*px.*px/,
+  )
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    await checkQueryFields(false)
+    await screenshot(page, 'query-' + width + '-light')
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.getByRole('button', { name: '运行操作 ' + run.id.slice(0, 8) }).click()
   await expect(page.getByRole('menuitem', { name: '重新运行' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '查看详情' })).toHaveCount(0)
@@ -253,7 +286,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await expect(page.locator('[data-slot=table]')).toBeVisible()
   await page.getByRole('button', { name: '运行日期范围' }).click()
   await expect(page.locator('[data-slot="popover-content"]')).toBeVisible()
-  await checkViewport(page)
+  await checkQueryFields(true)
   await screenshot(page, 'shadcn-mobile-date-dark')
   await page.keyboard.press('Escape')
   await page.getByTitle('切换主题').click()

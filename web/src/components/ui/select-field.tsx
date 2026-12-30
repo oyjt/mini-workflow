@@ -4,6 +4,7 @@ import { cn } from '../../lib/utils.ts'
 
 /** 表单选择字段统一使用 Radix Select。编码保留空选项语义，不改变业务值。 */
 export function SelectField({
+  id,
   value,
   onValueChange,
   children,
@@ -14,6 +15,7 @@ export function SelectField({
   'aria-label': label,
   title,
 }: {
+  id?: string
   value: string | number
   onValueChange: (value: string) => void
   children: ReactNode
@@ -32,6 +34,7 @@ export function SelectField({
         disabled={disabled}
       >
         <SelectTrigger
+          id={id}
           aria-label={label}
           title={title}
           size={size}

@@ -191,3 +191,77 @@
 .run-markdown table {
   max-width: none;
 }
+
+/* 查询表单按内容宽度布局，侧栏折叠后也能重新排列；窄屏不挤压日期控件。 */
+.run-query-shell {
+  container-type: inline-size;
+}
+.run-query-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px 10px;
+}
+.run-query-task,
+.run-query-date,
+.run-query-actions {
+  grid-column: span 2;
+}
+.run-query-grid label {
+  display: block;
+  margin-bottom: 8px;
+}
+@container (min-width: 550px) {
+  .run-query-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 12px 16px;
+  }
+  .run-query-task,
+  .run-query-workflow,
+  .run-query-status,
+  .run-query-date {
+    display: grid;
+    grid-column: auto;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .run-query-grid label {
+    margin: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .run-query-actions {
+    grid-column: 1 / -1;
+  }
+}
+@container (min-width: 650px) {
+  .run-query-grid {
+    grid-template-columns: minmax(200px, 1.25fr) minmax(175px, 1fr) minmax(160px, 0.9fr);
+  }
+  .run-query-date {
+    grid-column: span 2;
+    grid-template-columns: 56px minmax(205px, 300px);
+    justify-content: start;
+  }
+  .run-query-actions {
+    grid-column: auto;
+  }
+}
+@container (min-width: 1120px) {
+  .run-query-grid {
+    grid-template-columns:
+      minmax(264px, 1.25fr) minmax(177px, 0.8fr) minmax(165px, 0.65fr)
+      minmax(318px, 1.5fr) auto;
+    gap: 10px;
+  }
+  .run-query-workflow {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+  .run-query-date {
+    grid-column: auto;
+    grid-template-columns: 56px minmax(0, 1fr);
+    justify-content: stretch;
+  }
+}

@@ -65,8 +65,8 @@ V2 实际验收：Node.js 22.23.2，`pnpm check`（Lint、格式、类型检查�
 
 | 审查发现 | 实际调整 |
 | --- | --- |
-| 运行记录虽然有 shadcn Input，日期仍是两个原生 date 输入 | 官方 Calendar + Popover，中文日期范围，支持今天、近 7/30 天、自定义起止、清除与确认；未确认草稿不发请求，按浏览器本地起止整天（包含结束日期）查询，禁止未来日期 |
-| 搜索占用整行剩余空间，缺少统一重置 | 官方 InputGroup + 搜索图标，桌面 320px，工作流 160px、状态 128px；窄屏换行，输入 180ms 防抖，立即筛选，无冗余搜索按钮；重置清空所有筛选并回第一页，保留独立的跨页删除选择 |
+| 运行记录虽然有 shadcn Input，日期仍是两个原生 date 输入 | 官方 Calendar + Popover，中文日期范围，支持今天、近 7/30 天、自定义起止、清除与确认；应用日期只更新查询草稿，显式查询按浏览器本地起止整天（包含结束日期）提交，禁止未来日期 |
+| 搜索占用整行剩余空间，缺少统一重置 | 官方 InputGroup + 搜索图标，独立查询 Card，按已确认横向标签 V2 响应式布局；填写草稿不自动请求，查询或 Enter 应用条件，重置清空所有条件、查询第一页，翻页与刷新仍用已应用条件；跨页删除选择独立保留 |
 | 自建侧栏、移动横向导航 | 官方 SidebarProvider、Sidebar、SidebarMenuButton、SidebarTrigger 和 Sheet，保留 208px 品牌侧栏，桌面可折叠为图标并显示 Tooltip，移动为可关闭抽屉；ESC 恢复焦点，路由切换关闭，保留版本及主题 |
 | 画布连线上自建弹出层，Skills 小按钮自定义 | 复用官方 DropdownMenu 和 Button，保留编辑、删除、选择、拖拽逻辑 |
 | 工作流列表搜索和错误提示样式可复用 | 复用 InputGroup、Alert；保持其他筛选及卡片布局 |
@@ -74,3 +74,14 @@ V2 实际验收：Node.js 22.23.2，`pnpm check`（Lint、格式、类型检查�
 组件源均沿用固定 [New York v4 Radix registry](https://github.com/shadcn-ui/ui/tree/00d00f6a6c64c5854dcfa5be1351d9f00c57383c/apps/v4/registry/new-york-v4/ui)，MIT 许可不变。Calendar、Popover、Sidebar、Sheet、Tooltip、InputGroup、Alert 直接复用所需源码；Sidebar 去掉未用的菜单层级、骨架、rail 及无意义持久化写入，适配中文、实际移动触发器和现有主题。Calendar 新增唯一直接依赖 `react-day-picker@9.14.0`（该固定注册表源码所对应的 v9 API），日期格式和本地日界使用原生 Date/Intl；其余组件复用已安装的 Radix、Tailwind、Lucide。未批量添加组件。
 
 React Flow 本身、节点/时间线业务布局、真正的文件输入、Markdown 语义标签以及基于已有 Button 的服务端分页不应为追求组件数量而重写。没有引入新图编辑器、TanStack Table、全量 shadcn 组件包或第二套状态管理。所有已有权限、谱系删除预检与事务逻辑保留。
+
+
+### 已确认横向标签查询 V2
+
+基于 PR #28 的 `0c49477d2057fa2fa9f3db1ae391b3baf08a9216` 增量实施。借鉴 [Ant Design Pro QueryFilter](https://procomponents.ant.design/components/query-filter/) 与 [ProTable](https://procomponents.ant.design/components/table/) 的查询 / 列表结构，但完全复用现有 shadcn/ui、Radix、Tailwind；未引入 Ant Design、新依赖或原型演示数据。
+
+- 查询 Card 和表格 Card 独立。内容宽度足够时四个标签与控件、常驻重置（描边）和查询（紫色）一行；窄桌面前三个字段一行、日期与按钮次行；移动端标签在控件上方，工作流和状态两列。容器查询适应可折叠侧栏，完整日期范围优先，不压缩输入。
+- 正常填写/选择和应用日期均只更新草稿；查询、Enter 以原 API 应用组合条件并查询第一页；重复查询重新请求；重置始终可用，清空并查询第一页；刷新、分页及每页条数使用已提交条件。请求取消机制保留，避免过期结果覆盖。
+- 运行列表标题/查询结果数量、已选条数、批量删除、刷新工具集中在卡片顶部，分页在底部；窄表格操作列固定，内部水平滚动。仍保留实际记录、查看、重新运行、复制、状态限制、完整谱系预检及原子删除。重置不擅自取消跨页勾选。
+
+浏览器验收使用隔离 SQLite、真实服务端 summary API，模型/联网协议 fixture；验证组合草稿无请求、日期本地整天、查询/Enter、重复查询、刷新/翻页使用已应用条件、重置与跨页选择保护，以及桌面/窄屏/移动明暗。未调用付费模型或用户实际数据。

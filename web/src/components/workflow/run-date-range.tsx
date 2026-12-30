@@ -21,9 +21,11 @@ export function dateRangeBounds(range?: DateRange) {
 }
 
 export function RunDateRange({
+  id,
   value,
   onChange,
 }: {
+  id?: string
   value: DateRange | undefined
   onChange: (value: DateRange | undefined) => void
 }) {
@@ -32,7 +34,9 @@ export function RunDateRange({
   const today = new Date()
   const [month, setMonth] = useState(value?.from ?? today)
   const label =
-    value?.from && value.to ? formatDate(value.from) + ' – ' + formatDate(value.to) : '运行日期'
+    value?.from && value.to
+      ? formatDate(value.from) + ' – ' + formatDate(value.to)
+      : '请选择日期范围'
   const selectRecent = (days: number) => {
     const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1)
     setDraft({ from, to: today })
@@ -51,9 +55,11 @@ export function RunDateRange({
     >
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
+          id={id}
           aria-label="运行日期范围"
-          className="col-span-2 h-9 w-full justify-start font-normal sm:w-auto"
+          className="h-9 w-full min-w-0 justify-start font-normal"
         >
           <CalendarDays className="text-muted-foreground" />
           <span className="truncate">{label}</span>
@@ -67,13 +73,13 @@ export function RunDateRange({
         aria-label="选择运行日期范围"
       >
         <div className="flex items-center gap-1 px-1">
-          <Button variant="ghost" size="sm" onClick={() => selectRecent(1)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => selectRecent(1)}>
             今天
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => selectRecent(7)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => selectRecent(7)}>
             近7天
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => selectRecent(30)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => selectRecent(30)}>
             近30天
           </Button>
         </div>
@@ -110,6 +116,7 @@ export function RunDateRange({
         </p>
         <div className="flex justify-end gap-2 border-t p-1 pt-2">
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             onClick={() => {
@@ -120,6 +127,7 @@ export function RunDateRange({
             清除日期
           </Button>
           <Button
+            type="button"
             size="sm"
             disabled={dateRangeBounds(draft).from === undefined}
             onClick={() => {
