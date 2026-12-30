@@ -82,7 +82,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
   await choose(page.getByLabel('自动布局'), 'LR')
   await sourceEdge.click({ force: true })
   await page.getByRole('button', { name: '在线路中插入节点' }).click()
-  await page.locator('.react-flow').getByRole('button', { name: 'AI Agent', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'AI Agent', exact: true }).click()
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
   await expect(page.locator('.react-flow__edge')).toHaveCount(3)
   await page.getByRole('button', { name: '撤销', exact: true }).click()
