@@ -9,7 +9,10 @@ import {
 } from '../components/ui/table.tsx'
 import { Checkbox } from '../components/ui/checkbox.tsx'
 import { SelectField, SelectOption } from '../components/ui/select-field.tsx'
-import { Input } from '../components/ui/input.tsx'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.tsx'
+import { Alert, AlertDescription } from '../components/ui/alert.tsx'
+import { RunDateRange, dateRangeBounds } from '../components/workflow/run-date-range.tsx'
+import type { DateRange } from 'react-day-picker'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -19,6 +22,7 @@ import {
   FileText,
   History,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
 } from 'lucide-react'
@@ -41,8 +45,7 @@ export function RunList() {
   const [query, setQuery] = useState('')
   const [workflow, setWorkflow] = useState('')
   const [filter, setFilter] = useState('')
-  const [start, setStart] = useState('')
-  const [end, setEnd] = useState('')
+  const [dates, setDates] = useState<DateRange>()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [error, setError] = useState('')
@@ -52,49 +55,54 @@ export function RunList() {
   const refresh = () => setRevision((value) => value + 1)
   const toggle = (id: string) =>
     setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
-  const from = start ? new Date(start + 'T00:00:00').getTime() : undefined
-  const to = end ? new Date(end + 'T23:59:59.999').getTime() : undefined
-  const invalidRange = from !== undefined && to !== undefined && from > to
+  const { from, to } = dateRangeBounds(dates)
+  const hasFilters = Boolean(query || workflow || filter || dates)
+  const reset = () => {
+    setQuery('')
+    setWorkflow('')
+    setFilter('')
+    setDates(undefined)
+    setPage(1)
+  }
   useEffect(() => {
-    if (invalidRange) {
-      setRows([])
-      setTotal(0)
-      setLoading(false)
-      return
-    }
     const controller = new AbortController()
     setLoading(true)
-    void runs
-      .summary(
-        {
-          q: query,
-          workflowName: workflow,
-          status: runStatusSchema.safeParse(filter).data,
-          from,
-          to,
-          page,
-          pageSize,
-        },
-        controller.signal,
-      )
-      .then((result) => {
-        if (controller.signal.aborted) return
-        setRows(result.items)
-        setNames(result.workflowOptions)
-        setTotal(result.total)
-        setError('')
-        const last = Math.max(1, Math.ceil(result.total / pageSize))
-        if (page > last) setPage(last)
-        setLoading(false)
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          setError(error instanceof Error ? error.message : '加载失败')
+    const timer = setTimeout(() => {
+      void runs
+        .summary(
+          {
+            q: query,
+            workflowName: workflow,
+            status: runStatusSchema.safeParse(filter).data,
+            from,
+            to,
+            page,
+            pageSize,
+          },
+          controller.signal,
+        )
+        .then((result) => {
+          if (controller.signal.aborted) return
+          setRows(result.items)
+          setNames(result.workflowOptions)
+          setTotal(result.total)
+          setError('')
+          const last = Math.max(1, Math.ceil(result.total / pageSize))
+          if (page > last) setPage(last)
           setLoading(false)
-        }
-      })
-    return () => controller.abort()
-  }, [query, workflow, filter, from, to, page, pageSize, revision, invalidRange])
+        })
+        .catch((error) => {
+          if (!controller.signal.aborted) {
+            setError(error instanceof Error ? error.message : '加载失败')
+            setLoading(false)
+          }
+        })
+    }, 180)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query, workflow, filter, from, to, page, pageSize, revision])
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(page, pages)
   const visibleIds = rows.filter((run) => run.canDelete).map((run) => run.id)
@@ -122,21 +130,23 @@ export function RunList() {
         </Button>
       </header>
       <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex h-9 min-w-44 flex-1 items-center gap-2 rounded-md border bg-card px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
-            <Search size={16} className="shrink-0 text-muted-foreground" />
-            <Input
+        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap sm:gap-3">
+          <InputGroup className="col-span-2 bg-card sm:w-80">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
               aria-label="搜索任务名称或工作流"
               maxLength={200}
               placeholder="搜索任务名称或工作流…"
-              className="min-w-0 flex-1 border-0 bg-transparent! px-0 shadow-none focus-visible:ring-0 focus-visible:outline-none text-sm"
+              className="min-w-0 text-sm"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
                 setPage(1)
               }}
             />
-          </div>
+          </InputGroup>
           <SelectField
             aria-label="工作流筛选"
             value={workflow}
@@ -144,7 +154,8 @@ export function RunList() {
               setWorkflow(selectedValue)
               setPage(1)
             }}
-            className={control + ' max-w-40'}
+            className={control + ' w-full'}
+            containerClassName="w-full sm:w-40"
           >
             <SelectOption value="">全部工作流</SelectOption>
             {names.map((name) => (
@@ -160,7 +171,8 @@ export function RunList() {
               setFilter(selectedValue)
               setPage(1)
             }}
-            className={control}
+            className={control + ' w-full'}
+            containerClassName="w-full sm:w-32"
           >
             <SelectOption value="">全部状态</SelectOption>
             {Object.entries(runLabels).map(([key, label]) => (
@@ -169,40 +181,27 @@ export function RunList() {
               </SelectOption>
             ))}
           </SelectField>
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="text-xs text-muted-foreground">开始</span>
-            <Input
-              type="date"
-              aria-label="开始日期"
-              value={start}
-              onChange={(e) => {
-                setStart(e.target.value)
-                setPage(1)
-              }}
-              className={control + ' w-36'}
-            />
-            <span className="text-xs text-muted-foreground">结束</span>
-            <Input
-              type="date"
-              aria-label="结束日期"
-              value={end}
-              onChange={(e) => {
-                setEnd(e.target.value)
-                setPage(1)
-              }}
-              className={control + ' w-36'}
-            />
-          </div>
+          <RunDateRange
+            value={dates}
+            onChange={(range) => {
+              setDates(range)
+              setPage(1)
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9 justify-start"
+            disabled={!hasFilters}
+            onClick={reset}
+          >
+            <RotateCcw /> 重置
+          </Button>
         </div>
-        {invalidRange && (
-          <p role="alert" className="text-sm text-destructive">
-            开始日期不能晚于结束日期。
-          </p>
-        )}
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         <div className="min-h-60 min-w-0 flex-1 overflow-auto rounded-md border bg-card">
           {loading ? (
@@ -210,9 +209,7 @@ export function RunList() {
           ) : rows.length === 0 ? (
             <div className="p-12 text-center text-sm text-muted-foreground">
               <History className="mx-auto mb-3" size={26} />
-              {query || workflow || filter || start || end
-                ? '没有符合筛选条件的运行记录'
-                : '暂无运行记录'}
+              {hasFilters ? '没有符合筛选条件的运行记录' : '暂无运行记录'}
             </div>
           ) : (
             <Table className="w-full min-w-[760px] text-left text-sm">

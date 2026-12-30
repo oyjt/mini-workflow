@@ -58,3 +58,19 @@ V2 已改用官方 Radix Select（同一固定 registry 提交），统一 Selec
 基于 main `39a5e2cec96319f34ed0a26dcf2aae18779e8ac9`，按用户确认的第二版实际 Studio 原型实施。官方 [Select 源码](https://github.com/shadcn-ui/ui/blob/00d00f6a6c64c5854dcfa5be1351d9f00c57383c/apps/v4/registry/new-york-v4/ui/select.tsx) 沿用 MIT 许可与 New York v4。浅/深主按钮文字对比度分别为 5.70:1、6.24:1，满足普通文字 AA；品牌标识与业务状态色不变。一级生成、保存/运行、确认执行采用实心紫色；重复的卡片运行使用淡紫，次要按钮保持中性。我的工作流保留版本、最近状态、节点与连线数；分类图标仅用于展示，不改变执行类型；编辑图标和操作更多菜单明确区分。运行记录表格行直接显示眼睛图标与「查看」，更多菜单只保留重新运行、复制工作流、删除；移动端操作列固定，表格其余列可横向滚动。所有确认对话框复用现有安全接口，数据来自真实服务端，未引入原型演示数据或标识。设置页保持只读。
 
 V2 实际验收：Node.js 22.23.2，`pnpm check`（Lint、格式、类型检查、34 文件 169 项测试、构建）全通过，22 项真实 Chromium E2E 全通过；其中真实 Radix Select、运行记录查看眼睛图标与三项更多、工作流编辑铅笔图标、六类卡片、明暗和移动宽度均在实际浏览器中验证。独立临时 SQLite、空模型/联网密钥的 `pnpm dev` 和 `pnpm start` 均验证首屏、选择操作、真实保存刷新、设置、移动深色，pageerror=[]。模型/联网场景沿用本地协议 fixture，不调用付费服务或用户数据库。首屏 JS gzip 193.84 kB、CSS gzip 11.82 kB；官方 Select 复用现有 Radix 依赖，未修改依赖清单与锁文件。
+
+## 运行筛选与 Sidebar 进一步统一
+
+基于 main `72a5095ea06a200b38ee887eac18b69d6adff6e1` 审查后增量处理。保持 V2 紫色品牌、主色、页面布局与所有运行操作，不变更 DAG、SQLite、Tavily、API 以及权限/恢复约束。
+
+| 审查发现 | 实际调整 |
+| --- | --- |
+| 运行记录虽然有 shadcn Input，日期仍是两个原生 date 输入 | 官方 Calendar + Popover，中文日期范围，支持今天、近 7/30 天、自定义起止、清除与确认；未确认草稿不发请求，按浏览器本地起止整天（包含结束日期）查询，禁止未来日期 |
+| 搜索占用整行剩余空间，缺少统一重置 | 官方 InputGroup + 搜索图标，桌面 320px，工作流 160px、状态 128px；窄屏换行，输入 180ms 防抖，立即筛选，无冗余搜索按钮；重置清空所有筛选并回第一页，保留独立的跨页删除选择 |
+| 自建侧栏、移动横向导航 | 官方 SidebarProvider、Sidebar、SidebarMenuButton、SidebarTrigger 和 Sheet，保留 208px 品牌侧栏，桌面可折叠为图标并显示 Tooltip，移动为可关闭抽屉；ESC 恢复焦点，路由切换关闭，保留版本及主题 |
+| 画布连线上自建弹出层，Skills 小按钮自定义 | 复用官方 DropdownMenu 和 Button，保留编辑、删除、选择、拖拽逻辑 |
+| 工作流列表搜索和错误提示样式可复用 | 复用 InputGroup、Alert；保持其他筛选及卡片布局 |
+
+组件源均沿用固定 [New York v4 Radix registry](https://github.com/shadcn-ui/ui/tree/00d00f6a6c64c5854dcfa5be1351d9f00c57383c/apps/v4/registry/new-york-v4/ui)，MIT 许可不变。Calendar、Popover、Sidebar、Sheet、Tooltip、InputGroup、Alert 直接复用所需源码；Sidebar 去掉未用的菜单层级、骨架、rail 及无意义持久化写入，适配中文、实际移动触发器和现有主题。Calendar 新增唯一直接依赖 `react-day-picker@9.14.0`（该固定注册表源码所对应的 v9 API），日期格式和本地日界使用原生 Date/Intl；其余组件复用已安装的 Radix、Tailwind、Lucide。未批量添加组件。
+
+React Flow 本身、节点/时间线业务布局、真正的文件输入、Markdown 语义标签以及基于已有 Button 的服务端分页不应为追求组件数量而重写。没有引入新图编辑器、TanStack Table、全量 shadcn 组件包或第二套状态管理。所有已有权限、谱系删除预检与事务逻辑保留。

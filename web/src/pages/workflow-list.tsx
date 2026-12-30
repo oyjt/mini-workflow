@@ -4,7 +4,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '../components/ui/dropdown-menu.tsx'
-import { Input } from '../components/ui/input.tsx'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.tsx'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -164,16 +164,18 @@ export function WorkflowList() {
         </div>
       </div>
       <div className="mt-5 flex items-center justify-between">
-        <div className="flex w-72 max-w-[70%] items-center gap-2 rounded-md border bg-card px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
-          <Search size={16} className="text-muted-foreground" />
-          <Input
+        <InputGroup className="w-full max-w-80 bg-card">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
             aria-label="搜索工作流"
             placeholder="搜索工作流"
-            className="w-full min-w-0 border-0 bg-transparent! px-0 shadow-none focus-visible:ring-0 focus-visible:outline-none text-sm"
+            className="min-w-0 text-sm"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </div>
+        </InputGroup>
         <span className="text-xs text-muted-foreground">{filtered.length} 个工作流</span>
       </div>
       {error && (

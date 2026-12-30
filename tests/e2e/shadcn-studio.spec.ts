@@ -63,6 +63,13 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
     )
     .toBe('#f8f9fb')
   await checkBrand(page, false)
+  await expect(
+    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }),
+  ).toHaveAttribute('data-slot', 'sidebar-menu-button')
+  await page.getByRole('button', { name: '折叠侧栏' }).click()
+  await expect(page.locator('[data-slot="sidebar-gap"]')).toHaveCSS('width', '48px')
+  await page.getByRole('button', { name: '展开侧栏' }).click()
+  await expect(page.locator('[data-slot="sidebar-gap"]')).toHaveCSS('width', '208px')
   await expect(page.getByRole('button', { name: '运行', exact: true }).first()).toHaveCSS(
     'color',
     'rgb(124, 58, 237)',
@@ -230,6 +237,25 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
     await checkBrand(page, true)
     await screenshot(page, 'shadcn-mobile-dark-' + file)
   }
+  // 官方移动 Sheet 可键盘关闭并把焦点返回顶部导航触发器。
+  const mobileNavigation = page.getByRole('button', { name: '打开主导航' })
+  await mobileNavigation.click()
+  const sheet = page.getByRole('dialog', { name: '主导航' })
+  await expect(sheet).toBeVisible()
+  await screenshot(page, 'shadcn-mobile-dark-sidebar')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await expect(mobileNavigation).toBeFocused()
+  await mobileNavigation.click()
+  await sheet.getByRole('link', { name: '运行记录' }).click()
+  await expect(page).toHaveURL('/runs')
+  await expect(sheet).toHaveCount(0)
+  await expect(page.locator('[data-slot=table]')).toBeVisible()
+  await page.getByRole('button', { name: '运行日期范围' }).click()
+  await expect(page.locator('[data-slot="popover-content"]')).toBeVisible()
+  await checkViewport(page)
+  await screenshot(page, 'shadcn-mobile-date-dark')
+  await page.keyboard.press('Escape')
   await page.getByTitle('切换主题').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   for (const [url, file] of routes) {

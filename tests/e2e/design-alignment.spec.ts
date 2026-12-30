@@ -39,15 +39,62 @@ test('运行表格真实筛选、分页、操作菜单及冻结快照重跑', as
   await page.goto('/runs')
   await page.getByLabel('搜索任务名称或工作流').fill('设计对齐任务')
   await choose(page.getByLabel('工作流筛选'), '设计对齐专用流程')
-  await expect(page.locator('tbody tr')).toHaveCount(10)
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(10)
   await page.getByRole('button', { name: '下一页' }).click()
-  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(2)
   await choose(page.getByLabel('每页条数'), '20')
-  await expect(page.locator('tbody tr')).toHaveCount(12)
-  await page.getByLabel('开始日期').fill('2099-01-01')
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(12)
+  // 日历草稿不发请求；确认后以浏览器本地整天进行服务端过滤。
+  await page.getByRole('button', { name: '运行日期范围' }).click()
+  const datePicker = page.getByRole('dialog', { name: '选择运行日期范围' })
+  const day = await page.evaluate(() => {
+    const now = new Date()
+    const fmt = (date: Date) =>
+      new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date)
+    const old = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    return {
+      priorStart: fmt(old),
+      priorEnd: fmt(new Date(old.getFullYear(), old.getMonth(), 2)),
+      todayStart: new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(),
+      todayEnd: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1,
+    }
+  })
+  await expect(datePicker).toBeVisible()
+  if (process.env.STUDIO_SCREENSHOTS)
+    await page.screenshot({ path: process.env.STUDIO_SCREENSHOTS + '/shadcn-date-light.png' })
+  await datePicker.getByRole('button', { name: '上个月' }).click()
+  await datePicker.getByRole('button', { name: day.priorStart, exact: true }).click()
+  await datePicker.getByRole('button', { name: day.priorEnd, exact: true }).click()
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(12)
+  await datePicker.getByRole('button', { name: '应用日期' }).click()
   await expect(page.getByText('没有符合筛选条件的运行记录')).toBeVisible()
-  await page.getByLabel('开始日期').fill('')
-  const row = page.locator('tbody tr').filter({ hasText: '设计对齐任务 11' })
+  await page.getByRole('button', { name: '运行日期范围' }).click()
+  await datePicker.getByRole('button', { name: '今天', exact: true }).click()
+  const bounds = page.waitForRequest(
+    (req) =>
+      req.url().includes('/api/runs/summary?') && new URL(req.url()).searchParams.has('from'),
+  )
+  await datePicker.getByRole('button', { name: '应用日期' }).click()
+  const params = new URL((await bounds).url()).searchParams
+  expect(Number(params.get('from'))).toBe(day.todayStart)
+  expect(Number(params.get('to'))).toBe(day.todayEnd)
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(12)
+  await page.getByRole('button', { name: '运行日期范围' }).click()
+  await page.keyboard.press('Escape')
+  await expect(datePicker).toHaveCount(0)
+  await page.getByRole('button', { name: '重置' }).click()
+  await expect(page.getByLabel('搜索任务名称或工作流')).toHaveValue('')
+  await expect(page.getByLabel('工作流筛选')).toContainText('全部工作流')
+  await expect(page.getByRole('button', { name: '运行日期范围' })).toHaveText('运行日期')
+  await expect(page.getByRole('button', { name: '重置' })).toBeDisabled()
+  await page.getByLabel('搜索任务名称或工作流').fill('设计对齐任务')
+  await choose(page.getByLabel('工作流筛选'), '设计对齐专用流程')
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(12)
+  const row = page.locator('table[data-slot=table] tbody tr').filter({ hasText: '设计对齐任务 11' })
   await expect(row).toContainText('已完成')
   await expect(row.getByRole('link', { name: '查看', exact: true }).locator('svg')).toBeVisible()
   await row.getByRole('button', { name: /^运行操作/ }).click()
@@ -152,7 +199,7 @@ test('服务端分页跨页选择完整返工谱系、原子删除，首页只�
   expect((await request.get('/api/runs/' + child)).status()).toBe(404)
   expect(requested).not.toContain('/api/runs')
   await page.getByRole('button', { name: '上一页' }).click()
-  await expect(page.locator('tbody tr')).toHaveCount(10)
+  await expect(page.locator('table[data-slot=table] tbody tr')).toHaveCount(10)
   if (process.env.STUDIO_SCREENSHOTS)
     await page.screenshot({ path: process.env.STUDIO_SCREENSHOTS + '/p1-d-run-list.png' })
 })

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -11,10 +10,17 @@ import type { StudioEdge } from '../../lib/adapter.ts'
 import { useEditorStore } from '../../stores/editor-store.ts'
 import { palette, type StudioNodeType } from '../../../../studio/document.ts'
 import { icons } from '../../nodes/registry.tsx'
+import { Button } from '../ui/button.tsx'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+} from '../ui/dropdown-menu.tsx'
 
 const options: StudioNodeType[] = ['agent', 'verify', 'read-webpage', 'approval', 'task', 'script']
 function InsertEdge(props: EdgeProps<StudioEdge>) {
-  const [open, setOpen] = useState(false)
   const lane = props.data?.displayLane
   const readOnly = props.type === 'routed'
   const [path, x, y] = lane
@@ -53,43 +59,38 @@ function InsertEdge(props: EdgeProps<StudioEdge>) {
             </span>
           )}
           {props.selected && !readOnly && (
-            <div className="relative">
-              <button
-                type="button"
-                aria-label="在线路中插入节点"
-                title="插入节点"
-                className="grid size-6 place-items-center rounded-full border bg-card text-primary shadow-sm hover:border-primary"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setOpen(!open)
-                }}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon-xs"
+                  variant="outline"
+                  aria-label="在线路中插入节点"
+                  title="插入节点"
+                  className="rounded-full text-primary hover:border-primary"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Plus size={15} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="center"
+                className="min-w-40"
+                onClick={(event) => event.stopPropagation()}
               >
-                <Plus size={15} />
-              </button>
-              {open && (
-                <div className="absolute left-1/2 top-8 z-50 w-40 -translate-x-1/2 rounded-lg border bg-card p-1 shadow-md">
-                  <div className="px-2 py-1 text-[10px] text-muted-foreground">添加节点</div>
-                  {options.map((type) => {
-                    const Icon = icons[type]
-                    return (
-                      <button
-                        key={type}
-                        type="button"
-                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-muted"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          useEditorStore.getState().insertOnEdge(props.id, type)
-                          setOpen(false)
-                        }}
-                      >
-                        <Icon size={14} />
-                        {palette[type].label}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+                <DropdownMenuLabel>添加节点</DropdownMenuLabel>
+                {options.map((type) => {
+                  const Icon = icons[type]
+                  return (
+                    <DropdownMenuItem
+                      key={type}
+                      onSelect={() => useEditorStore.getState().insertOnEdge(props.id, type)}
+                    >
+                      <Icon size={14} /> {palette[type].label}
+                    </DropdownMenuItem>
+                  )
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </EdgeLabelRenderer>

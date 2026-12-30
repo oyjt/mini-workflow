@@ -433,21 +433,25 @@ function BusinessConfig({
           <p className="text-xs font-medium">Skills（方法）</p>
           <div className="flex flex-wrap gap-1">
             {config.skills.map((id) => (
-              <button
+              <Button
                 key={id}
                 type="button"
+                variant="secondary"
+                size="xs"
                 aria-label={'移除技能 ' + skills[id].label}
                 onClick={() =>
                   setConfig({ ...config, skills: config.skills.filter((value) => value !== id) })
                 }
-                className="flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs"
+                className="gap-1 px-2 text-xs"
               >
                 {skills[id].label} <X size={12} />
-              </button>
+              </Button>
             ))}
             <Collapsible className="relative">
-              <CollapsibleTrigger className="rounded border px-2 py-1 text-xs">
-                ＋ 添加
+              <CollapsibleTrigger asChild>
+                <Button variant="outline" size="xs">
+                  ＋ 添加
+                </Button>
               </CollapsibleTrigger>
               <CollapsibleContent forceMount className="space-y-2 pt-2 data-[state=closed]:hidden">
                 <div className="mt-1 space-y-2 rounded-md border bg-card p-2">
