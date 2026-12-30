@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { defaultNode, emptyDocument } from '../../studio/document.ts'
+import { defaultNode, emptyDocument, documentSchema } from '../../studio/document.ts'
 import type { WorkflowRun } from '../../src/types.ts'
 
 async function capture(page: Page, name: string) {
@@ -106,12 +106,17 @@ test('多 Verify 不提前显示整体通过，审批后 Judge 协议异常且�
   await expect(page.getByTestId('verification-progress')).toContainText('1/2')
 })
 
-test('网页分析网址与手动原文入口、Tavily 提取失败及独立降级运行', async ({ page, request }) => {
+test('网页分析仅网址；实际提取失败后才可补录并创建独立运行', async ({ page, request }) => {
   await page.goto('/')
   const card = page.locator('article').filter({ hasText: '网页分析' })
   await card.getByRole('button', { name: '运行', exact: true }).click()
-  await expect(page.getByRole('tab', { name: '文章网址', exact: true })).toBeVisible()
-  await expect(page.getByRole('tab', { name: '粘贴正文', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('tablist')).toHaveCount(0)
+  await expect(page.getByLabel('粘贴文章正文')).toHaveCount(0)
+  await expect(page.getByLabel('工作流输入')).toBeVisible()
+  const manual = { source: 'manual', text: '原文' }
+  expect(
+    (await request.post('/api/runs/template/knowledge', { data: { input: manual } })).status(),
+  ).toBe(400)
   await expect(page.getByRole('tab', { name: 'JSON 输入', exact: true })).toHaveCount(0)
   await capture(page, 'task-input-webpage')
   await page.getByLabel('工作流输入').fill('帮我总结这篇新闻 https://www.ithome.com/1/047/749.htm')
@@ -119,6 +124,13 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await expect(page.getByTestId('run-status')).toHaveText('失败')
   const failedId = page.url().split('/').at(-1)!
   const old = (await (await request.get('/api/runs/' + failedId)).json()) as WorkflowRun
+  expect(
+    (
+      await request.post('/api/runs/' + failedId + '/article-fallback', {
+        data: { ...manual, url: 'https://example.org/unrelated' },
+      })
+    ).status(),
+  ).toBe(400)
   await page.locator('[data-node-id=read]').click()
   await expect(page.locator('main aside')).toContainText('Tavily 未能读取')
   await capture(page, 'tavily-extract-failed')
@@ -147,11 +159,45 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
     url: 'https://www.ithome.com/1/047/749.htm',
   })
   expect(next.input).toMatchObject({ task: old.input })
+  await expect(page.getByRole('button', { name: '粘贴原文重试' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '重新运行', exact: true })).toBeDisabled()
+  expect(
+    (await request.post('/api/runs/' + newId + '/article-fallback', { data: manual })).status(),
+  ).toBe(400)
+  expect(
+    (
+      await request.post('/api/runs/draft', {
+        data: { document: next.metadata, input: next.input },
+      })
+    ).status(),
+  ).toBe(400)
+
   expect(await (await request.get('/api/runs/' + failedId)).json()).toEqual(old)
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await page.locator('[data-node-id=read]').click()
   await expect(page.locator('main aside')).toContainText('用户提供原文，未独立联网验证')
   await capture(page, 'p0-c-manual-success')
+  const oldManual = documentSchema.parse(next.metadata)
+  oldManual.definition.id = 'p0-old-manual-copy'
+  oldManual.name = '历史手动原文副本'
+  oldManual.version = 0
+  expect((await request.post('/api/workflows', { data: oldManual })).status()).toBe(201)
+  await page.goto('/workflows')
+  await page
+    .locator('article')
+    .filter({ hasText: oldManual.name })
+    .getByRole('button', { name: '运行', exact: true })
+    .click()
+  await expect(page.getByRole('dialog')).toContainText('不能直接新运行')
+  await expect(page.getByRole('button', { name: '开始执行' })).toHaveCount(0)
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  expect(
+    (
+      await request.post('/api/runs/draft', {
+        data: { document: oldManual, input: 'https://example.com/article' },
+      })
+    ).status(),
+  ).toBe(400)
   await page.goto('/')
   await card.getByRole('button', { name: '运行', exact: true }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()
@@ -179,6 +225,7 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await page.getByRole('button', { name: '开始执行' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
+  await expect(page.getByRole('button', { name: '粘贴原文重试' })).toHaveCount(0)
   await capture(page, 'p0-c-url-success')
   await page.locator('[data-node-id=verify]').click()
   const aside = page.locator('main aside')

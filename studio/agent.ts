@@ -231,3 +231,11 @@ export function requiresArticleInput(node: { executor?: string; config?: unknown
   const config = agentConfigSchema.safeParse(node.config).data
   return Boolean(config?.tools.includes('webFetch') && !config.tools.includes('webSearch'))
 }
+
+/** 历史原文补录快照不允许从普通入口重新运行。 */
+export function requiresManualArticle(node: { executor?: string; config?: unknown }): boolean {
+  return (
+    node.executor === 'read-webpage' &&
+    z.object({ manualOnly: z.literal(true) }).safeParse(node.config).success
+  )
+}

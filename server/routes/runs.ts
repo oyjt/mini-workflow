@@ -4,7 +4,9 @@ import { z } from 'zod'
 import { idSchema } from '../../src/schema.ts'
 import { runSummaryQuerySchema } from '../../studio/run-summary.ts'
 import { categorySchema } from '../../studio/templates.ts'
-import { documentSchema } from '../../studio/document.ts'
+import { articleFallbackContext, articleFallbackKind } from '../../studio/article-fallback.ts'
+import { manualArticleSchema } from '../../studio/web-input.ts'
+import { documentSchema, runDocument, validateDocument } from '../../studio/document.ts'
 import { buildBuiltinDocument } from '../ai.ts'
 import { compileGraph } from '../../src/graph.ts'
 import { edgeState } from '../../src/router.ts'
@@ -70,6 +72,30 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
     return c.json(service.startSnapshot(document, input), 201)
   })
   app.get('/:id', (c) => c.json(service.read(runId.parse(c.req.param('id')))))
+  app.post('/:id/article-fallback', async (c) => {
+    const failed = service.read(runId.parse(c.req.param('id')))
+    const kind = articleFallbackKind(failed)
+    if (!kind) throw new StudioError('只有网页实际读取失败的运行才能补录原文。')
+    const supplement = manualArticleSchema.parse(await c.req.json())
+    const original = articleFallbackContext(failed)
+    if (
+      (supplement.url && supplement.url !== original.url) ||
+      (supplement.task && supplement.task !== original.task)
+    )
+      throw new StudioError('补录必须沿用失败任务的来源与任务要求。')
+    const input = manualArticleSchema.parse({
+      source: 'manual',
+      text: supplement.text,
+      ...(supplement.title ? { title: supplement.title } : {}),
+      ...(original.url ? { url: original.url } : {}),
+      ...(original.task ? { task: original.task } : {}),
+    })
+    const doc =
+      kind === 'tavily'
+        ? buildBuiltinDocument('knowledge', searchEnabled, input, remote)
+        : { ...runDocument(failed), version: 0 }
+    return c.json(service.startSnapshot(validateDocument(doc), input, true), 201)
+  })
   app.get('/:id/lineage', (c) => c.json(service.lineage(runId.parse(c.req.param('id')), true)))
   app.get('/:id/rework/preview/:target', (c) =>
     c.json(

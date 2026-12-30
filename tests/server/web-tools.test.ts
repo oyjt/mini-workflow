@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { buildBuiltinDocument, executeAgent } from '../../server/ai.ts'
 import { isPublicAddress, validatePublicAddresses, webpageUrl } from '../../server/webpage.ts'
@@ -184,4 +184,69 @@ it('手动输入即使启用联网的 Agent 也不使用工具，拒绝非法手
   expect(JSON.stringify(model.doGenerateCalls[0]?.providerOptions ?? {})).not.toContain(
     'web_search',
   )
+})
+
+it('Hono 本地读取失败后补录沿用快照，只读取一次，普通手动与非读取故障入口拒绝', async () => {
+  const { WorkflowEngine } = await import('../../src/engine.ts')
+  const { createRegistry } = await import('../../server/executors.ts')
+  const { StudioStore } = await import('../../server/storage.ts')
+  const { createApp } = await import('../../server/app.ts')
+  const { WebpageError } = await import('../../server/webpage.ts')
+  const store = new StudioStore(':memory:')
+  const reader = vi.fn(async () => {
+    throw new WebpageError('DNS 查询失败', 'dns_error')
+  })
+  const model = new MockLanguageModelV4({
+    doGenerate: {
+      content: [{ type: 'text', text: '根据原文总结' }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: {
+        inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 1, text: 1, reasoning: undefined },
+      },
+      warnings: [],
+    },
+  })
+  const engine = new WorkflowEngine(createRegistry(model, reader), { store })
+  const app = createApp({ store, engine, model })
+  const req = (path: string, body: unknown) =>
+    app.request('http://localhost' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const initial = { url: 'https://example.com/article', task: '总结文章' }
+  const manual = { source: 'manual', text: '真实用户原文' }
+  const doc = buildBuiltinDocument('knowledge', false, initial, false)
+  try {
+    const failed = await req('/api/runs/draft', { document: doc, input: initial })
+    expect(failed.status).toBe(201)
+    const id = (await failed.json()).id as string
+    await vi.waitFor(() => expect(engine.getRun(id).status).toBe('failed'))
+    const original = engine.getRun(id)
+    expect(original.nodes.read?.failure).toMatchObject({
+      code: 'tool_error',
+      detail: { reason: 'dns_error' },
+    })
+    expect((await req('/api/runs/draft', { document: doc, input: manual })).status).toBe(400)
+    expect(
+      (
+        await req('/api/runs/' + id + '/article-fallback', {
+          ...manual,
+          url: 'https://example.org/other',
+        })
+      ).status,
+    ).toBe(400)
+    const next = await req('/api/runs/' + id + '/article-fallback', manual)
+    expect(next.status).toBe(201)
+    const nextId = (await next.json()).id as string
+    await vi.waitFor(() => expect(engine.getRun(nextId).status).toBe('succeeded'))
+    expect(engine.getRun(nextId).input).toEqual({ ...manual, ...initial })
+    expect(engine.getRun(nextId).definition).toEqual(original.definition)
+    expect(engine.getRun(id)).toEqual(original)
+    expect(reader).toHaveBeenCalledTimes(1)
+    expect((await req('/api/runs/' + nextId + '/article-fallback', manual)).status).toBe(400)
+  } finally {
+    store.close()
+  }
 })

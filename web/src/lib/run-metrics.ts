@@ -1,12 +1,5 @@
 import { z } from 'zod'
 import { compileGraph } from '../../../src/graph.ts'
-import { requiresArticleInput } from '../../../studio/agent.ts'
-import { hasAttachments } from '../../../studio/tool-input.ts'
-import {
-  isHttpArticleUrl,
-  isManualArticleInput,
-  taskUrlCandidates,
-} from '../../../studio/web-input.ts'
 import type { NodeFailure, NodeRun, WorkflowRun } from '../../../src/types.ts'
 export { reportUsage, runUsage, type Usage } from '../../../studio/run-usage.ts'
 
@@ -69,39 +62,6 @@ export function nodeDuration(node: NodeRun): number | null {
   return ended.length
     ? ended.reduce((sum, a) => sum + Math.max(0, a.finishedAt! - a.startedAt), 0)
     : null
-}
-
-const toolFailureDetail = z.object({
-  network: z.object({ provider: z.literal('tavily'), extractRequests: z.int().positive() }),
-  toolResults: z.array(z.unknown()),
-})
-const fatalFetch = z.object({
-  id: z.literal('tavily-failure'),
-  name: z.literal('web_fetch'),
-  status: z.literal('failed'),
-})
-
-/** 单个来源提取失败后仍可能继续执行，仅匹配服务端记录的终止错误。 */
-export function isTavilyArticleFailure(run: WorkflowRun): boolean {
-  const read = run.nodes.read
-  if (run.status !== 'failed' || read?.status !== 'failed' || read.failure?.code !== 'tool_error')
-    return false
-
-  const node = run.definition.nodes.find((node) => node.id === 'read')
-  if (node?.executor !== 'agent' || !requiresArticleInput(node)) return false
-
-  // 旧记录可能在缺少网址时误计一次提取；仅复核冻结的实际任务，不改写回执或重新联网。
-  const input = read.input ? read.input.input : run.input
-  const { candidates } = taskUrlCandidates(input)
-  if (
-    isManualArticleInput(input) ||
-    hasAttachments(input) ||
-    !candidates.length ||
-    !candidates.every(isHttpArticleUrl)
-  )
-    return false
-  const detail = toolFailureDetail.safeParse(read.failure.detail).data
-  return detail?.toolResults.some((tool) => fatalFetch.safeParse(tool).success) ?? false
 }
 
 /** 只读取冻结定义和节点权威状态，不按普通数据的形状推断验收。 */

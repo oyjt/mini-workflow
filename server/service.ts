@@ -1,5 +1,5 @@
 import { ExecutorFailure } from '../src/executor.ts'
-import { agentConfigSchema, verifyConfigSchema } from '../studio/agent.ts'
+import { agentConfigSchema, requiresManualArticle, verifyConfigSchema } from '../studio/agent.ts'
 import type { WorkflowEngine } from '../src/engine.ts'
 import type { StudioStore } from './storage.ts'
 import { StudioError } from './storage.ts'
@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { isRunTerminal } from '../src/state.ts'
 import { type ParsedDocument, validateDocument } from '../studio/document.ts'
 import { createRework } from './rework.ts'
+import { isManualArticleInput } from '../studio/web-input.ts'
 import { hasAttachments } from '../studio/tool-input.ts'
 import { runUsage } from '../studio/run-usage.ts'
 
@@ -35,8 +36,15 @@ export class StudioService {
     return this.startSnapshot(doc, input)
   }
   /** 内置模板和 AI 草稿直接冻结运行，不污染用户保存的工作流。 */
-  startSnapshot(document: ParsedDocument, input: JsonValue): WorkflowRun {
+  startSnapshot(document: ParsedDocument, input: JsonValue, articleFallback = false): WorkflowRun {
     const doc = validateDocument(document)
+    if (
+      !articleFallback &&
+      (isManualArticleInput(input) || doc.definition.nodes.some(requiresManualArticle))
+    )
+      throw new StudioError(
+        '手动原文仅可在网页读取失败的运行详情补录；请先从首页网页分析输入公开网址。',
+      )
     if (hasAttachments(input)) throw new StudioError('文本附件输入已停用，请使用任务描述')
     if (
       doc.definition.nodes.some(

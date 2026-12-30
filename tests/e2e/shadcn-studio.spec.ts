@@ -184,9 +184,9 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: '更多操作' })).toBeFocused()
 
-  // 实际持久化路径使用本地 fixture 和手动原文，不向外部模型或 Tavily 发请求。
+  // 实际持久化路径使用本地协议 fixture 的公开文章网址，不调用付费服务。
   const response = await request.post('/api/runs/template/knowledge', {
-    data: { input: { source: 'manual', title: '主题验证原文', text: '测试材料，DAG 依赖调度。' } },
+    data: { input: 'https://example.com/article' },
   })
   expect(response.status()).toBe(201)
   const run = (await response.json()) as WorkflowRun
