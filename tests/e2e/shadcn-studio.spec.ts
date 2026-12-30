@@ -40,7 +40,7 @@ async function checkBrand(page: Page, dark: boolean) {
     }
   })
   expect(palette).toEqual(
-    dark ? { primary: '#e1e7f0', ring: '#9f96ef' } : { primary: '#293344', ring: '#8b80e8' },
+    dark ? { primary: '#a78bfa', ring: '#9f96ef' } : { primary: '#7c3aed', ring: '#8b80e8' },
   )
 }
 
@@ -54,7 +54,7 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
   await expect(page.getByLabel('任务描述')).toHaveAttribute('data-slot', 'textarea')
-  await expect(page.getByLabel('任务类别')).toHaveAttribute('data-slot', 'native-select')
+  await expect(page.getByLabel('任务类别')).toHaveAttribute('data-slot', 'select-trigger')
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -63,6 +63,14 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
     )
     .toBe('#f8f9fb')
   await checkBrand(page, false)
+  await expect(page.getByRole('button', { name: '运行', exact: true }).first()).toHaveCSS(
+    'color',
+    'rgb(124, 58, 237)',
+  )
+  await page.getByLabel('任务类别').click()
+  await expect(page.getByRole('option', { name: '网页分析' })).toBeVisible()
+  await screenshot(page, 'shadcn-select-light')
+  await page.keyboard.press('Escape')
   await screenshot(page, 'shadcn-home-light')
 
   const template = documentSchema.parse(
@@ -71,6 +79,12 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   const doc = documentSchema.parse(
     await (await request.post('/api/workflows', { data: template })).json(),
   )
+  for (const category of ['research', 'software', 'review', 'content', 'evaluation']) {
+    const template = documentSchema.parse(
+      await (await request.get('/api/templates/' + category)).json(),
+    )
+    expect((await request.post('/api/workflows', { data: template })).status()).toBe(201)
+  }
   await page.goto('/workflows/' + doc.definition.id)
   await page.locator('.react-flow__node[data-id="read"]').click()
   const basic = page.getByRole('tab', { name: '基础配置' })
@@ -120,10 +134,16 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.getByRole('link', { name: '运行记录' }).click()
   await expect(page.locator('[data-slot="table"]')).toBeVisible()
   await screenshot(page, 'shadcn-runs-light')
+  await page.getByRole('button', { name: '运行操作 ' + run.id.slice(0, 8) }).click()
+  await expect(page.getByRole('menuitem', { name: '重新运行' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '查看详情' })).toHaveCount(0)
+  await screenshot(page, 'shadcn-run-menu-light')
+  await page.keyboard.press('Escape')
   await page.getByRole('checkbox', { name: '选择 ' + run.id.slice(0, 8) }).check()
   await page.getByRole('button', { name: '批量删除 (1)' }).click()
   const alert = page.getByRole('alertdialog')
   await expect(alert).toBeVisible()
+  await screenshot(page, 'shadcn-delete-light')
   await expect(alert.getByRole('button', { name: '取消' })).toBeFocused()
   await alert.getByRole('button', { name: '取消' }).click()
   await expect(alert).toHaveCount(0)
@@ -161,7 +181,23 @@ test('shadcn Studio 共享主题与实际无障碍交互：键盘标签、菜单
   await page.goto('/workflows')
   await expect(page.getByRole('heading', { name: '我的工作流' })).toBeVisible()
   await expect(page.locator('article').filter({ hasText: doc.name }).first()).toBeVisible()
+  await expect(
+    page
+      .locator('article')
+      .filter({ hasText: doc.name })
+      .first()
+      .getByRole('link', { name: '编辑' })
+      .locator('svg'),
+  ).toBeVisible()
   await screenshot(page, 'shadcn-workflows-dark')
+  await page.goto('/workflows')
+  await page
+    .getByRole('button', { name: '工作流操作 ' + doc.name })
+    .first()
+    .click()
+  await expect(page.getByRole('menuitem', { name: '复制' })).toBeVisible()
+  await screenshot(page, 'shadcn-workflow-menu-dark')
+  await page.keyboard.press('Escape')
 
   await page.setViewportSize({ width: 390, height: 844 })
   const routes = [

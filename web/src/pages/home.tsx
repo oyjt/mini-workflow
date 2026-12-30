@@ -1,4 +1,4 @@
-import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx'
+import { SelectField, SelectOption } from '../components/ui/select-field.tsx'
 import { Textarea } from '../components/ui/textarea.tsx'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -150,22 +150,24 @@ export function Home() {
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               任务类别
-              <NativeSelect
+              <SelectField
                 aria-label="任务类别"
                 value={category}
                 disabled={generating}
-                onChange={(e) => setCategory(generationCategorySchema.parse(e.target.value))}
+                onValueChange={(selectedValue) =>
+                  setCategory(generationCategorySchema.parse(selectedValue))
+                }
                 className="rounded-md border bg-background px-2 py-1 text-foreground"
               >
-                <NativeSelectOption value="auto">
+                <SelectOption value="auto">
                   自动识别{prompt.trim() ? ' · ' + categoryLabels[classifyTask(prompt)] : ''}
-                </NativeSelectOption>
+                </SelectOption>
                 {Object.entries(categoryLabels).map(([key, label]) => (
-                  <NativeSelectOption value={key} key={key}>
+                  <SelectOption value={key} key={key}>
                     {label}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </SelectField>
             </label>
             <Button
               type="submit"
@@ -220,7 +222,12 @@ export function Home() {
                   </div>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setRun(template)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-transparent bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+                    onClick={() => setRun(template)}
+                  >
                     <Play /> 运行
                   </Button>
                   <Button

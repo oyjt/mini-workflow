@@ -1,7 +1,7 @@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs.tsx'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../ui/collapsible.tsx'
 import { Checkbox } from '../ui/checkbox.tsx'
-import { NativeSelect, NativeSelectOption } from '../ui/native-select.tsx'
+import { SelectField, SelectOption } from '../ui/select-field.tsx'
 import { Textarea } from '../ui/textarea.tsx'
 import { Input } from '../ui/input.tsx'
 import {
@@ -147,24 +147,24 @@ function ModelPicker({
   return (
     <label className="block text-xs">
       节点模型
-      <NativeSelect
+      <SelectField
         size="sm"
         containerClassName="w-full"
         aria-label="节点模型"
         className={control + ' mt-1'}
         value={value ?? ''}
-        onChange={(e) => onChange(e.target.value || undefined)}
+        onValueChange={(selectedValue) => onChange(selectedValue || undefined)}
       >
-        <NativeSelectOption value="">默认服务端模型</NativeSelectOption>
+        <SelectOption value="">默认服务端模型</SelectOption>
         {value && !ids.includes(value) && (
-          <NativeSelectOption value={value}>{value}（未登记）</NativeSelectOption>
+          <SelectOption value={value}>{value}（未登记）</SelectOption>
         )}
         {ids.map((id) => (
-          <NativeSelectOption value={id} key={id}>
+          <SelectOption value={id} key={id}>
             {id}
-          </NativeSelectOption>
+          </SelectOption>
         ))}
-      </NativeSelect>
+      </SelectField>
     </label>
   )
 }
@@ -406,14 +406,14 @@ function BusinessConfig({
       <div className="space-y-3">
         <label className="block text-xs">
           角色 (Role)
-          <NativeSelect
+          <SelectField
             size="sm"
             containerClassName="w-full"
             aria-label="Agent 角色"
             className={control + ' mt-1'}
             value={config.role}
-            onChange={(e) => {
-              const role = roleSchema.parse(e.target.value)
+            onValueChange={(selectedValue) => {
+              const role = roleSchema.parse(selectedValue)
               setConfig({
                 ...config,
                 role,
@@ -422,11 +422,11 @@ function BusinessConfig({
             }}
           >
             {Object.entries(roles).map(([key, role]) => (
-              <NativeSelectOption key={key} value={key}>
+              <SelectOption key={key} value={key}>
                 {role.label}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </SelectField>
         </label>
         <ModelPicker value={config.model} onChange={(model) => setConfig({ ...config, model })} />
         <div className="space-y-2">
@@ -530,15 +530,15 @@ function BusinessConfig({
         <h3 className="text-xs font-semibold">质量验收 · Verify</h3>
         <label className="block text-xs">
           验收方式
-          <NativeSelect
+          <SelectField
             size="sm"
             containerClassName="w-full"
             aria-label="验收方式"
             className={control + ' mt-1'}
             value={config.mode}
-            onChange={(e) => {
+            onValueChange={(selectedValue) => {
               setConfig(
-                e.target.value === 'assert'
+                selectedValue === 'assert'
                   ? { ...defaultVerifyConfig, source: config.source }
                   : {
                       mode: 'judge',
@@ -548,42 +548,44 @@ function BusinessConfig({
               )
             }}
           >
-            <NativeSelectOption value="assert">确定性 Assert</NativeSelectOption>
-            <NativeSelectOption value="judge">AI Judge</NativeSelectOption>
-          </NativeSelect>
+            <SelectOption value="assert">确定性 Assert</SelectOption>
+            <SelectOption value="judge">AI Judge</SelectOption>
+          </SelectField>
         </label>
         <label className="block text-xs">
           验收来源
-          <NativeSelect
+          <SelectField
             size="sm"
             containerClassName="w-full"
             aria-label="验收来源"
             className={control + ' mt-1'}
             value={config.source ?? ''}
-            onChange={(e) => setConfig({ ...config, source: e.target.value || undefined })}
+            onValueChange={(selectedValue) =>
+              setConfig({ ...config, source: selectedValue || undefined })
+            }
           >
-            <NativeSelectOption value="">自动（单上游产物 / 多上游集合）</NativeSelectOption>
+            <SelectOption value="">自动（单上游产物 / 多上游集合）</SelectOption>
             {parents.map((parent) => (
-              <NativeSelectOption key={parent.id} value={parent.id}>
+              <SelectOption key={parent.id} value={parent.id}>
                 {parent.data.meta.title}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </SelectField>
         </label>
         {config.mode === 'judge' && (
           <label className="block text-xs">
             事实证据来源（可选，直接上游）
-            <NativeSelect
+            <SelectField
               size="sm"
               containerClassName="w-full"
               aria-label="事实证据来源"
               className={control + ' mt-1'}
               value={config.evidenceSource ?? ''}
-              onChange={(e) =>
-                setConfig({ ...config, evidenceSource: e.target.value || undefined })
+              onValueChange={(selectedValue) =>
+                setConfig({ ...config, evidenceSource: selectedValue || undefined })
               }
             >
-              <NativeSelectOption value="">未配置</NativeSelectOption>
+              <SelectOption value="">未配置</SelectOption>
               {parents
                 .filter(
                   (p) =>
@@ -591,11 +593,11 @@ function BusinessConfig({
                     hasNetworkTools(p.data.definition.config),
                 )
                 .map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <SelectOption key={p.id} value={p.id}>
                     {p.data.meta.title}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-            </NativeSelect>
+            </SelectField>
             <span className="block text-muted-foreground">
               配置后必须有已读取原文且引用真实来源，否则验收失败。
             </span>
@@ -603,30 +605,30 @@ function BusinessConfig({
         )}
         <label className="block text-xs">
           自动返工目标
-          <NativeSelect
+          <SelectField
             size="sm"
             containerClassName="w-full"
             aria-label="自动返工目标"
             className={control + ' mt-1'}
             value={config.rework?.target ?? ''}
-            onChange={(e) =>
+            onValueChange={(selectedValue) =>
               setConfig({
                 ...config,
-                rework: e.target.value
-                  ? { target: e.target.value, maxRounds: config.rework?.maxRounds ?? 1 }
+                rework: selectedValue
+                  ? { target: selectedValue, maxRounds: config.rework?.maxRounds ?? 1 }
                   : undefined,
               })
             }
           >
-            <NativeSelectOption value="">不自动返工</NativeSelectOption>
+            <SelectOption value="">不自动返工</SelectOption>
             {parents
               .filter((parent) => parent.data.meta.type === 'agent')
               .map((parent) => (
-                <NativeSelectOption key={parent.id} value={parent.id}>
+                <SelectOption key={parent.id} value={parent.id}>
                   {parent.data.meta.title}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </SelectField>
         </label>
         {config.rework && (
           <label className="block text-xs">
@@ -728,21 +730,23 @@ function BusinessConfig({
         <h3 className="text-xs font-semibold">条件分支规则</h3>
         <label className="block text-xs">
           比较来源
-          <NativeSelect
+          <SelectField
             size="sm"
             containerClassName="w-full"
             aria-label="条件来源"
             className={control + ' mt-1'}
             value={config.source ?? ''}
-            onChange={(e) => setConfig({ ...config, source: e.target.value || undefined })}
+            onValueChange={(selectedValue) =>
+              setConfig({ ...config, source: selectedValue || undefined })
+            }
           >
-            <NativeSelectOption value="">自动上游 / 工作流输入</NativeSelectOption>
+            <SelectOption value="">自动上游 / 工作流输入</SelectOption>
             {parents.map((n) => (
-              <NativeSelectOption key={n.id} value={n.id}>
+              <SelectOption key={n.id} value={n.id}>
                 {n.data.meta.title}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </SelectField>
         </label>
         <JsonField
           label="安全条件规则"
@@ -758,18 +762,18 @@ function BusinessConfig({
     return (
       <div className="space-y-3 rounded-lg border p-3">
         <h3 className="text-xs font-semibold">受限数据操作</h3>
-        <NativeSelect
+        <SelectField
           size="sm"
           containerClassName="w-full"
           aria-label="脚本操作"
           className={control}
           value={config.operation}
-          onChange={(e) => setConfig({ ...config, operation: e.target.value })}
+          onValueChange={(selectedValue) => setConfig({ ...config, operation: selectedValue })}
         >
-          <NativeSelectOption value="identity">原样返回</NativeSelectOption>
-          <NativeSelectOption value="count">元素计数</NativeSelectOption>
-          <NativeSelectOption value="sum">数字求和</NativeSelectOption>
-        </NativeSelect>
+          <SelectOption value="identity">原样返回</SelectOption>
+          <SelectOption value="count">元素计数</SelectOption>
+          <SelectOption value="sum">数字求和</SelectOption>
+        </SelectField>
         <JsonField
           label="输入覆盖 (JSON)"
           value={'value' in config ? config.value : undefined}
@@ -863,18 +867,22 @@ function NodeProperties({ node }: { node: StudioNode }) {
             <div className="text-[11px] text-muted-foreground break-all">ID: {node.id}</div>
             <label className="block text-xs font-medium">
               汇合规则
-              <NativeSelect
+              <SelectField
                 size="sm"
                 containerClassName="w-full"
                 aria-label="汇合规则"
                 className={control + ' mt-1'}
                 value={definition.join ?? 'all_success'}
-                onChange={(e) => setDef({ join: joinRuleSchema.parse(e.target.value) })}
+                onValueChange={(selectedValue) =>
+                  setDef({ join: joinRuleSchema.parse(selectedValue) })
+                }
               >
                 {joinRuleSchema.options.map((j) => (
-                  <NativeSelectOption key={j}>{j}</NativeSelectOption>
+                  <SelectOption key={j} value={j}>
+                    {j}
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </SelectField>
             </label>
             {definition.kind !== 'approval' && (
               <>

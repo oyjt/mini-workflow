@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Copy, Eye, MoreHorizontal, Play, Trash2 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Copy, MoreHorizontal, Play, Trash2 } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -69,11 +69,6 @@ export function RunActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={5} className="min-w-36">
-          <DropdownMenuItem asChild>
-            <Link to={'/runs/' + run.id}>
-              <Eye size={15} /> 查看详情
-            </Link>
-          </DropdownMenuItem>
           <DropdownMenuItem disabled={!run.canDelete} onSelect={() => setRepeat(true)}>
             <Play size={15} /> 重新运行
           </DropdownMenuItem>

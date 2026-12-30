@@ -632,7 +632,7 @@ function RunDetailContent() {
         </Link>
         <h1 className="text-base font-semibold">运行详情</h1>
         {(webpageFailed || tavilyArticleFailed) && (
-          <Button variant="outline" size="sm" onClick={() => setFallback(true)}>
+          <Button variant="default" size="sm" onClick={() => setFallback(true)}>
             粘贴原文重试
           </Button>
         )}
@@ -642,7 +642,7 @@ function RunDetailContent() {
             <>
               <Button
                 size="sm"
-                variant="outline"
+                variant={webpageFailed || tavilyArticleFailed ? 'outline' : 'default'}
                 disabled={busy || !canDeleteRun(run)}
                 onClick={() => setConfirm('rerun')}
               >
@@ -684,7 +684,7 @@ function RunDetailContent() {
               </Button>
               <Button
                 size="sm"
-                variant="outline"
+                variant={run.status === 'paused' ? 'default' : 'outline'}
                 disabled={busy || !['paused', 'waiting_approval', 'pending'].includes(run.status)}
                 onClick={() => void action(() => runs.control(id, 'resume'))}
               >
@@ -1169,6 +1169,8 @@ function RunDetailContent() {
                     <Button
                       disabled={busy}
                       size="sm"
+                      variant="outline"
+                      className="border-amber-500/50 text-amber-700 dark:text-amber-400"
                       onClick={() => void action(() => runs.approve(id, selected, true))}
                     >
                       批准
