@@ -102,7 +102,7 @@ export function defaultNode(type: StudioNodeType, id: string): NodeDefinition {
     executor: type,
     idempotent: type !== 'agent' && type !== 'verify',
     config,
-    ...(['agent', 'verify'].includes(type) ? { timeoutMs: 120_000 } : {}),
+    ...(['agent', 'verify'].includes(type) ? { timeoutMs: 300_000 } : {}),
   }
 }
 export function inferType(node: NodeDefinition): StudioNodeType {

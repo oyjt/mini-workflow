@@ -93,11 +93,15 @@ export const runs = {
     request(path(id) + '/nodes/' + encodeURIComponent(nodeId) + '/approve', runSchema, 'POST', {
       approved,
     }),
-  reconcile: (id: string, nodeId: string, decision: ReconciliationDecision) =>
-    request(
-      path(id) + '/nodes/' + encodeURIComponent(nodeId) + '/reconcile',
-      runSchema,
-      'POST',
-      decision,
-    ),
+  reconcile: (
+    id: string,
+    nodeId: string,
+    decision: ReconciliationDecision,
+    expectedAttempt: number,
+  ) =>
+    request(path(id) + '/nodes/' + encodeURIComponent(nodeId) + '/reconcile', runSchema, 'POST', {
+      ...decision,
+      expectedAttempt,
+      continueRun: true,
+    }),
 }

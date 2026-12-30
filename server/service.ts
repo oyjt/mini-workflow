@@ -3,7 +3,7 @@ import { verifyConfigSchema } from '../studio/agent.ts'
 import type { WorkflowEngine } from '../src/engine.ts'
 import type { StudioStore } from './storage.ts'
 import { StudioError } from './storage.ts'
-import type { JsonValue, WorkflowRun } from '../src/types.ts'
+import type { JsonValue, ReconciliationDecision, WorkflowRun } from '../src/types.ts'
 import { z } from 'zod'
 import { isRunTerminal } from '../src/state.ts'
 import { type ParsedDocument, validateDocument } from '../studio/document.ts'
@@ -133,6 +133,30 @@ export class StudioService {
         rerun: [],
       }
     }
+  }
+  /** 一次明确核实决定只在当前安全边界生效；有未处理事项则保持等待。 */
+  reconcile(
+    id: string,
+    nodeId: string,
+    decision: ReconciliationDecision,
+    continueRun: boolean,
+  ): WorkflowRun {
+    if (this.active.has(id)) throw new StudioError('执行仍在收尾，请稍后重试。', 409)
+    const pending = this.read(id).nodes[nodeId]?.status === 'uncertain'
+    const run = this.engine.reconcile(id, nodeId, decision)
+    // 已处理的重复请求只返回快照，绝不重新启动；主动暂停、取消或现有审批均不自动跨过。
+    if (
+      pending &&
+      continueRun &&
+      run.status === 'paused' &&
+      !run.pauseRequested &&
+      !run.cancelRequested &&
+      !Object.values(run.nodes).some((node) =>
+        ['uncertain', 'waiting_approval', 'running'].includes(node.status),
+      )
+    )
+      return this.launch(id, true)
+    return run
   }
   launch(id: string, resume = false): WorkflowRun {
     const run = this.read(id)

@@ -5,6 +5,7 @@ import { createApp } from '../../server/app.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { UncertainExecutionError } from '../../src/retry.ts'
+import { defaultNode } from '../../studio/document.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { WebpageError } from '../../server/webpage.ts'
 import type { WorkflowDefinition } from '../../src/types.ts'
@@ -73,6 +74,147 @@ const flow = (executor: 'agent' | 'verify', timeoutMs?: number): WorkflowDefinit
   ],
 })
 describe('AI 生成及节点安全错误协议', () => {
+  it('新建 Agent 和 Verify 默认五分钟，不自动改变旧冻结节点', () => {
+    expect(defaultNode('agent', 'a').timeoutMs).toBe(300_000)
+    expect(defaultNode('verify', 'v').timeoutMs).toBe(300_000)
+  })
+
+  it('显式核实安全继续：等待全部未知节点，拒绝迟到授权，不重跑成功节点', async () => {
+    const store = new StudioStore(':memory:')
+    try {
+      const calls: string[] = []
+      const registry = createRegistry(null).register('effect', (context) => {
+        calls.push(context.nodeId + ':' + context.attempt)
+        if (
+          (context.nodeId === 'a' && context.attempt < 3) ||
+          (context.nodeId === 'b' && context.attempt === 1)
+        )
+          throw new UncertainExecutionError('未收到回执')
+        return context.nodeId
+      })
+      const engine = new WorkflowEngine(registry, { store })
+      const app = createApp({ store, engine, model: null })
+      const id = engine.createRun({
+        id: 'continue-reconcile',
+        nodes: [
+          { id: 'prep', executor: 'effect', idempotent: true },
+          { id: 'a', executor: 'effect', timeoutMs: 120_000 },
+          { id: 'b', executor: 'effect' },
+          { id: 'end', executor: 'end' },
+        ],
+        edges: [
+          { from: 'prep', to: 'a' },
+          { from: 'prep', to: 'b' },
+          { from: 'a', to: 'end' },
+          { from: 'b', to: 'end' },
+        ],
+      })
+      const initial = await engine.execute(id)
+      expect(initial.status).toBe('uncertain')
+      const retry = (node: string, expectedAttempt: number) =>
+        app.request('http://localhost/api/runs/' + id + '/nodes/' + node + '/reconcile', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            action: 'retry',
+            reason: '用户授权本次重试',
+            expectedAttempt,
+            continueRun: true,
+          }),
+        })
+      expect((await retry('a', 1)).status).toBe(200)
+      expect(engine.getRun(id).status).toBe('uncertain')
+      expect(engine.getRun(id).nodes.a?.status).toBe('ready')
+      expect((await retry('a', 1)).status).toBe(200)
+      expect(calls.filter((call) => call.startsWith('a:'))).toEqual(['a:1'])
+      expect((await retry('b', 1)).status).toBe(200)
+      await expect.poll(() => engine.getRun(id).nodes.a?.status).toBe('uncertain')
+      expect(engine.getRun(id).nodes.a?.attempts).toBe(2)
+      expect(engine.getRun(id).status).toBe('uncertain')
+      expect((await retry('a', 1)).status).toBe(409)
+      expect(engine.getRun(id).nodes.a?.attempts).toBe(2)
+      expect((await retry('a', 2)).status).toBe(200)
+      await expect.poll(() => engine.getRun(id).status).toBe('succeeded')
+      const finished = engine.getRun(id)
+      expect(finished.nodes.prep).toEqual(initial.nodes.prep)
+      expect(finished.definition).toEqual(initial.definition)
+      expect(finished.nodes.a?.attemptHistory?.map((item) => item.status)).toEqual([
+        'uncertain',
+        'uncertain',
+        'succeeded',
+      ])
+      expect(calls.filter((item) => item.startsWith('a:'))).toEqual(['a:1', 'a:2', 'a:3'])
+    } finally {
+      store.close()
+    }
+  })
+
+  it('主动暂停、等待人工审批和取消时，核实重试不越过安全边界', async () => {
+    for (const condition of ['pause', 'approval', 'cancel'] as const) {
+      const store = new StudioStore(':memory:')
+      try {
+        let release!: () => void
+        let started!: () => void
+        const entered = new Promise<void>((resolve) => {
+          started = resolve
+        })
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const registry = createRegistry(null).register('effect', async (context) => {
+          if (context.attempt === 1) {
+            started()
+            await gate
+            throw new UncertainExecutionError('未收到回执')
+          }
+          return '重试完成'
+        })
+        const engine = new WorkflowEngine(registry, { store })
+        const app = createApp({ store, engine, model: null })
+        const id = engine.createRun({
+          id: 'blocked-continue',
+          nodes: [
+            { id: 'effect', executor: 'effect' },
+            ...(condition === 'approval' ? [{ id: 'approval', kind: 'approval' as const }] : []),
+          ],
+          edges: [],
+        })
+        const running = engine.execute(id)
+        await entered
+        if (condition === 'pause') engine.pause(id)
+        release()
+        expect((await running).status).toBe('uncertain')
+        if (condition === 'cancel') engine.cancel(id)
+        const submit = (decision: Record<string, unknown>) =>
+          app.request('http://localhost/api/runs/' + id + '/nodes/effect/reconcile', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              reason: '用户明确决定',
+              expectedAttempt: 1,
+              continueRun: true,
+              ...decision,
+            }),
+          })
+        const response = await submit({ action: 'retry' })
+        if (condition === 'cancel') {
+          expect(response.status).toBe(400)
+          expect((await submit({ action: 'failed', error: '按失败处理' })).status).toBe(200)
+          expect(engine.getRun(id).status).toBe('cancelled')
+        } else {
+          expect(response.status).toBe(200)
+          expect(engine.getRun(id).status).toBe('paused')
+          expect(engine.getRun(id).nodes.effect?.status).toBe('ready')
+          if (condition === 'approval')
+            expect(engine.getRun(id).nodes.approval?.status).toBe('waiting_approval')
+        }
+        expect(engine.getRun(id).nodes.effect?.attempts).toBe(1)
+      } finally {
+        store.close()
+      }
+    }
+  })
+
   it('人工核实拒绝空输出和激活分支缺失的字段，保留待核实状态', async () => {
     const store = new StudioStore(':memory:')
     try {
@@ -103,7 +245,12 @@ describe('AI 生成及节点安全错误协议', () => {
         app.request('http://localhost/api/runs/' + id + '/nodes/model/reconcile', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'succeeded', reason: '已核实', output }),
+          body: JSON.stringify({
+            action: 'succeeded',
+            reason: '已核实',
+            output,
+            expectedAttempt: 1,
+          }),
         })
       for (const output of [null, { text: '真实正文', use: true }]) {
         expect((await submit(output)).status).toBe(400)
@@ -154,7 +301,12 @@ describe('AI 生成及节点安全错误协议', () => {
           app.request('http://localhost/api/runs/' + id + '/nodes/model/reconcile', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'succeeded', reason: '已核实', output }),
+            body: JSON.stringify({
+              action: 'succeeded',
+              reason: '已核实',
+              output,
+              expectedAttempt: 1,
+            }),
           })
         expect((await submit({ text: '真实正文' })).status).toBe(400)
         expect(engine.getRun(id).nodes.model?.status).toBe('uncertain')
@@ -181,7 +333,12 @@ describe('AI 生成及节点安全错误协议', () => {
         app.request('http://localhost/api/runs/' + id + '/nodes/source/reconcile', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'succeeded', reason: '已核实实际空值', output }),
+          body: JSON.stringify({
+            action: 'succeeded',
+            reason: '已核实实际空值',
+            output,
+            expectedAttempt: 1,
+          }),
         })
       const id = engine.createRun({
         id: 'null-flow',

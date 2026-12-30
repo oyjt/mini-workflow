@@ -47,3 +47,10 @@ Core 维持 compileGraph → ReadyQueue → beginAttempt → NodeExecutor → fi
 ## Studio UI 组件规范
 
 基础 UI 使用官方 shadcn/ui New York v4 / Radix 源码及 Tailwind v4 共享 CSS tokens，原生选择框保留表单语义。统一表单、标签页、折叠、表格、状态标记和菜单/确认弹窗，不把 UI 组件或私有状态引入 DAG Core。配色及真实验收依据见 [Studio shadcn/ui 统一改造](docs/studio-shadcn-refactor.md)。
+
+
+### 未确认结果与安全继续
+
+- Agent/Verify 新定义的默认节点执行限时为 300000ms；保存过的工作流及冻结运行不迁移，手工重试继续使用原定义、已有执行尝试和模型预算。
+- 非幂等超时只标记 uncertain（未确认），不声称失败或成功。核心 reconcile 保留真实决定及历史。Studio 的核实请求携带当前执行次数和明确继续意图；尝试次数变化时拒绝过期授权，重复请求不启动第二次执行。
+- 服务端仅在本次核实新生效、已到安全边界、没有其他未确认节点/现存审批/主动暂停/取消或活动执行器时复用原 resume 入口继续。仍有待处理事项时保持等待，禁止自动重放未知副作用。Verify 不允许手工伪造通过。
