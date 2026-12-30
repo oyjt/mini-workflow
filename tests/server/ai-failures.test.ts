@@ -72,6 +72,48 @@ const flow = (executor: 'agent' | 'verify', timeoutMs?: number): WorkflowDefinit
   ],
 })
 describe('AI 生成及节点安全错误协议', () => {
+  it('人工核实拒绝空输出和激活分支缺失的字段，保留待核实状态', async () => {
+    const store = new StudioStore(':memory:')
+    try {
+      const model = new MockLanguageModelV4({
+        doGenerate: async (options) => {
+          await delay(1000, undefined, { signal: options.abortSignal })
+          return answer('正文')
+        },
+      })
+      const engine = new WorkflowEngine(createRegistry(model), { store })
+      const app = createApp({ store, engine, model })
+      const definition = flow('agent', 25)
+      definition.nodes.push({
+        id: 'report',
+        executor: 'agent',
+        config: {
+          bindings: [{ name: 'body', source: 'upstream', nodeId: 'model', path: ['text'] }],
+        },
+      })
+      definition.edges.push({
+        from: 'model',
+        to: 'report',
+        when: { op: 'eq', path: ['use'], value: true },
+      })
+      const id = engine.createRun(definition)
+      expect((await engine.execute(id)).status).toBe('uncertain')
+      const submit = (output: unknown) =>
+        app.request('http://localhost/api/runs/' + id + '/nodes/model/reconcile', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'succeeded', reason: '已核实', output }),
+        })
+      for (const output of [null, { use: true }]) {
+        expect((await submit(output)).status).toBe(400)
+        expect(engine.getRun(id).nodes.model?.status).toBe('uncertain')
+      }
+      expect((await submit({ use: false })).status).toBe(200)
+      expect(engine.getRun(id).nodes.model?.status).toBe('succeeded')
+    } finally {
+      store.close()
+    }
+  })
   it('生成长度限制、协议、服务、未配置分别返回可操作 code，不泄露请求或原始输出', async () => {
     const length = await generate(new MockLanguageModelV4({ doGenerate: answer(secret, 'length') }))
     expect(length.body).toMatchObject({
