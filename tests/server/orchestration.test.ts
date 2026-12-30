@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { SQLiteStore } from '../../src/storage/sqlite.ts'
 import { createRegistry } from '../../server/executors.ts'
-import { checkAssertion } from '../../server/verify.ts'
+import { checkAssertion, executeVerify } from '../../server/verify.ts'
 import { buildTemplateDocument } from '../../server/ai.ts'
 import { classifyTask, workflowTemplate } from '../../studio/templates.ts'
 import { agentConfigSchema } from '../../studio/agent.ts'
@@ -200,8 +200,111 @@ describe('确定性与结构化验收', () => {
     expect(JSON.stringify(run)).not.toContain('secret-provider-key')
     if (code === 'acceptance_failed') expect(runUsage(run).totalTokens).toBe(12)
   })
+  it('Judge 接受较长连续证据并记录结构化失败详情', async () => {
+    const longEvidence = '证据'.repeat(2000)
+    const context = {
+      runId: 'r',
+      nodeId: 'verify',
+      attempt: 1,
+      idempotencyKey: 'r:verify',
+      input: { task: '检查' },
+      upstream: { a: { text: longEvidence + '尾' } },
+      config: { mode: 'judge', source: 'a', criteria: ['事实'] },
+      signal: new AbortController().signal,
+    }
+    const check = {
+      criterionId: 0,
+      passed: true,
+      reason: '理'.repeat(1000),
+      evidence: longEvidence,
+    }
+    const verifyText = (text: string) =>
+      executeVerify(context, new MockLanguageModelV4({ doGenerate: answer(text) }))
+    const verify = (output: unknown) => verifyText(JSON.stringify(output))
+    await expect(verify({ checks: [check] })).resolves.toMatchObject({ passed: true })
+    await expect(
+      verify({ checks: [{ ...check, evidence: longEvidence + '尾' }] }),
+    ).rejects.toMatchObject({
+      failure: {
+        code: 'invalid_output',
+        detail: { outputIssues: [{ path: 'checks.0.evidence', code: 'too_big' }] },
+      },
+    })
+    await expect(
+      verify({ checks: [{ ...check, reason: '理'.repeat(1001) }] }),
+    ).rejects.toMatchObject({
+      failure: {
+        code: 'invalid_output',
+        detail: { outputIssues: [{ path: 'checks.0.reason', code: 'too_big' }] },
+      },
+    })
+    for (const output of [
+      { checks: { 0: check }, summary: '附带说明', passed: true },
+      { checks: check },
+      [check],
+      { checks: JSON.stringify(check) },
+      { checks: JSON.stringify([check]) },
+    ]) {
+      await expect.soft(verify(output)).resolves.toMatchObject({ passed: true })
+    }
+    const pass = { ...check, reason: '通过', evidence: '证据' }
+    const fail = { ...pass, passed: false, reason: '不通过', evidence: '' }
+    const passJson = JSON.stringify({ checks: [pass] })
+    const failJson = JSON.stringify({ checks: [fail] })
+    const verifyTwo = (text: string) =>
+      executeVerify(
+        { ...context, config: { ...context.config, criteria: ['事实', '第二项'] } },
+        new MockLanguageModelV4({ doGenerate: answer(text) }),
+      )
+    const twoChecks = [pass, { ...pass, criterionId: 1 }]
+    await expect(
+      verifyTwo('```json\n' + JSON.stringify(twoChecks) + '\n```'),
+    ).resolves.toMatchObject({
+      passed: true,
+      checks: [{ criterion: '事实' }, { criterion: '第二项' }],
+    })
+    await expect(verify({ checks: [fail], passed: false })).rejects.toMatchObject({
+      failure: { code: 'acceptance_failed' },
+    })
+    for (const text of [
+      passJson + '\n' + failJson,
+      JSON.stringify([pass]) + '\n' + JSON.stringify([fail]),
+      '```json\n' + passJson + '\n```\n```json\n' + failJson + '\n```',
+      '另一个结论：' + failJson + '\n```json\n' + passJson + '\n```',
+      JSON.stringify({ checks: [pass], passed: false }),
+      JSON.stringify({ checks: [fail], passed: true }),
+      JSON.stringify({ checks: [pass], passed: 'true' }),
+      JSON.stringify({ checks: [pass], unknown: 'secret-provider-key' }),
+      JSON.stringify({ checks: { 1: pass } }),
+      JSON.stringify({ checks: { invalid: pass } }),
+      JSON.stringify({ checks: { checks: [pass] } }),
+      JSON.stringify({ checks: [[pass]] }),
+      '{"checks":[' +
+        JSON.stringify(pass).replace('"passed":true', '"passed":false,"passed":true') +
+        ']}',
+      '{"checks":[' + JSON.stringify(pass) + '],"passed":false,"\\u0070assed":true}',
+      JSON.stringify({ checks: [{ ...pass, evidence: 'fabricated string' }] }),
+      JSON.stringify({ checks: [{ ...pass, evidence: '' }] }),
+    ]) {
+      const result = await verifyText(text).catch((error) => error)
+      expect(result).toMatchObject({ failure: { code: 'invalid_output' } })
+      expect(JSON.stringify(result)).not.toContain('secret-provider-key')
+    }
+    for (const checks of [[pass], [pass, pass], [pass, { ...pass, criterionId: 3 }]])
+      await expect(verifyTwo(JSON.stringify(checks))).rejects.toMatchObject({
+        failure: { code: 'invalid_output' },
+      })
+    await expect(verify({ checks: [{ ...check, evidence: 123 }] })).rejects.toMatchObject({
+      failure: {
+        code: 'invalid_output',
+        detail: {
+          outputIssues: [{ path: 'checks.0.evidence', code: 'invalid_type' }],
+          outputLength: expect.any(Number),
+        },
+      },
+    })
+  })
   it('Judge 接受连续原文与首尾空白，拒绝省略否定上下文、虚构及字段名', async () => {
-    const { executeVerify } = await import('../../server/verify.ts')
     const context = {
       runId: 'r',
       nodeId: 'verify',

@@ -1,6 +1,6 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 const customModels = new WeakSet<object>()
-import type { LanguageModel, LanguageModelUsage } from 'ai'
+import { APICallError, type LanguageModel, type LanguageModelUsage } from 'ai'
 import { z } from 'zod'
 import { ExecutorFailure } from '../src/executor.ts'
 import { outputTokenBudgetSchema } from '../studio/agent.ts'
@@ -43,6 +43,37 @@ export function configuredModel(env = process.env, requested?: string): Language
   return model
 }
 export type ModelResolver = (id: string) => LanguageModel | undefined
+
+/** 仅记录安全的 HTTP 状态和供应商重试标记；后者不是应用自动重试授权。 */
+type ProviderFailure = { statusCode?: number; retryable?: boolean }
+export function providerFailureDetail(error: unknown): ProviderFailure {
+  if (!APICallError.isInstance(error)) return {}
+  const statusCode = error.statusCode
+  return {
+    ...(typeof statusCode === 'number' &&
+    Number.isInteger(statusCode) &&
+    statusCode >= 100 &&
+    statusCode <= 599
+      ? { statusCode }
+      : {}),
+    ...(typeof error.isRetryable === 'boolean' ? { retryable: error.isRetryable } : {}),
+  }
+}
+
+export function providerFailureMessage({
+  statusCode,
+  retryable,
+}: ProviderFailure): string | undefined {
+  if (statusCode === 401)
+    return '模型服务认证失败（HTTP 401），请检查服务端 API Key 和模型连接配置。'
+  if (statusCode === 403)
+    return '模型服务拒绝访问（HTTP 403），请检查账户权限、模型授权及服务端配置。'
+  if (statusCode === 429)
+    return '模型服务触发限流或额度限制（HTTP 429），请检查服务商额度及限流，确认后手动重新运行。'
+  if (statusCode && statusCode >= 500)
+    return `模型服务暂时不可用（HTTP ${statusCode}），请稍后确认服务状态再手动重新运行。`
+  if (retryable) return '模型服务连接暂时异常，请检查服务状态后手动重新运行。'
+}
 
 export function modelName(model: LanguageModel): string {
   return typeof model === 'string' ? model : model.modelId

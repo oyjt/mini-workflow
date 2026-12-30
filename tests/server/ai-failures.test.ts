@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { APICallError } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
@@ -444,6 +445,53 @@ describe('AI 生成及节点安全错误协议', () => {
       })
       expect(run.nodes.end?.status).toBe('skipped')
       expect(JSON.stringify(run)).not.toContain(secret)
+    },
+  )
+  it('Judge 正常结束但输出无效时不保存模型原文', async () => {
+    const model = new MockLanguageModelV4({ doGenerate: answer(secret) })
+    const engine = new WorkflowEngine(createRegistry(model))
+    const run = await engine.execute(engine.createRun(flow('verify')))
+    expect(run.nodes.model?.failure).toMatchObject({
+      code: 'invalid_output',
+      detail: { outputLength: secret.length },
+    })
+    expect(JSON.stringify(run)).not.toContain(secret)
+  })
+  it.each([
+    ['agent', 401, false, '认证失败'],
+    ['verify', 401, false, '认证失败'],
+    ['agent', 403, false, '拒绝访问'],
+    ['verify', 403, false, '拒绝访问'],
+    ['agent', 429, true, '限流或额度'],
+    ['verify', 429, true, '限流或额度'],
+    ['agent', 503, true, '暂时不可用'],
+    ['verify', 503, true, '暂时不可用'],
+  ] as const)(
+    '%s 供应商 HTTP %i 故障仅记录安全状态、明确指引且不自动重试',
+    async (executor, statusCode, retryable, guidance) => {
+      const model = new MockLanguageModelV4({
+        doGenerate: async () => {
+          throw new APICallError({
+            message: secret,
+            url: 'https://example.test/messages',
+            requestBodyValues: { secret },
+            statusCode,
+            responseHeaders: { authorization: secret },
+            responseBody: secret,
+          })
+        },
+      })
+      const engine = new WorkflowEngine(createRegistry(model))
+      const run = await engine.execute(engine.createRun(flow(executor)))
+      expect(run.nodes.model?.failure).toMatchObject({
+        code: 'model_error',
+        detail: { statusCode, retryable },
+      })
+      expect(run.nodes.model?.error).toContain(guidance)
+      expect(run.nodes.model?.error).toContain('HTTP ' + statusCode)
+      expect(model.doGenerateCalls).toHaveLength(1)
+      expect(JSON.stringify(run)).not.toContain(secret)
+      expect(JSON.stringify(run)).not.toContain('example.test/messages')
     },
   )
   it('取消模型调用不冒充模型故障，且不激活下游', async () => {
