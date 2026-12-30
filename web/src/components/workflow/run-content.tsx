@@ -313,7 +313,7 @@ export function ContentActions({
         {!icons && '复制 ' + label}
       </Button>
       <Button
-        variant="outline"
+        variant={icons ? 'ghost' : 'outline'}
         size={icons ? 'icon-sm' : 'sm'}
         aria-label={'导出 ' + label}
         title={'导出 ' + label}

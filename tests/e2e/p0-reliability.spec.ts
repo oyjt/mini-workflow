@@ -153,6 +153,16 @@ test('网页分析网址与手动原文入口、Tavily 提取失败及独立降�
   await expect(page.getByTestId('verification-status')).toHaveText('验收通过')
   await capture(page, 'p0-c-url-success')
   await page.locator('[data-node-id=verify]').click()
+  const aside = page.locator('main aside')
+  const copy = aside.getByRole('button', { name: '复制 JSON', exact: true })
+  const download = aside.getByRole('button', { name: '导出 JSON', exact: true })
+  for (const control of [copy, download]) {
+    await expect(control).toHaveAttribute('data-variant', 'ghost')
+    await expect(control).toHaveAttribute('data-size', 'icon-sm')
+    await expect(control).toHaveCSS('border-top-width', '0px')
+  }
+  await copy.scrollIntoViewIfNeeded()
+  await capture(page, 'knowledge-artifact-actions')
   const settings = page.getByRole('region', { name: '节点配置' })
   await expect(settings).toContainText('知识总结')
   await expect(settings).toContainText('远程网页提取')
