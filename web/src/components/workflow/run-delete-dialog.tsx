@@ -28,11 +28,13 @@ export function RunDeleteDialog({
   const [preview, setPreview] = useState<DeletePreview | null>(null)
   const [include, setInclude] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const key = ids.join(',')
   useEffect(() => {
     let current = true
     setPreview(null)
     setInclude(false)
+    setError('')
     if (key)
       void runs
         .deletePreview(key.split(','))
@@ -40,7 +42,11 @@ export function RunDeleteDialog({
           if (current) setPreview(value)
         })
         .catch((error) => {
-          if (current) onError(error instanceof Error ? error.message : '删除检查失败')
+          if (current) {
+            const message = error instanceof Error ? error.message : '删除检查失败'
+            setError(message)
+            onError(message)
+          }
         })
     return () => {
       current = false
@@ -90,8 +96,13 @@ export function RunDeleteDialog({
               </p>
             )}
           </div>
-        ) : (
+        ) : !error ? (
           <p className="text-xs text-muted-foreground">正在检查完整返工谱系…</p>
+        ) : null}
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
@@ -100,11 +111,14 @@ export function RunDeleteDialog({
             disabled={busy || !canRemove}
             onClick={async () => {
               setBusy(true)
+              setError('')
               try {
                 await runs.remove(selected)
                 await onDeleted(selected)
               } catch (e) {
-                onError(e instanceof Error ? e.message : '删除失败')
+                const message = e instanceof Error ? e.message : '删除失败'
+                setError(message)
+                onError(message)
               } finally {
                 setBusy(false)
               }

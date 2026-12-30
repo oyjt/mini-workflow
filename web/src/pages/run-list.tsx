@@ -17,7 +17,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
-  Eye,
   History,
   RefreshCw,
   Search,
@@ -302,19 +301,11 @@ export function RunList() {
                           : (usage.partial ? '≥' : '') + usage.totalTokens.toLocaleString()}
                       </TableCell>
                       <TableCell className="px-3 py-2 max-sm:sticky max-sm:right-0 max-sm:z-10 max-sm:bg-card max-sm:border-l">
-                        <div className="flex items-center gap-1">
-                          <Link
-                            to={'/runs/' + run.id}
-                            className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap hover:underline"
-                          >
-                            <Eye size={15} aria-hidden="true" /> 查看
-                          </Link>
-                          <RunActions
-                            run={run}
-                            onDelete={() => setDeleting([run.id])}
-                            onError={setError}
-                          />
-                        </div>
+                        <RunActions
+                          run={run}
+                          onDelete={() => setDeleting([run.id])}
+                          onError={setError}
+                        />
                       </TableCell>
                     </TableRow>
                   )

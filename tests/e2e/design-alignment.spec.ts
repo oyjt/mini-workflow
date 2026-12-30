@@ -123,6 +123,15 @@ test('服务端分页跨页选择完整返工谱系、原子删除，首页只�
     )
     .toBe(true)
   expect(requested).not.toContain('/api/runs')
+  await page.getByRole('button', { name: '运行操作 ' + child.slice(0, 8) }).click()
+  await page.getByRole('menuitem', { name: '删除' }).click()
+  await expect(page.getByRole('alertdialog').getByText('删除 2 条运行记录？')).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeDisabled()
+  await page.getByText('一并选择完整返工谱系', { exact: false }).click()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeEnabled()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  expect((await request.get('/api/runs/' + parent)).status()).toBe(200)
+  expect((await request.get('/api/runs/' + child)).status()).toBe(200)
   await page.goto('/runs')
   await choose(page.getByLabel('工作流筛选'), '跨页返工测试')
   await expect(page.getByText('共 13 条')).toBeVisible()
@@ -146,4 +155,88 @@ test('服务端分页跨页选择完整返工谱系、原子删除，首页只�
   await expect(page.locator('tbody tr')).toHaveCount(10)
   if (process.env.STUDIO_SCREENSHOTS)
     await page.screenshot({ path: process.env.STUDIO_SCREENSHOTS + '/p1-d-run-list.png' })
+})
+
+test('首页近期运行真实查看、单条删除及刷新，保护审批和待核实记录', async ({ page, request }) => {
+  const doc = emptyDocument('home_recent', '首页操作验证')
+  const start = async (title: string, node: 'approval' | 'agent' | null, status: string) => {
+    const draft = structuredClone(doc)
+    if (node) {
+      const work = defaultNode(node, 'work')
+      draft.definition.nodes.splice(
+        1,
+        0,
+        node === 'agent'
+          ? { ...work, timeoutMs: 100, config: { prompt: 'P0_RECONCILE_TIMEOUT' } }
+          : work,
+      )
+      draft.meta.work = { type: node, title: '待处理' }
+      draft.layout.nodes.work = { x: 200, y: 100 }
+      draft.definition.edges = [
+        { from: 'start', to: 'work' },
+        { from: 'work', to: 'end' },
+      ]
+    }
+    const response = await request.post('/api/runs/draft', {
+      data: { document: draft, input: title },
+    })
+    expect(response.status()).toBe(201)
+    const id = ((await response.json()) as WorkflowRun).id
+    await expect
+      .poll(async () => (await (await request.get('/api/runs/' + id)).json()).status)
+      .toBe(status)
+    return id
+  }
+  const done = await start('首页待清理任务', null, 'succeeded')
+  const waiting = await start('首页审批中任务', 'approval', 'waiting_approval')
+  const uncertain = await start('首页需核实任务', 'agent', 'uncertain')
+  await page.goto('/')
+  const row = page.getByRole('link', { name: '首页待清理任务', exact: true }).locator('..')
+  const view = row.getByRole('link', { name: '查看', exact: true })
+  await expect(view.locator('svg')).toBeVisible()
+  await view.click()
+  await expect(page).toHaveURL('/runs/' + done)
+  await page.goto('/')
+  const menu = (id: string) => page.getByRole('button', { name: '运行操作 ' + id.slice(0, 8) })
+  for (const id of [waiting, uncertain]) {
+    await menu(id).click()
+    await expect(page.getByRole('menuitem', { name: '删除' })).toBeDisabled()
+    await expect(page.getByRole('menuitem', { name: '重新运行' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+  }
+  await menu(done).click()
+  await expect(page.getByRole('menuitem', { name: '重新运行' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '复制工作流' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /查看/ })).toHaveCount(0)
+  if (process.env.STUDIO_SCREENSHOTS) {
+    await page.screenshot({
+      path: process.env.STUDIO_SCREENSHOTS + '/home-recent-menu.png',
+      fullPage: true,
+    })
+  }
+  await page.getByRole('menuitem', { name: '删除' }).click()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeEnabled()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  expect((await request.get('/api/runs/' + done)).status()).toBe(200)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await menu(done).click()
+  await page.getByRole('menuitem', { name: '删除' }).click()
+  await expect(page.getByRole('button', { name: '确认删除' })).toBeEnabled()
+  if (process.env.STUDIO_SCREENSHOTS) {
+    await page.screenshot({
+      path: process.env.STUDIO_SCREENSHOTS + '/home-recent-mobile-delete.png',
+    })
+  }
+  await page.getByRole('button', { name: '确认删除' }).click()
+  await expect(row).toHaveCount(0)
+  expect((await request.get('/api/runs/' + done)).status()).toBe(404)
+  await page.reload()
+  await expect(menu(waiting)).toBeVisible()
+  await expect(menu(uncertain)).toBeVisible()
+  await expect(row).toHaveCount(0)
+  expect((await request.get('/api/runs/' + waiting)).status()).toBe(200)
+  expect((await request.get('/api/runs/' + uncertain)).status()).toBe(200)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
 })
