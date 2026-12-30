@@ -504,6 +504,16 @@ function RunDetailContent() {
   const [selected, setSelected] = useState(''),
     [busy, setBusy] = useState(false)
   const currentStatus = run?.id === id ? run.status : undefined
+  const firstUncertain =
+    currentStatus === 'uncertain'
+      ? Object.values(run!.nodes).find((item) => item.status === 'uncertain')?.id
+      : undefined
+  useEffect(() => {
+    if (firstUncertain) {
+      setView('timeline')
+      setSelected(firstUncertain)
+    }
+  }, [id, firstUncertain])
   useEffect(() => {
     if (!currentStatus || !['succeeded', 'failed', 'cancelled'].includes(currentStatus)) return
     let current = true
@@ -977,25 +987,62 @@ function RunDetailContent() {
               </Button>
             )}
           </div>
-          {attention.length > 0 && (
-            <div className="mb-3 rounded border border-amber-500/40 bg-amber-500/5 p-2 space-y-2">
-              <p className="text-xs font-semibold">需要处理</p>
-              {attention.map((node) => (
-                <Button
-                  key={node.id}
-                  size="sm"
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => {
-                    setView('timeline')
-                    selectNode(node.id)
-                  }}
-                >
-                  {doc.meta[node.id]?.title ?? node.id} · {statusInfo[node.status].label}
-                </Button>
-              ))}
+          {attention.length > 0 && !(attention.length === 1 && node?.status === 'uncertain') && (
+            <div className="mb-3 space-y-2 rounded border border-amber-500/40 bg-amber-500/5 p-3">
+              <p className="text-sm font-semibold">需要你处理 · {attention.length} 项</p>
+              {attention.map((item) => {
+                const title = doc.meta[item.id]?.title ?? item.id
+                const label =
+                  item.failure?.code === 'timeout' ? '执行超时' : statusInfo[item.status].label
+                return selected === item.id ? (
+                  <p
+                    key={item.id}
+                    className="text-xs font-medium text-amber-700 dark:text-amber-400"
+                  >
+                    正在处理：{title} · {label}
+                  </p>
+                ) : (
+                  <Button
+                    key={item.id}
+                    size="sm"
+                    variant="outline"
+                    className="w-full justify-start"
+                    onClick={() => {
+                      setView('timeline')
+                      selectNode(item.id)
+                    }}
+                  >
+                    处理 {title} · {label}
+                  </Button>
+                )
+              })}
             </div>
           )}
+          {node?.status === 'uncertain' && def && (
+            <div className="mb-4">
+              <ReconcilePanel
+                key={id + ':' + selected + ':' + node.attempts}
+                run={run}
+                node={node}
+                definition={def}
+                title={meta?.title ?? selected}
+                busy={busy}
+                onDecision={(decision) =>
+                  action(() => runs.reconcile(id, selected, decision, node.attempts))
+                }
+              />
+            </div>
+          )}
+          {run.status === 'paused' &&
+            Object.values(run.nodes).some((item) => item.reconciliation) && (
+              <div className="mb-3 rounded-md border p-3 text-xs leading-relaxed text-muted-foreground">
+                {run.pauseRequested
+                  ? '核实决定已经记录。工作流已主动暂停，可点击顶部「恢复」继续。'
+                  : attention.some((item) => item.status === 'waiting_approval')
+                    ? '核实决定已经记录，还有人工审批待处理。处理审批后点击顶部「恢复」。'
+                    : '核实决定已经记录。点击顶部「恢复」继续执行；已完成节点不会重新运行。'}
+              </div>
+            )}
           {run.rework && (
             <div className="mb-3 rounded border p-2 text-xs space-y-1">
               <p>
@@ -1130,7 +1177,7 @@ function RunDetailContent() {
                     : '未记录'
                   : ((nodeDuration(node) ?? 0) / 1000).toFixed(2) + ' s'}
               </p>
-              {node.error && (
+              {node.error && node.status !== 'uncertain' && (
                 <p className="rounded-md border border-destructive/50 p-2 text-sm text-destructive">
                   {node.failure && <strong className="block">{failureLabel(node.failure)}</strong>}
                   {node.error}
@@ -1179,23 +1226,6 @@ function RunDetailContent() {
                   </div>
                 </div>
               )}
-              {node.status === 'uncertain' && (
-                <ReconcilePanel
-                  key={id + ':' + selected + ':' + node.attempts}
-                  run={run}
-                  node={node}
-                  definition={def}
-                  busy={busy}
-                  onDecision={(decision) => action(() => runs.reconcile(id, selected, decision))}
-                />
-              )}
-              {run.status === 'paused' &&
-                node.reconciliation?.action === 'retry' &&
-                node.status === 'ready' && (
-                  <p className="rounded-md border p-3 text-sm text-muted-foreground">
-                    已授权重试此节点。点击顶部「恢复」继续执行，已完成节点不会重新运行。
-                  </p>
-                )}
               <NodeInputView
                 key={'input:' + selected}
                 input={node.input}

@@ -14,18 +14,28 @@ import { StudioError } from '../storage.ts'
 import { StudioService } from '../service.ts'
 const runId = z.uuid()
 const approval = z.strictObject({ approved: z.boolean(), output: z.json().optional() })
+const reconciliationOptions = {
+  expectedAttempt: z.int().positive(),
+  continueRun: z.boolean().default(false),
+}
 const reconcile = z.discriminatedUnion('action', [
   z.strictObject({
+    ...reconciliationOptions,
     action: z.literal('succeeded'),
     reason: z.string().trim().min(1).max(4000),
     output: z.json(),
   }),
   z.strictObject({
+    ...reconciliationOptions,
     action: z.literal('failed'),
     reason: z.string().trim().min(1).max(4000),
     error: z.string().trim().min(1).max(4000),
   }),
-  z.strictObject({ action: z.literal('retry'), reason: z.string().trim().min(1).max(4000) }),
+  z.strictObject({
+    ...reconciliationOptions,
+    action: z.literal('retry'),
+    reason: z.string().trim().min(1).max(4000),
+  }),
 ])
 export function runRoutes(service: StudioService, searchEnabled = false, remote = false) {
   const app = new Hono()
@@ -100,9 +110,11 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
   app.post('/:id/nodes/:nodeId/reconcile', async (c) => {
     const id = runId.parse(c.req.param('id')),
       node = idSchema.parse(c.req.param('nodeId'))
-    const decision = reconcile.parse(await c.req.json())
+    const { expectedAttempt, continueRun, ...decision } = reconcile.parse(await c.req.json())
     const run = service.read(id)
     const current = run.nodes[node]
+    if (current?.attempts !== expectedAttempt)
+      throw new StudioError('执行次数已变化，请刷新查看当前处理状态；不会重复执行旧的授权。', 409)
     if (decision.action === 'succeeded' && current?.status === 'uncertain') {
       // 只预演本次成功会激活的依赖，不改变快照或提前消费核实决定。
       const graph = compileGraph(run.definition)
@@ -133,7 +145,7 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
       )
       if (!check.ok) throw new StudioError(check.message)
     }
-    return c.json(service.engine.reconcile(id, node, decision))
+    return c.json(service.reconcile(id, node, decision, continueRun))
   })
   app.get('/:id/events', (c) => {
     const id = runId.parse(c.req.param('id'))

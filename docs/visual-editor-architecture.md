@@ -33,3 +33,5 @@ Phase 1：`pnpm dev` 启动 Vite 5173 与 Hono 3210；`pnpm build && pnpm start`
 ## Agent 编排与 Verify
 
 角色、技能、服务端模型选项和系统提示词由 Agent 配置管理；验收节点作为普通 DAG 执行器，业务失败详情持久化到节点及尝试记录，不进入成功依赖。模型按可信模板细化指令。详见 [Agent 编排增量设计与源码审查](agent-orchestration.md)。
+
+- 核实接口要求当前节点的 `expectedAttempt`；可显式传 `continueRun: true` 请求安全继续。过期执行次数拒绝（409），重复决定不重新启动，其他未确认、现存人工审批、主动暂停和取消均不自动越过。

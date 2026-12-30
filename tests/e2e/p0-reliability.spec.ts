@@ -227,10 +227,10 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
   await page.getByRole('button', { name: '高级：已取得实际输出' }).click()
   await page.getByLabel('核实依据').fill('已拿到实际产物')
   await page.getByLabel('实际产物正文').fill('实际正文')
-  await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '确认实际结果' })).toBeDisabled()
   await page.getByLabel('heading', { exact: true }).fill('实际标题')
-  await expect(page.getByRole('button', { name: '确认成功' })).toBeEnabled()
-  await page.getByRole('button', { name: '确认成功' }).click()
+  await expect(page.getByRole('button', { name: '确认实际结果' })).toBeEnabled()
+  await page.getByRole('button', { name: '确认实际结果' }).click()
   await expect(page.getByRole('alert')).toContainText('evidence')
   await expect(page.getByTestId('run-status')).toHaveText('需核实')
   await capture(page, 'p0-reconcile-join-rejected')
@@ -239,13 +239,16 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
     '{"text":"实际正文","structured":{"heading":"实际标题"}}',
   )
   await page.getByLabel('核实输出').fill('null')
-  await expect(page.getByRole('button', { name: '确认成功' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '确认实际结果' })).toBeDisabled()
   await page
     .getByLabel('核实输出')
     .fill('{"text":"实际正文","structured":{"heading":"实际标题"},"evidence":[]}')
-  await page.getByRole('button', { name: '确认成功' }).click()
+  await page.getByRole('button', { name: '确认实际结果' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已暂停')
-  await page.locator('[data-node-id=approval]').click()
+  await expect(
+    page.getByText('核实决定已经记录，还有人工审批待处理。处理审批后点击顶部「恢复」。'),
+  ).toBeVisible()
+  await page.getByRole('button', { name: '处理 并行审批 · 待审批' }).click()
   await page.getByRole('button', { name: '批准', exact: true }).click()
   await page.getByRole('button', { name: '恢复', exact: true }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
@@ -290,12 +293,13 @@ test('验收超时：无需填写 JSON 即可取消、授权一次重试或按�
     const run = (await res.json()) as WorkflowRun
     await page.goto('/runs/' + run.id)
     await expect(page.getByTestId('run-status')).toHaveText('需核实')
-    await page.locator('[data-node-id=verify]').click()
-    await expect(page.getByRole('button', { name: '重试此节点' })).toBeEnabled()
-    await expect(page.getByRole('button', { name: '确认失败', exact: true })).toBeEnabled()
+    await expect(page.getByRole('heading', { name: '事实与来源验收 · 执行超时' })).toBeVisible()
+    await expect(page.getByText('每次执行限时 0.1 秒 · 已尝试 1 次')).toBeVisible()
+    await expect(page.getByRole('button', { name: '重试并继续' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '按失败处理', exact: true })).toBeEnabled()
     await expect(page.getByLabel('核实依据')).toHaveCount(0)
     await expect(page.getByLabel('核实输出')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '确认成功' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '确认实际结果' })).toHaveCount(0)
     return run.id
   }
   const get = async (id: string) =>
@@ -305,6 +309,7 @@ test('验收超时：无需填写 JSON 即可取消、授权一次重试或按�
   const fake = await request.post('/api/runs/' + id + '/nodes/verify/reconcile', {
     data: {
       action: 'succeeded',
+      expectedAttempt: 1,
       reason: '未经实际验收的尝试',
       output: { passed: true, checks: [] },
     },
@@ -337,24 +342,26 @@ test('验收超时：无需填写 JSON 即可取消、授权一次重试或按�
   expect(debug.input).toEqual(old.nodes.verify?.input)
   expect(debug.attempts).toEqual(old.nodes.verify?.attemptHistory)
   await page.getByRole('button', { name: '原始节点数据（JSON 调试）' }).click()
-  await page.getByRole('button', { name: '重试此节点' }).click()
+  await page.getByRole('button', { name: '重试并继续' }).click()
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toContainText('可能重复产生模型费用或外部副作用')
   await dialog.getByRole('button', { name: '取消' }).click()
   expect(await get(id)).toEqual(old)
-  await page.getByRole('button', { name: '重试此节点' }).click()
+  await page.getByRole('button', { name: '重试并继续' }).click()
   await capture(page, 'verify-retry-confirm')
-  await dialog.getByRole('button', { name: '确认重试' }).click()
-  await expect(page.getByTestId('run-status')).toHaveText('已暂停')
-  const ready = await get(id)
-  expect(ready.nodes.verify).toMatchObject({
-    status: 'ready',
-    attempts: 1,
-    reconciliation: { action: 'retry', reason: expect.stringContaining('用户确认授权一次重试') },
-  })
-  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await dialog.getByRole('button', { name: '确认重试并继续' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('成功')
   const done = await get(id)
+  expect(done.nodes.verify).toMatchObject({
+    status: 'succeeded',
+    attempts: 2,
+    reconciliation: {
+      action: 'retry',
+      attempt: 1,
+      reason: expect.stringContaining('用户确认授权一次重试'),
+    },
+  })
+  expect(done.definition).toEqual(old.definition)
   expect(done.nodes.article).toEqual(old.nodes.article)
   expect(done.nodes.summary).toEqual(old.nodes.summary)
   expect(done.nodes.verify?.attemptHistory?.map((a) => a.status)).toEqual([
@@ -365,17 +372,30 @@ test('验收超时：无需填写 JSON 即可取消、授权一次重试或按�
   await capture(page, 'verify-recovery-success')
 
   const failedId = await start('P0_VERIFY_FAIL')
-  await page.getByRole('button', { name: '确认失败', exact: true }).click()
+  await page.getByRole('button', { name: '重试并继续', exact: true }).click()
+  await dialog.getByRole('button', { name: '确认重试并继续' }).click()
+  await expect(page.getByText('每次执行限时 0.1 秒 · 已尝试 2 次')).toBeVisible()
+  await expect(page.getByTestId('run-status')).toHaveText('需核实')
+  await expect(
+    page.getByText('当前运行使用冻结的超时配置。若连续超时', { exact: false }),
+  ).toBeVisible()
+  await capture(page, 'verify-recovery-repeated-timeout')
+  await page.getByRole('button', { name: '按失败处理', exact: true }).click()
   await dialog.getByRole('button', { name: '确认按失败处理' }).click()
-  await expect(page.getByTestId('run-status')).toHaveText('已暂停')
+  await expect(page.getByTestId('run-status')).toHaveText('失败')
   const failed = await get(failedId)
   expect(failed.nodes.verify).toMatchObject({
     status: 'failed',
-    attempts: 1,
-    reconciliation: { action: 'failed', reason: expect.stringContaining('用户确认按失败处理') },
+    attempts: 2,
+    reconciliation: {
+      action: 'failed',
+      attempt: 2,
+      reason: expect.stringContaining('用户确认按失败处理'),
+    },
   })
-  await page.getByRole('button', { name: '恢复', exact: true }).click()
-  await expect(page.getByTestId('run-status')).toHaveText('失败')
   await expect(page.getByTestId('verification-status')).not.toHaveText('验收通过')
-  expect((await get(failedId)).nodes.verify?.attemptHistory).toHaveLength(1)
+  expect((await get(failedId)).nodes.verify?.attemptHistory?.map((item) => item.status)).toEqual([
+    'uncertain',
+    'uncertain',
+  ])
 })
