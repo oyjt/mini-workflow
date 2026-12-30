@@ -1,4 +1,4 @@
-import { NativeSelect, NativeSelectOption } from '../ui/native-select.tsx'
+import { SelectField, SelectOption } from '../ui/select-field.tsx'
 import { Input } from '../ui/input.tsx'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
@@ -128,7 +128,7 @@ function PathField({
       />
       <datalist id={list}>
         {options.map((option) => (
-          <NativeSelectOption key={option} value={option} />
+          <option key={option} value={option} />
         ))}
       </datalist>
     </>
@@ -177,22 +177,22 @@ export function AgentFields({
             />
             <label className="block text-xs">
               来源
-              <NativeSelect
+              <SelectField
                 size="sm"
                 containerClassName="w-full"
                 aria-label={'变量来源 ' + (index + 1)}
                 className={control + ' mt-1'}
                 value={binding.source === 'input' ? '' : binding.nodeId}
-                onChange={(event) =>
+                onValueChange={(selectedValue) =>
                   bindings(
                     replace(
                       config.bindings,
                       index,
-                      event.target.value
+                      selectedValue
                         ? {
                             name: binding.name,
                             source: 'upstream',
-                            nodeId: event.target.value,
+                            nodeId: selectedValue,
                             path: [],
                           }
                         : { name: binding.name, source: 'input', path: [] },
@@ -200,13 +200,13 @@ export function AgentFields({
                   )
                 }
               >
-                <NativeSelectOption value="">工作流输入</NativeSelectOption>
+                <SelectOption value="">工作流输入</SelectOption>
                 {parents.map((parent) => (
-                  <NativeSelectOption key={parent.id} value={parent.id}>
+                  <SelectOption key={parent.id} value={parent.id}>
                     {parent.data.meta.title}（{parent.id}）
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </SelectField>
             </label>
             <PathField
               label={'变量路径 ' + (index + 1)}
@@ -388,20 +388,22 @@ export function VerifyFields({
             />
             <label className="block text-xs">
               操作
-              <NativeSelect
+              <SelectField
                 size="sm"
                 containerClassName="w-full"
                 aria-label={'断言操作 ' + (index + 1)}
                 className={control + ' mt-1'}
                 value={rule.op}
-                onChange={(e) => update(ruleWithOp(rule, e.target.value as Assertion['op']))}
+                onValueChange={(selectedValue) =>
+                  update(ruleWithOp(rule, selectedValue as Assertion['op']))
+                }
               >
                 {Object.entries(operations).map(([op, label]) => (
-                  <NativeSelectOption key={op} value={op}>
+                  <SelectOption key={op} value={op}>
                     {label}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </SelectField>
             </label>
             {'value' in rule &&
               (rule.op === 'min_length' || rule.op === 'max_length' ? (
@@ -414,7 +416,7 @@ export function VerifyFields({
                 <>
                   <label className="block text-xs">
                     值类型
-                    <NativeSelect
+                    <SelectField
                       size="sm"
                       containerClassName="w-full"
                       className={control + ' mt-1'}
@@ -425,30 +427,30 @@ export function VerifyFields({
                             ? 'json'
                             : typeof rule.value
                       }
-                      onChange={(e) =>
+                      onValueChange={(selectedValue) =>
                         update(
                           assertionSchema.parse({
                             ...rule,
                             value:
-                              e.target.value === 'number'
+                              selectedValue === 'number'
                                 ? 0
-                                : e.target.value === 'boolean'
+                                : selectedValue === 'boolean'
                                   ? false
-                                  : e.target.value === 'null'
+                                  : selectedValue === 'null'
                                     ? null
-                                    : e.target.value === 'json'
+                                    : selectedValue === 'json'
                                       ? {}
                                       : '',
                           }),
                         )
                       }
                     >
-                      <NativeSelectOption value="string">文本</NativeSelectOption>
-                      <NativeSelectOption value="number">数字</NativeSelectOption>
-                      <NativeSelectOption value="boolean">布尔值</NativeSelectOption>
-                      <NativeSelectOption value="null">空值</NativeSelectOption>
-                      <NativeSelectOption value="json">JSON 对象/数组</NativeSelectOption>
-                    </NativeSelect>
+                      <SelectOption value="string">文本</SelectOption>
+                      <SelectOption value="number">数字</SelectOption>
+                      <SelectOption value="boolean">布尔值</SelectOption>
+                      <SelectOption value="null">空值</SelectOption>
+                      <SelectOption value="json">JSON 对象/数组</SelectOption>
+                    </SelectField>
                   </label>
                   {rule.value !== null && (
                     <Field

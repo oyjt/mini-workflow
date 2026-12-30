@@ -1,4 +1,4 @@
-import { NativeSelect, NativeSelectOption } from '../ui/native-select.tsx'
+import { SelectField, SelectOption } from '../ui/select-field.tsx'
 import { Textarea } from '../ui/textarea.tsx'
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { Sparkles, LoaderCircle } from 'lucide-react'
@@ -109,26 +109,26 @@ export function GenerateDialog({
         </DialogDescription>
         <label className="block text-sm">
           任务类别
-          <NativeSelect
+          <SelectField
             containerClassName="w-full"
             aria-label="任务类别"
             value={category}
-            onChange={(e) => {
-              setCategory(generationCategorySchema.parse(e.target.value))
+            onValueChange={(selectedValue) => {
+              setCategory(generationCategorySchema.parse(selectedValue))
               setDraft(null)
             }}
             disabled={busy}
             className="mt-1 w-full rounded-md border bg-background p-2.5 text-sm"
           >
-            <NativeSelectOption value="auto">
+            <SelectOption value="auto">
               自动识别{prompt.trim() ? ' · ' + categoryLabels[classifyTask(prompt)] : ''}
-            </NativeSelectOption>
+            </SelectOption>
             {Object.entries(categoryLabels).map(([key, label]) => (
-              <NativeSelectOption key={key} value={key}>
+              <SelectOption key={key} value={key}>
                 {label}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </SelectField>
         </label>
         {!draft && (
           <div className="grid grid-cols-2 gap-2">
@@ -217,6 +217,7 @@ export function GenerateDialog({
             取消
           </Button>
           <Button
+            variant={draft ? 'outline' : 'default'}
             disabled={busy || configured !== true || prompt.trim().length < 5 || Boolean(draft)}
             onClick={() => void submit()}
           >
@@ -225,7 +226,13 @@ export function GenerateDialog({
           </Button>
           {draft && (
             <>
-              <Button disabled={busy} variant="outline" onClick={() => void save()}>
+              <Button
+                disabled={busy}
+                variant={
+                  initialPrompt && !invalidArticle && configured === true ? 'outline' : 'default'
+                }
+                onClick={() => void save()}
+              >
                 保存并编辑
               </Button>
               {initialPrompt && (

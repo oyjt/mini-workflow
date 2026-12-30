@@ -1,3 +1,4 @@
+import { choose } from './select.ts'
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { emptyDocument, defaultNode } from '../../studio/document.ts'
 import type { WorkflowRun } from '../../src/types.ts'
@@ -78,7 +79,7 @@ test('真实画布拖拽、连线、删除、重连、历史、保存刷新及�
     node(page, taskId!).locator('.react-flow__handle.target'),
   )
   await expect(page.locator('.react-flow__edge')).toHaveCount(2)
-  await page.getByLabel('自动布局').selectOption('LR')
+  await choose(page.getByLabel('自动布局'), 'LR')
   await sourceEdge.click({ force: true })
   await page.getByRole('button', { name: '在线路中插入节点' }).click()
   await page.locator('.react-flow').getByRole('button', { name: 'AI Agent', exact: true }).click()
@@ -129,7 +130,7 @@ test('Agent 研发模板、实际审批、刷新及 SSE 自动重连、历史冻
   ]
   expect((await request.post('/api/workflows', { data: doc })).status()).toBe(201)
   await page.goto('/workflows/approvalFixture')
-  await page.getByLabel('自动布局').selectOption('TB')
+  await choose(page.getByLabel('自动布局'), 'TB')
   // 自动布局完成后整图位于画布内，防止旧测量/动画导致保存截断视口。
   await expect
     .poll(async () =>
@@ -225,8 +226,8 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   await expect(page.locator('.react-flow__node')).toHaveCount(5)
   await node(page, 'summary').click()
-  await expect(page.getByLabel('Agent 角色')).toHaveValue('researcher')
-  await page.getByLabel('节点模型').selectOption('fixture-reviewer')
+  await expect(page.getByLabel('Agent 角色')).toContainText('研究')
+  await choose(page.getByLabel('节点模型'), 'fixture-reviewer')
   await page.getByLabel('系统提示词').fill('使用中文结构化总结')
   await page.getByLabel('工作流名称').fill('我保存的知识收集流程')
   await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -255,7 +256,7 @@ test('AI 生成、保存、编辑并使用指定工作流总结文章任务', as
 test('验收失败与模型错误在真实 Studio 中区分并阻断下游', async ({ page }) => {
   await page.goto('/workflows')
   await page.getByRole('button', { name: 'AI 生成', exact: true }).click()
-  await page.getByLabel('任务类别').selectOption('knowledge')
+  await choose(page.getByLabel('任务类别'), 'knowledge')
   await page.getByLabel('工作流描述').fill('为网页正文生成知识总结和验收流程')
   await page.getByRole('button', { name: '生成预览' }).click()
   await expect(page.getByLabel('生成工作流预览')).toBeVisible()
@@ -263,7 +264,7 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await expect(page).toHaveURL(/\/workflows\/w[0-9a-f]+/)
   const url = page.url()
   await node(page, 'verify').click()
-  await page.getByLabel('验收方式').selectOption('assert')
+  await choose(page.getByLabel('验收方式'), 'assert')
   await page.getByText('高级 JSON 配置', { exact: true }).click()
   const list = page.getByLabel('断言列表 (JSON)')
   await list.fill(JSON.stringify([{ label: '必须有缺失字段', path: ['missing'], op: 'exists' }]))
@@ -283,7 +284,7 @@ test('验收失败与模型错误在真实 Studio 中区分并阻断下游', asy
   await expect(node(page, 'end')).toContainText('已跳过')
   await page.goto(url)
   await node(page, 'verify').click()
-  await page.getByLabel('验收方式').selectOption('judge')
+  await choose(page.getByLabel('验收方式'), 'judge')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('保存成功')
   await page.getByRole('button', { name: '运行', exact: true }).click()

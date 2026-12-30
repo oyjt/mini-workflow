@@ -22,4 +22,4 @@
 
 - AI 统一使用官方 Anthropic Messages Provider 与 ToolLoopAgent；不重新引入 Responses 或 Chat Completions、独立搜索服务或本地任意代码。远程工具必须显式授权、真实结果留痕，不得伪造来源、取消保护或自动重放。未经授权不调用真实付费模型。
 
-- Studio 基础控件优先复用 `web/src/components/ui` 的官方 shadcn/ui New York v4 Radix 组件及 Tailwind 语义 tokens，保持浅色蓝灰、暗色对应主题、独立紫色品牌 Logo（brand token）、紫色焦点/选中；主色和业务状态色独立。保留 React Flow 业务节点、图及执行安全，不重复抽象已有基础控件。
+- Studio 基础控件优先复用 `web/src/components/ui` 的官方 shadcn/ui New York v4 Radix 组件及 Tailwind 语义 tokens，保持浅色蓝灰、暗色对应主题、独立紫色品牌 Logo（brand token）、紫色焦点/选中；紫色 Primary 强调一级操作，重复运行使用淡紫，次要动作中性，业务状态色独立。选择字段复用官方 Radix Select，菜单不重复外部已有动作。保留 React Flow 业务节点、图及执行安全，不重复抽象已有基础控件。

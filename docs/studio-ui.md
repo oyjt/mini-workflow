@@ -39,4 +39,4 @@
 
 ## 基础组件统一
 
-四页面布局不变，官方 shadcn/ui New York v4 / Radix 组件按需复用；统一蓝灰画布、卡片和浅紫焦点/选中，品牌 Logo 使用独立紫色 token，业务状态保持语义颜色。表单、标签、折叠、表格、菜单与危险确认共用主题，保留原生文件选择和 Markdown 语义表格。源码出处、配色及验证见 [Studio shadcn/ui 统一改造](studio-shadcn-refactor.md)。
+四页面布局不变，官方 shadcn/ui New York v4 / Radix 组件按需复用；统一蓝灰画布、卡片和浅紫焦点/选中，品牌 Logo 使用独立紫色 token，主操作使用紫色 Primary，重复运行淡紫，次要操作中性，业务状态保持语义颜色。表单、标签、折叠、表格、菜单与危险确认共用主题，保留原生文件选择和 Markdown 语义表格。源码出处、配色及验证见 [Studio shadcn/ui 统一改造](studio-shadcn-refactor.md)。

@@ -1,3 +1,4 @@
+import { choose } from './select.ts'
 import { expect, test } from '@playwright/test'
 import { documentSchema } from '../../studio/document.ts'
 import { mkdirSync } from 'node:fs'
@@ -37,7 +38,7 @@ test('属性表单配置变量与结构化字段、JSON 双向同步、撤销和
   await expect(name).toHaveValue('task')
   await name.fill('body')
   await name.blur()
-  await page.getByLabel('变量来源 4').selectOption('read')
+  await choose(page.getByLabel('变量来源 4'), 'read')
   await page.getByLabel('变量路径 4').fill('text')
   await page.getByLabel('变量路径 4').blur()
   await page.getByText('高级 JSON 配置', { exact: true }).click()
@@ -72,12 +73,12 @@ test('属性表单配置变量与结构化字段、JSON 双向同步、撤销和
   await capture(page, 'p1-c-agent-form')
   await page.locator('.react-flow__node[data-id="verify"]').click()
   await page.getByRole('tab', { name: '基础配置', exact: true }).click()
-  await page.getByLabel('验收方式').selectOption('assert')
+  await choose(page.getByLabel('验收方式'), 'assert')
   await page.getByLabel('断言字段路径 1').fill('structured.summary')
   await page.getByLabel('断言字段路径 1').blur()
   await page.getByText('高级 JSON 配置', { exact: true }).click()
   await expect(page.getByLabel('断言列表 (JSON)')).toHaveValue(/structured/)
-  await page.getByLabel('验收方式').selectOption('judge')
+  await choose(page.getByLabel('验收方式'), 'judge')
   await page.getByRole('button', { name: '添加验收标准' }).click()
   await page.getByLabel('验收标准 2', { exact: true }).fill('摘要与正文一致')
   await page.getByLabel('验收标准 2', { exact: true }).blur()

@@ -41,7 +41,7 @@
   --muted-foreground: #626a78;
   /* 品牌标识与交互主色分离；恢复原 Tailwind violet-600。 */
   --brand: oklch(54.1% 0.281 293.009);
-  --primary: #293344;
+  --primary: #7c3aed;
   --primary-foreground: #ffffff;
   --secondary: #e9edf3;
   --secondary-foreground: #303746;
@@ -68,8 +68,8 @@
   --muted-foreground: #aab4c4;
   /* 深色背景采用原 Tailwind violet-400。 */
   --brand: oklch(70.2% 0.183 293.541);
-  --primary: #e1e7f0;
-  --primary-foreground: #242c39;
+  --primary: #a78bfa;
+  --primary-foreground: #211638;
   --secondary: #2c323d;
   --secondary-foreground: #dce2ed;
   --accent: #353044;
