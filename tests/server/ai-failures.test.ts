@@ -458,13 +458,17 @@ describe('AI 生成及节点安全错误协议', () => {
     expect(JSON.stringify(run)).not.toContain(secret)
   })
   it.each([
-    ['agent', 503, true],
-    ['verify', 503, true],
-    ['agent', 401, false],
-    ['verify', 401, false],
+    ['agent', 401, false, '认证失败'],
+    ['verify', 401, false, '认证失败'],
+    ['agent', 403, false, '拒绝访问'],
+    ['verify', 403, false, '拒绝访问'],
+    ['agent', 429, true, '限流或额度'],
+    ['verify', 429, true, '限流或额度'],
+    ['agent', 503, true, '暂时不可用'],
+    ['verify', 503, true, '暂时不可用'],
   ] as const)(
-    '%s 供应商 HTTP %i 故障仅记录安全状态并区分可重试性',
-    async (executor, statusCode, retryable) => {
+    '%s 供应商 HTTP %i 故障仅记录安全状态、明确指引且不自动重试',
+    async (executor, statusCode, retryable, guidance) => {
       const model = new MockLanguageModelV4({
         doGenerate: async () => {
           throw new APICallError({
@@ -472,6 +476,7 @@ describe('AI 生成及节点安全错误协议', () => {
             url: 'https://example.test/messages',
             requestBodyValues: { secret },
             statusCode,
+            responseHeaders: { authorization: secret },
             responseBody: secret,
           })
         },
@@ -482,9 +487,11 @@ describe('AI 生成及节点安全错误协议', () => {
         code: 'model_error',
         detail: { statusCode, retryable },
       })
-      expect(run.nodes.model?.error?.includes('请稍后重新运行')).toBe(retryable)
-      if (retryable) expect(run.nodes.model?.error).toContain('HTTP 503')
+      expect(run.nodes.model?.error).toContain(guidance)
+      expect(run.nodes.model?.error).toContain('HTTP ' + statusCode)
+      expect(model.doGenerateCalls).toHaveLength(1)
       expect(JSON.stringify(run)).not.toContain(secret)
+      expect(JSON.stringify(run)).not.toContain('example.test/messages')
     },
   )
   it('取消模型调用不冒充模型故障，且不激活下游', async () => {

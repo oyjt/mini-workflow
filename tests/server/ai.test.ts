@@ -4,12 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../../server/app.ts'
 import { modelMaxOutputTokens } from '../../server/models.ts'
 import { createRegistry } from '../../server/executors.ts'
-import {
-  buildGeneratedDocument,
-  extractJson,
-  executeAgent,
-  generateWorkflow,
-} from '../../server/ai.ts'
+import { buildGeneratedDocument, executeAgent, generateWorkflow } from '../../server/ai.ts'
 import { readArticle, extractArticle, isPublicAddress, webpageUrl } from '../../server/webpage.ts'
 import { WorkflowEngine } from '../../src/engine.ts'
 import { StudioStore } from '../../server/storage.ts'
@@ -193,8 +188,6 @@ describe('AI 生成与执行', () => {
       '## 工作流结构\n\n```json\n' +
       JSON.stringify({ workflow: { ...plan, nodes } }) +
       '\n```\n\n## 说明\n这是严格 DAG。'
-    expect(() => extractJson('没有 JSON')).toThrow()
-    expect(() => extractJson('{"name":"a"')).toThrow(/不完整/)
     const model = new MockLanguageModelV4({ doGenerate: [answer(text)] })
     const doc = await generateWorkflow(model, '生成一篇文章总结的工作流', undefined, 'custom')
     expect(doc.document.name).toBe('文章总结')

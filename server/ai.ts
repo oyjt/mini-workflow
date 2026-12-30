@@ -24,7 +24,7 @@ import {
   reasoningOptions,
   isCustomAnthropic,
   providerFailureDetail,
-  providerRetryMessage,
+  providerFailureMessage,
 } from './models.ts'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
@@ -315,34 +315,8 @@ export function buildTemplateDocument(
   )
 }
 
-/** 兼容忽略 response_format 的模型：从正文或 Markdown 代码块中提取首个完整 JSON 对象。 */
-export function extractJson(text: string): unknown {
-  const source = text.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1] ?? text
-  const start = source.indexOf('{')
-  if (start < 0) throw Error('模型输出中没有 JSON')
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (let i = start; i < source.length; i++) {
-    const ch = source[i]
-    if (inString) {
-      if (escaped) escaped = false
-      else if (ch === '\\') escaped = true
-      else if (ch === '"') inString = false
-    } else if (ch === '"') inString = true
-    else if (ch === '{') depth++
-    else if (ch === '}' && --depth === 0) {
-      const value: unknown = JSON.parse(source.slice(start, i + 1))
-      return value && typeof value === 'object' && 'workflow' in value
-        ? (value as { workflow: unknown }).workflow
-        : value
-    }
-  }
-  throw Error('模型输出的 JSON 不完整')
-}
-
 /** 生成独立解析入口：只接受一个完整的 JSON 对象或唯一 JSON 围栏。
- * 不从多个候选对象拼接或选择，Verifier 原有解析路径不变。
+ * 不从多个候选对象拼接或选择。Judge 使用独立严格解析入口。
  */
 function parseGenerationJson(text: string): unknown {
   let value: unknown
@@ -955,9 +929,8 @@ export async function executeAgent(
           ? toolFailure.message
           : invalidOutput
             ? 'Agent 结构化输出不符合字段协议，请检查模型能力或调整字段配置。'
-            : provider.retryable
-              ? providerRetryMessage(provider.statusCode)
-              : 'AI Agent 执行失败，请检查模型配置、服务状态和输入。'
+            : (providerFailureMessage(provider) ??
+              'AI Agent 执行失败，请检查模型配置、服务状态和输入。')
     throw new ExecutorFailure(message, {
       code:
         finishReason === 'length'
