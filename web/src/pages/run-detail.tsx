@@ -55,6 +55,7 @@ import { taskTitle, durationLabel, canDeleteRun, startedAtLabel } from '../lib/r
 import {
   failureLabel,
   failureAdvice,
+  isTavilyArticleFailure,
   nodeDuration,
   reportUsage,
   runUsage,
@@ -580,15 +581,7 @@ function RunDetailContent() {
   const urlText = rawInput.match(/https?:\/\/[^\s<>"'，。；！？]+/i)?.[0]
   const title = urlText && rawInput.trim() === urlText ? doc.name : taskTitle(run)
   const verification = verificationSummary(run)
-  const tavilyArticleFailed =
-    run.status === 'failed' &&
-    run.nodes.read?.status === 'failed' &&
-    run.definition.nodes.some(
-      (n) =>
-        n.id === 'read' &&
-        n.executor === 'agent' &&
-        agentConfigSchema.safeParse(n.config).data?.webProvider === 'tavily',
-    )
+  const tavilyArticleFailed = isTavilyArticleFailure(run)
   const webpageFailed =
     run.status === 'failed' &&
     run.definition.nodes.some(
