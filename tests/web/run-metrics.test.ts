@@ -13,7 +13,7 @@ const calculatorFailure = { name: 'calculator', status: 'failed' }
 function knowledgeRun(failure: NodeFailure, search = false) {
   const engine = new WorkflowEngine(createRegistry(null))
   const url = 'https://example.com/article'
-  const doc = buildBuiltinDocument('knowledge', false, url, true)
+  const doc = buildBuiltinDocument('knowledge', url, true)
   if (search) {
     const read = doc.definition.nodes.find((node) => node.id === 'read')!
     read.config = { ...agentConfigSchema.parse(read.config), tools: ['webSearch', 'webFetch'] }

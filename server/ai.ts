@@ -270,11 +270,10 @@ const refinementSchema = z.strictObject({
 
 export function buildBuiltinDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
-  searchEnabled = false,
   task?: unknown,
   remote = true,
 ) {
-  const template = workflowTemplate(category, searchEnabled, task, remote)
+  const template = workflowTemplate(category, task, remote)
   return assembleDocument(
     template.name,
     template.nodes.map((n) => n.definition),
@@ -286,11 +285,10 @@ export function buildBuiltinDocument(
 export function buildTemplateDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
   raw: unknown,
-  searchEnabled = false,
   task?: unknown,
   remote = true,
 ) {
-  const template = workflowTemplate(category, searchEnabled, task, remote)
+  const template = workflowTemplate(category, task, remote)
   const refinement = refinementSchema.parse(raw)
   const required = template.nodes.filter((n) => n.meta.type === 'agent')
   const byId = new Map(refinement.agents.map((a) => [a.id, a]))
@@ -341,7 +339,6 @@ export async function generateWorkflow(
   prompt: string,
   signal?: AbortSignal,
   category: GenerationCategory = 'auto',
-  searchEnabled = false,
 ): Promise<WorkflowGeneration> {
   const input = generationSchema.parse({ prompt, category })
   const selected = classifyTask(input.prompt, input.category)
@@ -421,10 +418,9 @@ export async function generateWorkflow(
     })
   }
   if (selected !== 'custom') {
-    const template = workflowTemplate(selected, searchEnabled, input.prompt, remote)
-    const fallback = () => buildBuiltinDocument(selected, searchEnabled, input.prompt, remote)
-    const refine = (value: unknown) =>
-      buildTemplateDocument(selected, value, searchEnabled, input.prompt, remote)
+    const template = workflowTemplate(selected, input.prompt, remote)
+    const fallback = () => buildBuiltinDocument(selected, input.prompt, remote)
+    const refine = (value: unknown) => buildTemplateDocument(selected, value, input.prompt, remote)
     const options = {
       model,
       ...reasoningOptions(),

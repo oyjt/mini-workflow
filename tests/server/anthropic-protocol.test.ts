@@ -209,7 +209,7 @@ it('真实 Anthropic SDK HTTP/SSE + Tavily 独立 HTTP 合约：工具、用量�
     const stream = streamText({ model, prompt: '流式响应' })
     await stream.consumeStream()
     expect(await stream.text).toContain(excerpt)
-    const doc = buildBuiltinDocument('knowledge', false, '总结 ' + url, true)
+    const doc = buildBuiltinDocument('knowledge', '总结 ' + url, true)
     const engine = new WorkflowEngine(
       createRegistry(model, async () => {
         throw Error('禁止隐式本地读取')

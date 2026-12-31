@@ -153,7 +153,7 @@ it('真实草稿运行只计已尝试的 Tavily 请求；无网址或预检拒�
   })
   const engine = new WorkflowEngine(createRegistry(model), { store })
   const app = createApp({ store, engine, model })
-  const doc = buildBuiltinDocument('knowledge', false, url, true)
+  const doc = buildBuiltinDocument('knowledge', url, true)
   const fetchMock = vi.fn(async (_target: string) => Response.json({ results: [] }))
   vi.stubGlobal('fetch', fetchMock)
   vi.stubEnv('TAVILY_API_KEY', '')

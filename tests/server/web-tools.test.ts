@@ -30,7 +30,7 @@ describe('Tavily 与本地网页安全', () => {
       false,
     )
     for (const enabled of [false, true]) {
-      const doc = buildBuiltinDocument('research', enabled)
+      const doc = buildBuiltinDocument('research', enabled ? '搜索公开资料' : '仅依据材料')
       expect(
         agentConfigSchema
           .parse(doc.definition.nodes.find((n) => n.id === 'facts')!.config)
@@ -90,7 +90,7 @@ it('手动原文在同一正式 DAG 运行，保留真实来源且绝不调用�
     text: '这是用户提供的文章内容',
     url: 'https://www.ithome.com/1/047/749.htm',
   }
-  const doc = buildBuiltinDocument('knowledge', false, input)
+  const doc = buildBuiltinDocument('knowledge', input)
   const manual = await engine.execute(engine.createRun(doc.definition, input))
   expect(manual.status).toBe('succeeded')
   expect(manual.nodes.read?.output).toMatchObject({
@@ -103,7 +103,7 @@ it('手动原文在同一正式 DAG 运行，保留真实来源且绝不调用�
   expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain('未独立联网验证')
   expect(manual.nodes.verify?.output).toMatchObject({ passed: true })
   expect(calls).toBe(0)
-  const noNetwork = buildBuiltinDocument('knowledge', false, '不联网，仅粘贴原文')
+  const noNetwork = buildBuiltinDocument('knowledge', '不联网，仅粘贴原文')
   const blocked = await engine.execute(
     engine.createRun(noNetwork.definition, 'https://example.com article'),
   )
@@ -217,7 +217,7 @@ it('Hono 本地读取失败后补录沿用快照，只读取一次，普通手�
     })
   const initial = { url: 'https://example.com/article', task: '总结文章' }
   const manual = { source: 'manual', text: '真实用户原文' }
-  const doc = buildBuiltinDocument('knowledge', false, initial, false)
+  const doc = buildBuiltinDocument('knowledge', initial, false)
   try {
     const failed = await req('/api/runs/draft', { document: doc, input: initial })
     expect(failed.status).toBe(201)

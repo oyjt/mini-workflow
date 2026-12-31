@@ -90,7 +90,6 @@ for (const category of categorySchema.exclude(['custom']).options)
     )
     const first = buildBuiltinDocument(
       category,
-      false,
       category === 'knowledge' ? { source: 'manual', text: '原文' } : undefined,
     )
     expect(first.definition.id).not.toBe(buildBuiltinDocument(category).definition.id)

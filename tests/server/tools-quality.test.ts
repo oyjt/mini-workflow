@@ -108,7 +108,7 @@ it('公众号事实工作流真实生成、仅研究节点授权并传递冻结�
     rework: { target: 'revision', maxRounds: 2 },
   })
   expect(taskTools('仅润色小米汽车公众号文稿，不联网')).toEqual([])
-  const pure = buildBuiltinDocument('content', true, '仅润色现有小米汽车文章')
+  const pure = buildBuiltinDocument('content', '仅润色现有小米汽车文章')
   expect(pure.definition.nodes.some((n) => n.id === 'facts')).toBe(false)
   const reads: string[] = []
   const engine = new WorkflowEngine(
@@ -146,7 +146,7 @@ it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验�
         truncated: false,
       })),
     )
-    const doc = buildBuiltinDocument('content', true, issue)
+    const doc = buildBuiltinDocument('content', issue)
     const run = await engine.execute(engine.createRun(doc.definition, issue))
     expect(run.status).toBe('failed')
     if (kind === 'missing_evidence')
@@ -192,7 +192,7 @@ it('事实闭环：已有来源的引用错误仅返工 Writer，缺证据停止
     )
     const service = new StudioService(store, engine, true)
     try {
-      const first = service.startSnapshot(buildBuiltinDocument('content', true, issue), issue)
+      const first = service.startSnapshot(buildBuiltinDocument('content', issue), issue)
       for (let i = 0; i < 100; i++) {
         if (
           store.list().length === expected &&
@@ -303,7 +303,7 @@ it('自由编排实时事实必须具有可审查的研究、撰写与验收边�
 })
 
 it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得权限', () => {
-  const software = buildBuiltinDocument('software', true, '软件开发：查找最新技术文档并规划接口')
+  const software = buildBuiltinDocument('software', '软件开发：查找最新技术文档并规划接口')
   expect(software.definition.nodes.find((n) => n.id === 'requirements')?.config).toMatchObject({
     tools: ['webSearch', 'webFetch'],
   })
@@ -312,7 +312,7 @@ it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得�
     source: 'testing',
     rework: { target: 'testing', maxRounds: 2 },
   })
-  const review = buildBuiltinDocument('review', false, '代码审查：const n=1')
+  const review = buildBuiltinDocument('review', '代码审查：const n=1')
   expect(review.definition.nodes.find((n) => n.id === 'materials')).toBeUndefined()
   expect(review.definition.nodes.find((n) => n.id === 'correctness')?.config).toMatchObject({
     tools: [],
@@ -680,7 +680,7 @@ it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不
   expect(taskTools('计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('不联网计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('粘贴 CSV 内容并计算平均值', true)).toEqual(['calculator'])
-  const doc = buildBuiltinDocument('content', false, issue, true)
+  const doc = buildBuiltinDocument('content', issue, true)
   expect(doc.definition.nodes.find((n) => n.id === 'facts')?.config).toMatchObject({
     tools: ['webSearch', 'webFetch'],
   })
@@ -695,7 +695,6 @@ it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不
   })
   const manual = buildBuiltinDocument(
     'knowledge',
-    false,
     { source: 'manual', text: '用户提供的原文', url },
     true,
   )
@@ -849,7 +848,7 @@ it('明确拒绝搜索的模板任务不产生 Tavily 请求，已授权保存�
     expect(calls).toEqual([])
     expect(store.read(id).definition.nodes.some((n) => n.id === 'facts')).toBe(false)
     // 保存并运行显式授权的工作流不会被重新解释为自动推荐。
-    const authorized = buildBuiltinDocument('content', false, issue, true)
+    const authorized = buildBuiltinDocument('content', issue, true)
     const saved = store.createDocument(authorized)
     const next = await app.request(
       'http://localhost/api/workflows/' + saved.definition.id + '/runs',

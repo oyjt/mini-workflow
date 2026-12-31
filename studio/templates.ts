@@ -173,7 +173,6 @@ const edges = (...pairs: [string, string][]) => pairs.map(([from, to]) => edge(f
 /** 可信 DAG 骨架：模型只细化 Agent 的职责文字，不修改验收/审批/工具权限。 */
 export function workflowTemplate(
   category: Exclude<TaskCategory, 'custom'>,
-  searchEnabled = false,
   task?: unknown,
   remote = true,
 ): WorkflowTemplate {
@@ -190,20 +189,12 @@ export function workflowTemplate(
         'researcher',
         ['source-check'],
         research
-          ? searchEnabled || requested.includes('webSearch') || requested.includes('webFetch')
+          ? requested.includes('webSearch') || requested.includes('webFetch')
             ? '围绕主题使用 Tavily 搜索公开来源；逐项提炼检索实际返回的依据、出处和缺口；未获得真实检索证据时明确说明未验证，不捏造来源。'
             : '逐项分析用户提供的材料、原文依据和缺口。当前没有通用搜索工具，明确未执行联网检索，不得编造搜索结果。'
           : '核对输入的需求、约束、架构选项及可行性。',
       )
       const researchTools = [...requested]
-      if (
-        research &&
-        searchEnabled &&
-        !researchTools.length &&
-        !deniesNetwork(task) &&
-        !/润色|格式转换/i.test(taskText(task))
-      )
-        researchTools.push('webSearch', 'webFetch')
       if (researchTools.length)
         first.definition.config = agentConfigSchema.parse({
           ...agentConfigSchema.parse(first.definition.config),
