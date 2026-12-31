@@ -52,6 +52,7 @@ describe('人工核实输出校验', () => {
       '{"text":"正文"}',
       '{"text":"正文","structured":{"summary":0}}',
       '{"text":"正文","structured":{"summary":"总结","extra":"x"}}',
+      '{"text":"正文","structured":{"summary":"总结"},"evidence":[],"toolResults":[]}',
     ])
       expect(checkReconcileOutput(input, [], source)).toMatchObject({
         ok: false,

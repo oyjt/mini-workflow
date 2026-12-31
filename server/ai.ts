@@ -41,6 +41,7 @@ import {
 import { idSchema } from '../src/schema.ts'
 import {
   classifyTask,
+  deniesNetwork,
   generationCategorySchema,
   taskTools,
   workflowTemplate,
@@ -107,10 +108,8 @@ export function buildGeneratedDocument(
       n.type === 'read-webpage' &&
       !permitted.includes('readWebpage') &&
       (permitted.includes('webFetch') ||
-        (typeof task === 'string' &&
-          /不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|纯润色|润色|校对|格式转换|翻译|offline|no web|without search/i.test(
-            task,
-          )))
+        deniesNetwork(task) ||
+        (typeof task === 'string' && /纯润色|润色|校对|格式转换|翻译/i.test(task)))
     )
       throw Error('纯文本任务不允许生成网页读取节点')
     if (n.type === 'agent')
@@ -271,11 +270,10 @@ const refinementSchema = z.strictObject({
 
 export function buildBuiltinDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
-  searchEnabled = false,
   task?: unknown,
   remote = true,
 ) {
-  const template = workflowTemplate(category, searchEnabled, task, remote)
+  const template = workflowTemplate(category, task, remote)
   return assembleDocument(
     template.name,
     template.nodes.map((n) => n.definition),
@@ -287,11 +285,10 @@ export function buildBuiltinDocument(
 export function buildTemplateDocument(
   category: Exclude<ReturnType<typeof classifyTask>, 'custom'>,
   raw: unknown,
-  searchEnabled = false,
   task?: unknown,
   remote = true,
 ) {
-  const template = workflowTemplate(category, searchEnabled, task, remote)
+  const template = workflowTemplate(category, task, remote)
   const refinement = refinementSchema.parse(raw)
   const required = template.nodes.filter((n) => n.meta.type === 'agent')
   const byId = new Map(refinement.agents.map((a) => [a.id, a]))
@@ -342,7 +339,6 @@ export async function generateWorkflow(
   prompt: string,
   signal?: AbortSignal,
   category: GenerationCategory = 'auto',
-  searchEnabled = false,
 ): Promise<WorkflowGeneration> {
   const input = generationSchema.parse({ prompt, category })
   const selected = classifyTask(input.prompt, input.category)
@@ -422,10 +418,9 @@ export async function generateWorkflow(
     })
   }
   if (selected !== 'custom') {
-    const template = workflowTemplate(selected, searchEnabled, input.prompt, remote)
-    const fallback = () => buildBuiltinDocument(selected, searchEnabled, input.prompt, remote)
-    const refine = (value: unknown) =>
-      buildTemplateDocument(selected, value, searchEnabled, input.prompt, remote)
+    const template = workflowTemplate(selected, input.prompt, remote)
+    const fallback = () => buildBuiltinDocument(selected, input.prompt, remote)
+    const refine = (value: unknown) => buildTemplateDocument(selected, value, input.prompt, remote)
     const options = {
       model,
       ...reasoningOptions(),
@@ -767,7 +762,12 @@ export async function executeAgent(
           throw new AgentToolError('Tavily 未能读取要求的公开原文；请提供可访问的来源或粘贴正文')
       }
     } catch (error) {
-      ctx.signal.throwIfAborted()
+      // 已取得的 Tavily 结果与请求计数不因后续取消而丢失；未返回的结果仍未知。
+      if (ctx.signal.aborted)
+        throw new ExecutorFailure('联网执行已中断', {
+          code: 'cancelled',
+          detail: { network, evidence, toolResults, modelCalled: false, usage: measuredUsage() },
+        })
       if (error instanceof ExecutorFailure) throw error
       const message =
         error instanceof AgentToolError || error instanceof WebpageError
@@ -904,7 +904,7 @@ export async function executeAgent(
       abortSignal: ctx.signal,
     })
   const result = await runAgent().catch((error: unknown) => {
-    ctx.signal.throwIfAborted()
+    // 保留中断前已报告的 step 与网络回执；Core 负责 timeout/cancelled/uncertain。
     // 不记录供应商异常名称、正文、响应或请求头。
     const errorUsage = NoObjectGeneratedError.isInstance(error)
       ? measuredUsage(error.usage)
@@ -921,7 +921,26 @@ export async function executeAgent(
     const invalidOutput =
       finishReason !== 'error' &&
       (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error))
-    const provider = providerFailureDetail(error)
+    const provider = ctx.signal.aborted ? {} : providerFailureDetail(error)
+    const observedDetail = {
+      model: modelName(model),
+      usagePartial: true,
+      maxOutputTokens: maxOutputTokens ?? null,
+      ...(finishReason ? { finishReason } : {}),
+      ...networkDetail,
+      evidence,
+      toolResults,
+      usage: {
+        inputTokens: sum('inputTokens'),
+        outputTokens: sum('outputTokens'),
+        totalTokens: sum('totalTokens'),
+      },
+    }
+    if (ctx.signal.aborted)
+      throw new ExecutorFailure('AI Agent 执行已中断', {
+        code: 'cancelled',
+        detail: observedDetail,
+      })
     const message =
       finishReason === 'length'
         ? 'Agent 输出达到单次长度限制，产物不完整；请提高输出 Token 预算后重新运行。'
@@ -941,25 +960,14 @@ export async function executeAgent(
               ? 'invalid_output'
               : 'model_error',
       detail: {
-        model: modelName(model),
-        usagePartial: true,
-        maxOutputTokens: maxOutputTokens ?? null,
-        ...(finishReason ? { finishReason } : {}),
+        ...observedDetail,
         ...provider,
-        ...networkDetail,
-        evidence,
-        toolResults,
         ...(toolFailure
           ? {
               tool: failedTool,
               reason: toolFailure instanceof WebpageError ? toolFailure.kind : 'tool_error',
             }
           : {}),
-        usage: {
-          inputTokens: sum('inputTokens'),
-          outputTokens: sum('outputTokens'),
-          totalTokens: sum('totalTokens'),
-        },
       },
     })
   })

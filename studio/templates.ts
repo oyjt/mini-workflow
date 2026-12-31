@@ -42,23 +42,32 @@ export const categoryExamples: Record<Exclude<TaskCategory, 'custom'>, string> =
   content: '根据主题和受众撰写内容，经独立编辑审查与验收后交付。',
 }
 
-/** 依据用户明确任务授予有限工具，不通过模型自报权限；定性润色默认离线。 */
-export function taskTools(input: unknown, remote = true): ActiveAgentTool[] {
-  const text =
-    typeof input === 'string'
-      ? input
-      : input &&
-          typeof input === 'object' &&
-          !Array.isArray(input) &&
-          'task' in input &&
-          typeof input.task === 'string'
-        ? input.task
-        : ''
-  const noNetwork =
+function taskText(input: unknown): string {
+  return typeof input === 'string'
+    ? input
+    : input &&
+        typeof input === 'object' &&
+        !Array.isArray(input) &&
+        'task' in input &&
+        typeof input.task === 'string'
+      ? input.task
+      : ''
+}
+
+/** 自动推荐不得覆盖用户明确拒绝联网/搜索的要求；不解释任意自然语言作为授权。 */
+export function deniesNetwork(input: unknown): boolean {
+  return (
     isManualArticleInput(input) ||
-    /不联网|禁止联网|不要联网|无需联网|禁止搜索|不搜索|只依据材料|仅依据材料|offline|no web|without search/i.test(
-      text,
+    /(?:不准|不许|禁止|不要|无需|不需要|不必|不|勿|别)(?:进行|使用)?(?:联网|上网|搜索|检索|访问网络|读取网页)|只依据材料|仅依据材料|offline|no web|no search|without search|(?:do not|don't|never)\s+(?:search|browse|go online)/i.test(
+      taskText(input),
     )
+  )
+}
+
+/** 依据用户明确任务推荐有限工具，不通过模型自报权限；定性润色默认离线。 */
+export function taskTools(input: unknown, remote = true): ActiveAgentTool[] {
+  const text = taskText(input)
+  const noNetwork = deniesNetwork(input)
   const explicitSearch =
     /联网|搜索|检索|查找资料|最新|实时|今日|近期|核实事实|search|research/i.test(text)
   const pure =
@@ -164,7 +173,6 @@ const edges = (...pairs: [string, string][]) => pairs.map(([from, to]) => edge(f
 /** 可信 DAG 骨架：模型只细化 Agent 的职责文字，不修改验收/审批/工具权限。 */
 export function workflowTemplate(
   category: Exclude<TaskCategory, 'custom'>,
-  searchEnabled = false,
   task?: unknown,
   remote = true,
 ): WorkflowTemplate {
@@ -181,21 +189,12 @@ export function workflowTemplate(
         'researcher',
         ['source-check'],
         research
-          ? searchEnabled || requested.includes('webSearch') || requested.includes('webFetch')
+          ? requested.includes('webSearch') || requested.includes('webFetch')
             ? '围绕主题使用 Tavily 搜索公开来源；逐项提炼检索实际返回的依据、出处和缺口；未获得真实检索证据时明确说明未验证，不捏造来源。'
             : '逐项分析用户提供的材料、原文依据和缺口。当前没有通用搜索工具，明确未执行联网检索，不得编造搜索结果。'
           : '核对输入的需求、约束、架构选项及可行性。',
       )
       const researchTools = [...requested]
-      if (
-        research &&
-        searchEnabled &&
-        !researchTools.length &&
-        !/不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|只依据材料|仅依据材料|润色|格式转换|offline|no web|without search/i.test(
-          String(task ?? ''),
-        )
-      )
-        researchTools.push('webSearch', 'webFetch')
       if (researchTools.length)
         first.definition.config = agentConfigSchema.parse({
           ...agentConfigSchema.parse(first.definition.config),
@@ -431,13 +430,8 @@ export function workflowTemplate(
         remote &&
         !isManualArticleInput(task) &&
         !hasAttachments(task) &&
-        !/不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|只依据材料|仅依据材料|附件|文件内容|读取文件|CSV|attachment|offline|no web|without search/i.test(
-          typeof task === 'string'
-            ? task
-            : task && typeof task === 'object' && 'task' in task
-              ? String(task.task)
-              : '',
-        )
+        !deniesNetwork(task) &&
+        !/附件|文件内容|读取文件|CSV|attachment/i.test(taskText(task))
       ) {
         const read = agent(
           'read',
@@ -503,7 +497,7 @@ export function workflowTemplate(
         bindings: [{ name: 'article', source: 'upstream', nodeId: 'read', path: [] }],
       })
       const localRead = plain('read', 'read-webpage', '读取公开网页')
-      if (remote) localRead.definition.config = { manualOnly: true }
+      if (remote || deniesNetwork(task)) localRead.definition.config = { manualOnly: true }
       return {
         name: categoryLabels.knowledge,
         nodes: [

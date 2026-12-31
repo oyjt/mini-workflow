@@ -77,7 +77,7 @@ export const workflows = {
         webTools: z
           .object({
             search: z.boolean(),
-            fetch: z.literal('local'),
+            fetch: z.literal('tavily'),
             provider: z.literal('tavily').optional(),
             access: z.enum(['key', 'keyless']).optional(),
           })

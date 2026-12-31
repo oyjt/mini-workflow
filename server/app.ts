@@ -56,7 +56,6 @@ export function createApp(deps?: {
   })
   if (deps) {
     const model = deps.model === undefined ? configuredModel() : deps.model
-    const searchEnabled = false
     const service = new StudioService(deps.store, deps.engine, Boolean(model))
     app.get('/api/ai/status', (c) =>
       c.json({
@@ -71,7 +70,7 @@ export function createApp(deps?: {
         skills: listLocalSkills(),
         webTools: {
           search: true,
-          fetch: 'local',
+          fetch: 'tavily',
           provider: 'tavily',
           access: process.env.TAVILY_API_KEY?.trim() ? 'key' : 'keyless',
         },
@@ -81,14 +80,11 @@ export function createApp(deps?: {
       c.json(
         Object.entries(categoryExamples).map(([id, description]) => {
           const category = categorySchema.exclude(['custom']).parse(id)
-          const template = workflowTemplate(category, searchEnabled, undefined, true)
+          const template = workflowTemplate(category)
           return {
             id: category,
             title: categoryLabels[category],
-            description:
-              category === 'research' && searchEnabled
-                ? '联网搜索公开证据，多视角研究并综合报告。'
-                : description,
+            description,
             nodeCount: template.nodes.length,
           }
         }),
@@ -96,12 +92,7 @@ export function createApp(deps?: {
     )
     app.get('/api/templates/:category', (c) =>
       c.json(
-        buildBuiltinDocument(
-          categorySchema.exclude(['custom']).parse(c.req.param('category')),
-          searchEnabled,
-          undefined,
-          true,
-        ),
+        buildBuiltinDocument(categorySchema.exclude(['custom']).parse(c.req.param('category'))),
       ),
     )
     app.post('/api/workflows/generate', async (c) => {
@@ -112,13 +103,7 @@ export function createApp(deps?: {
       if (!model)
         return c.json({ error: '请先在服务端配置 AI 模型', code: 'model_configuration' }, 400)
       try {
-        const draft = await generateWorkflow(
-          model,
-          prompt,
-          c.req.raw.signal,
-          category,
-          searchEnabled,
-        )
+        const draft = await generateWorkflow(model, prompt, c.req.raw.signal, category)
         c.header('X-Workflow-Generation', draft.source)
         return c.json(draft.document)
       } catch (error) {
@@ -134,7 +119,7 @@ export function createApp(deps?: {
     service.recover()
     app.route('/api/workflows', workflowRoutes(deps.store))
     app.route('/api/workflows', startRunRoute(service))
-    app.route('/api/runs', runRoutes(service, searchEnabled, true))
+    app.route('/api/runs', runRoutes(service))
   }
   app.get('/api/health', (c) => c.json({ status: 'ok' }))
   return app

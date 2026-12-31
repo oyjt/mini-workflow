@@ -12,9 +12,12 @@ import { WorkflowEngine } from '../../src/engine.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { StudioService } from '../../server/service.ts'
+import { createApp } from '../../server/app.ts'
+import { defaultNode, emptyDocument } from '../../studio/document.ts'
 import { executeVerify } from '../../server/verify.ts'
+import { runUsage } from '../../studio/run-usage.ts'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { ExecutorContext } from '../../src/types.ts'
+import type { ExecutorContext, WorkflowRun } from '../../src/types.ts'
 const usage = {
   inputTokens: { total: 2, noCache: 2, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 1, text: 1, reasoning: undefined },
@@ -105,7 +108,7 @@ it('公众号事实工作流真实生成、仅研究节点授权并传递冻结�
     rework: { target: 'revision', maxRounds: 2 },
   })
   expect(taskTools('仅润色小米汽车公众号文稿，不联网')).toEqual([])
-  const pure = buildBuiltinDocument('content', true, '仅润色现有小米汽车文章')
+  const pure = buildBuiltinDocument('content', '仅润色现有小米汽车文章')
   expect(pure.definition.nodes.some((n) => n.id === 'facts')).toBe(false)
   const reads: string[] = []
   const engine = new WorkflowEngine(
@@ -143,7 +146,7 @@ it('原生工具仅给线索、或文章杜撰来源，均不能通过事实验�
         truncated: false,
       })),
     )
-    const doc = buildBuiltinDocument('content', true, issue)
+    const doc = buildBuiltinDocument('content', issue)
     const run = await engine.execute(engine.createRun(doc.definition, issue))
     expect(run.status).toBe('failed')
     if (kind === 'missing_evidence')
@@ -189,7 +192,7 @@ it('事实闭环：已有来源的引用错误仅返工 Writer，缺证据停止
     )
     const service = new StudioService(store, engine, true)
     try {
-      const first = service.startSnapshot(buildBuiltinDocument('content', true, issue), issue)
+      const first = service.startSnapshot(buildBuiltinDocument('content', issue), issue)
       for (let i = 0; i < 100; i++) {
         if (
           store.list().length === expected &&
@@ -300,7 +303,7 @@ it('自由编排实时事实必须具有可审查的研究、撰写与验收边�
 })
 
 it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得权限', () => {
-  const software = buildBuiltinDocument('software', true, '软件开发：查找最新技术文档并规划接口')
+  const software = buildBuiltinDocument('software', '软件开发：查找最新技术文档并规划接口')
   expect(software.definition.nodes.find((n) => n.id === 'requirements')?.config).toMatchObject({
     tools: ['webSearch', 'webFetch'],
   })
@@ -309,7 +312,7 @@ it('软件与审查模板按明确需求启用工具，Reviewer 不借此获得�
     source: 'testing',
     rework: { target: 'testing', maxRounds: 2 },
   })
-  const review = buildBuiltinDocument('review', false, '代码审查：const n=1')
+  const review = buildBuiltinDocument('review', '代码审查：const n=1')
   expect(review.definition.nodes.find((n) => n.id === 'materials')).toBeUndefined()
   expect(review.definition.nodes.find((n) => n.id === 'correctness')?.config).toMatchObject({
     tools: [],
@@ -349,6 +352,7 @@ it('仅采信单一来源、未截断且和实际远程工具记录一致的摘�
     idempotencyKey: 'r:v',
     input: issue,
     config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    executedUpstream: ['facts'],
     upstream: { writer: { text: '测试材料 ' + url }, facts: { evidence, toolResults: [record] } },
     signal: new AbortController().signal,
   }
@@ -405,6 +409,7 @@ it('最终稿引用未核实的搜索线索时，返工原因指明网址与未�
     idempotencyKey: 'r:v',
     input: issue,
     config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    executedUpstream: ['facts'],
     upstream: {
       writer: { text: '测试材料 ' + url + '，另引用搜索线索 ' + lead },
       facts: { evidence, toolResults: [record] },
@@ -489,6 +494,7 @@ it('仅真实回执中的完整延伸链接可独立标注，不作为事实证�
     idempotencyKey: 'r:v',
     input: issue,
     config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    executedUpstream: ['facts'],
     upstream: {
       writer: { text: writer },
       facts: { evidence, toolResults: [record] },
@@ -674,7 +680,7 @@ it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不
   expect(taskTools('计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('不联网计算平均值', true)).toEqual(['calculator'])
   expect(taskTools('粘贴 CSV 内容并计算平均值', true)).toEqual(['calculator'])
-  const doc = buildBuiltinDocument('content', false, issue, true)
+  const doc = buildBuiltinDocument('content', issue, true)
   expect(doc.definition.nodes.find((n) => n.id === 'facts')?.config).toMatchObject({
     tools: ['webSearch', 'webFetch'],
   })
@@ -689,9 +695,268 @@ it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不
   })
   const manual = buildBuiltinDocument(
     'knowledge',
-    false,
     { source: 'manual', text: '用户提供的原文', url },
     true,
   )
   expect(manual.definition.nodes.find((n) => n.id === 'read')?.executor).toBe('read-webpage')
+})
+
+it('真实核实入口拒绝人为联网回执，旧人工产物及返工复用不能冒充执行器回执', async () => {
+  const calls = networkFixture()
+  // 真实 SDK 前置提取成功，首次模型未及时返回。
+  const model = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      await delay(5000, undefined, { signal: options.abortSignal })
+      return answer('不应返回的正文')
+    },
+  })
+  const store = new StudioStore(':memory:')
+  const engine = new WorkflowEngine(createRegistry(model), { store })
+  const app = createApp({ engine, store, model })
+  const post = (path: string, body: unknown) =>
+    app.request('http://localhost' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const doc = emptyDocument('evidence-probe')
+  const fabricated = 'https://example.com/not-read'
+  const facts = {
+    ...defaultNode('agent', 'facts'),
+    timeoutMs: 300,
+    config: { prompt: '读取', tools: ['webFetch'], webProvider: 'tavily', maxSteps: 1 },
+  }
+  const writer = {
+    ...defaultNode('task', 'writer'),
+    config: { delayMs: 1, value: { text: '测试材料 ' + fabricated } },
+  }
+  const verify = {
+    ...defaultNode('verify', 'verify'),
+    config: { mode: 'judge', source: 'writer', evidenceSource: 'facts', criteria: ['可追溯事实'] },
+  }
+  doc.definition.nodes = [
+    defaultNode('start', 'start'),
+    facts,
+    writer,
+    verify,
+    defaultNode('end', 'end'),
+  ]
+  doc.definition.edges = [
+    { from: 'start', to: 'facts' },
+    { from: 'start', to: 'writer' },
+    { from: 'facts', to: 'verify' },
+    { from: 'writer', to: 'verify' },
+    { from: 'verify', to: 'end' },
+  ]
+  for (const [node, type] of [
+    [facts, 'agent'],
+    [writer, 'task'],
+    [verify, 'verify'],
+  ] as const) {
+    doc.layout.nodes[node.id] = { x: 10, y: 10 }
+    doc.meta[node.id] = { type, title: node.id }
+  }
+  try {
+    const started = await post('/api/runs/draft', { document: doc, input: url })
+    expect(started.status).toBe(201)
+    const { id } = (await started.json()) as WorkflowRun
+    await vi.waitFor(() => expect(store.read(id).status).toBe('uncertain'))
+    await delay(10)
+    const output = {
+      text: '人为文本',
+      evidence: [
+        {
+          url: fabricated,
+          title: '人为',
+          status: 'extracted',
+          summary: '测试材料',
+          publishedAt: null,
+          fetchedAt: new Date().toISOString(),
+        },
+      ],
+      toolResults: [
+        {
+          name: 'web_fetch',
+          status: 'succeeded',
+          output: { urls: [fabricated], excerpt: '测试材料', truncated: false },
+        },
+      ],
+      usage: { totalTokens: 1 },
+    }
+    const decision = { action: 'succeeded' as const, reason: '手工录入', output }
+    const denied = await post('/api/runs/' + id + '/nodes/facts/reconcile', {
+      ...decision,
+      expectedAttempt: 1,
+      continueRun: true,
+    })
+    expect(denied.status).toBe(400)
+    expect(store.read(id).nodes.facts).toMatchObject({ status: 'uncertain' })
+    expect(store.read(id).nodes.facts?.reconciliation).toBeUndefined()
+    // 模拟修复前已保存的人工补录，不改任何生产数据库或真实历史。
+    engine.reconcile(id, 'facts', decision)
+    await engine.resume(id)
+    expect(store.read(id).nodes.verify?.failure).toMatchObject({
+      code: 'acceptance_failed',
+      detail: { failureKind: 'missing_evidence', modelCalled: false },
+    })
+    expect(calls).toEqual(['https://api.tavily.com/extract'])
+    expect(model.doGenerateCalls).toHaveLength(1)
+    // 原来的人工结果可以被普通下游当文本使用，但复用到新一轮不会提升为联网证据。
+    const service = new StudioService(store, engine, true)
+    // 真实返工本来就拒绝重放存在未知尝试的目标；这里直接选择 Verify，facts 只复用。
+    const child = service.rework(id, 'verify', '重新验收')
+    await vi.waitFor(() => expect(store.read(child.id).status).toBe('failed'))
+    await delay(10)
+    expect(store.read(child.id).nodes.verify?.failure).toMatchObject({
+      code: 'acceptance_failed',
+      detail: { failureKind: 'missing_evidence', modelCalled: false },
+    })
+    expect(model.doGenerateCalls).toHaveLength(1)
+  } finally {
+    store.close()
+  }
+})
+
+it('明确拒绝搜索的模板任务不产生 Tavily 请求，已授权保存图的含义不变', async () => {
+  const calls = networkFixture()
+  const model = fixture(true)
+  const store = new StudioStore(':memory:')
+  const engine = new WorkflowEngine(createRegistry(model), { store })
+  const app = createApp({ engine, store, model })
+  try {
+    for (const text of [
+      '请不要搜索，撰写小米汽车公众号文章',
+      '无需搜索：写一篇最新产品新闻',
+      '不许检索，写公众号',
+      '不要联网，搜索只是主题',
+      "Don't search; write product news",
+    ]) {
+      expect(taskTools(text)).toEqual([])
+    }
+    expect(taskTools('搜索小米汽车近期公开新闻')).toEqual(['webSearch', 'webFetch'])
+    expect(taskTools('不要搜索，计算平均值')).toEqual(['calculator'])
+    const input = '请不要搜索，撰写小米汽车公众号文章'
+    const started = await app.request('http://localhost/api/runs/template/content', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input }),
+    })
+    expect(started.status).toBe(201)
+    const { id } = (await started.json()) as WorkflowRun
+    await vi.waitFor(() => expect(store.read(id).status).toBe('succeeded'))
+    await delay(10)
+    expect(calls).toEqual([])
+    expect(store.read(id).definition.nodes.some((n) => n.id === 'facts')).toBe(false)
+    // 保存并运行显式授权的工作流不会被重新解释为自动推荐。
+    const authorized = buildBuiltinDocument('content', issue, true)
+    const saved = store.createDocument(authorized)
+    const next = await app.request(
+      'http://localhost/api/workflows/' + saved.definition.id + '/runs',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ input: issue, version: saved.version }),
+      },
+    )
+    expect(next.status).toBe(201)
+    const nextId = ((await next.json()) as WorkflowRun).id
+    await vi.waitFor(() => expect(store.read(nextId).status).toBe('succeeded'))
+    await delay(10)
+    expect(calls).toEqual(['https://api.tavily.com/search', 'https://api.tavily.com/extract'])
+  } finally {
+    store.close()
+  }
+})
+
+it('超时与用户取消仅持久化已观测的工具回执和用量，不激活后续节点', async () => {
+  for (const mode of ['timeout', 'cancel'] as const) {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ results: [{ url, raw_content: '实际正文' }], usage: { credits: 1 } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        if (model.doGenerateCalls.length === 1)
+          return {
+            ...answer(''),
+            content: [
+              {
+                type: 'tool-call' as const,
+                toolCallId: 'c1',
+                toolName: 'calculator',
+                input: JSON.stringify({ operation: 'sum', values: [2, 3] }),
+              },
+            ],
+            finishReason: { unified: 'tool-calls' as const, raw: 'tool_calls' },
+          }
+        await delay(5000, undefined, { signal: options.abortSignal })
+        return answer('不应返回')
+      },
+    })
+    const store = new StudioStore(':memory:')
+    const engine = new WorkflowEngine(createRegistry(model), { store })
+    try {
+      const id = engine.createRun(
+        {
+          id: 'observed-interruption',
+          nodes: [
+            {
+              id: 'facts',
+              executor: 'agent',
+              timeoutMs: mode === 'timeout' ? 500 : 4000,
+              config: {
+                prompt: '读取并计算',
+                tools: ['webFetch', 'calculator'],
+                webProvider: 'tavily',
+                maxSteps: 2,
+              },
+            },
+            { id: 'end', executor: 'end' },
+          ],
+          edges: [{ from: 'facts', to: 'end' }],
+        },
+        url,
+      )
+      const task = engine.execute(id)
+      if (mode === 'cancel') {
+        await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2))
+        engine.cancel(id)
+      }
+      const run = await task
+      const actual = store.read(id)
+      expect(run.status).toBe('uncertain')
+      expect(actual.nodes.facts).toMatchObject({ status: 'uncertain', attempts: 1 })
+      expect(actual.nodes.facts?.output).toBeUndefined()
+      expect(actual.nodes.end?.attempts).toBe(0)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const failure = {
+        code: mode === 'timeout' ? 'timeout' : 'cancelled',
+        detail: {
+          network: { extractRequests: 1, extractCredits: 1 },
+          evidence: [expect.objectContaining({ url, status: 'extracted', summary: '实际正文' })],
+          toolResults: [
+            expect.objectContaining({ name: 'web_fetch', status: 'succeeded' }),
+            expect.objectContaining({ name: 'calculator', status: 'succeeded' }),
+          ],
+          usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
+          usagePartial: true,
+        },
+      }
+      expect(actual.nodes.facts?.failure).toMatchObject(failure)
+      expect(actual.nodes.facts?.attemptHistory?.[0]?.failure).toMatchObject(failure)
+      expect(runUsage(actual)).toMatchObject({
+        inputTokens: 2,
+        outputTokens: 1,
+        totalTokens: 3,
+        partial: true,
+      })
+      expect(
+        store.events(id).filter((e) => e.type === 'attempt_finished' && e.nodeId === 'facts'),
+      ).toHaveLength(1)
+      expect((await engine.resume(id)).status).toBe('uncertain')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      store.close()
+    }
+  }
 })

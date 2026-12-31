@@ -262,24 +262,22 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
     1,
     0,
     {
-      ...defaultNode('agent', 'source'),
+      ...defaultNode('task', 'source'),
       timeoutMs: 100,
-      config: {
-        prompt: 'P0_RECONCILE_TIMEOUT',
-        outputFields: [{ name: 'heading', description: '标题' }],
-      },
+      idempotent: false,
+      config: { delayMs: 2000 },
     },
     defaultNode('approval', 'approval'),
     {
       ...defaultNode('agent', 'report'),
       config: {
         prompt: '生成总结',
-        bindings: [{ name: 'evidence', source: 'upstream', nodeId: 'source', path: ['evidence'] }],
+        bindings: [{ name: 'facts', source: 'upstream', nodeId: 'source', path: ['facts'] }],
       },
     },
   )
   for (const [id, type, title] of [
-    ['source', 'agent', '核实源'],
+    ['source', 'task', '核实源'],
     ['approval', 'approval', '并行审批'],
     ['report', 'agent', '汇合报告'],
   ] as const) {
@@ -302,23 +300,14 @@ test('人工核实等待汇合时拒绝缺失字段，确认后恢复真实调�
   await expect(page.getByLabel('核实依据')).not.toBeVisible()
   await page.getByRole('button', { name: '高级：已取得实际输出' }).click()
   await page.getByLabel('核实依据').fill('已拿到实际产物')
-  await page.getByLabel('实际产物正文').fill('实际正文')
+  await page.getByLabel('核实输出').fill('')
   await expect(page.getByRole('button', { name: '确认实际结果' })).toBeDisabled()
-  await page.getByLabel('heading', { exact: true }).fill('实际标题')
-  await expect(page.getByRole('button', { name: '确认实际结果' })).toBeEnabled()
+  await page.getByLabel('核实输出').fill('{"text":"真实正文"}')
   await page.getByRole('button', { name: '确认实际结果' }).click()
-  await expect(page.getByRole('alert')).toContainText('evidence')
+  await expect(page.getByRole('alert')).toContainText('facts')
   await expect(page.getByTestId('run-status')).toHaveText('需核实')
   await capture(page, 'p0-reconcile-join-rejected')
-  await page.getByRole('button', { name: '复杂产物：使用 JSON' }).click()
-  await expect(page.getByLabel('核实输出')).toHaveValue(
-    '{"text":"实际正文","structured":{"heading":"实际标题"}}',
-  )
-  await page.getByLabel('核实输出').fill('null')
-  await expect(page.getByRole('button', { name: '确认实际结果' })).toBeDisabled()
-  await page
-    .getByLabel('核实输出')
-    .fill('{"text":"实际正文","structured":{"heading":"实际标题"},"evidence":[]}')
+  await page.getByLabel('核实输出').fill('{"text":"真实正文","facts":[]}')
   await page.getByRole('button', { name: '确认实际结果' }).click()
   await expect(page.getByTestId('run-status')).toHaveText('已暂停')
   await expect(

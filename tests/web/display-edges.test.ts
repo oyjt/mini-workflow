@@ -6,7 +6,7 @@ import { fromFlow, toFlow } from '../../web/src/lib/adapter.ts'
 import type { EdgeDefinition, NodeDefinition } from '../../src/types.ts'
 
 it('公众号事实模板仅折叠六条跨层直连；生成与两种自动布局保持完整定义及证据绑定', () => {
-  const doc = buildBuiltinDocument('content', false, '请生成小米汽车近期公开事实的公众号文章', true)
+  const doc = buildBuiltinDocument('content', '请生成小米汽车近期公开事实的公众号文章', true)
   const original = structuredClone(doc.definition)
   const folded = redundantDisplayEdges(original.nodes, original.edges)
   expect([...folded].sort()).toEqual([

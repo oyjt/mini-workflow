@@ -39,7 +39,7 @@ const reconcile = z.discriminatedUnion('action', [
     reason: z.string().trim().min(1).max(4000),
   }),
 ])
-export function runRoutes(service: StudioService, searchEnabled = false, remote = false) {
+export function runRoutes(service: StudioService) {
   const app = new Hono()
   app.get('/summary', (c) =>
     c.json(service.runSummaryPage(runSummaryQuerySchema.parse(c.req.query()))),
@@ -60,10 +60,7 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
   app.post('/template/:category', async (c) => {
     const category = categorySchema.exclude(['custom']).parse(c.req.param('category'))
     const { input } = z.strictObject({ input: z.json().default(null) }).parse(await c.req.json())
-    return c.json(
-      service.startSnapshot(buildBuiltinDocument(category, searchEnabled, input, remote), input),
-      201,
-    )
+    return c.json(service.startSnapshot(buildBuiltinDocument(category, input), input), 201)
   })
   app.post('/draft', async (c) => {
     const { document, input } = z
@@ -92,7 +89,7 @@ export function runRoutes(service: StudioService, searchEnabled = false, remote 
     })
     const doc =
       kind === 'tavily'
-        ? buildBuiltinDocument('knowledge', searchEnabled, input, remote)
+        ? buildBuiltinDocument('knowledge', input)
         : { ...runDocument(failed), version: 0 }
     return c.json(service.startSnapshot(validateDocument(doc), input, true), 201)
   })

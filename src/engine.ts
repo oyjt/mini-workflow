@@ -410,6 +410,28 @@ export class WorkflowEngine {
     })
   }
 
+  /** 返工复用结果沿冻结谱系追溯，不能把人工补录当作执行器成功回执。 */
+  private executedOutput(run: WorkflowRun, id: string): boolean {
+    const seen = new Set<string>()
+    let current = run
+    while (!seen.has(current.id)) {
+      seen.add(current.id)
+      const node = current.nodes[id]
+      if (node?.status !== 'succeeded') return false
+      const latest = node.attemptHistory?.at(-1)
+      if (latest?.status === 'succeeded' && latest.attempt === node.attempts) return true
+      if (!current.rework?.reused.includes(id) || node.attempts !== 0) return false
+      try {
+        const parent = this.store.read(current.rework.parentId)
+        if (!isDeepStrictEqual(node.output, parent.nodes[id]?.output)) return false
+        current = parent
+      } catch {
+        return false
+      }
+    }
+    return false
+  }
+
   private async invoke(
     run: WorkflowRun,
     id: string,
@@ -423,12 +445,16 @@ export class WorkflowEngine {
       ? setTimeout(() => controller.abort(new TimeoutError()), definition.timeoutMs)
       : undefined
     try {
+      const input = executionInput(run, id, graph)
       const output = await this.registry.get(definition.executor!)({
         runId: run.id,
         nodeId: id,
         attempt,
         idempotencyKey: run.id + ':' + id,
-        ...executionInput(run, id, graph),
+        ...input,
+        executedUpstream: Object.keys(input.upstream).filter((source) =>
+          this.executedOutput(run, source),
+        ),
         signal,
       })
       signal.throwIfAborted()
@@ -444,6 +470,13 @@ export class WorkflowEngine {
             : String(error)
       const uncertain =
         error instanceof UncertainExecutionError || (signal.aborted && !definition.idempotent)
+      // 中断的状态和错误码仍由 Core 决定；可信执行器已观测的回执/用量仅保留为失败详情。
+      const interruption = (code: 'timeout' | 'cancelled'): NodeFailure => ({
+        code,
+        ...(error instanceof ExecutorFailure && error.failure.detail !== undefined
+          ? { detail: error.failure.detail }
+          : {}),
+      })
       if (signal.aborted && !timedOut) {
         const status = uncertain ? 'uncertain' : 'cancelled'
         return {
@@ -452,7 +485,7 @@ export class WorkflowEngine {
           status,
           error: message,
           attemptStatus: status,
-          failure: { code: 'cancelled' },
+          failure: interruption('cancelled'),
         }
       }
       if (
@@ -466,7 +499,7 @@ export class WorkflowEngine {
           status: 'retry_wait',
           error: message,
           attemptStatus: uncertain ? 'uncertain' : 'failed',
-          ...(timedOut ? { failure: { code: 'timeout' } } : {}),
+          ...(timedOut ? { failure: interruption('timeout') } : {}),
         }
       const status = uncertain ? 'uncertain' : 'failed'
       return {
@@ -476,7 +509,7 @@ export class WorkflowEngine {
         error: message,
         attemptStatus: status,
         ...(timedOut
-          ? { failure: { code: 'timeout' } }
+          ? { failure: interruption('timeout') }
           : !signal.aborted && error instanceof ExecutorFailure
             ? { failure: error.failure }
             : {}),

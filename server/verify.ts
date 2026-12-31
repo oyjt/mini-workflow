@@ -415,6 +415,11 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         },
       })
     }
+    if (!ctx.executedUpstream?.includes(config.evidenceSource))
+      rejectEvidence(
+        'missing_evidence',
+        '证据来源没有可信的成功执行回执；人工补录不可作为已核验原文。',
+      )
     if (!source)
       rejectEvidence('invalid_evidence', '证据来源结构异常；请重新获取可靠原文或补充资料。')
     if (!verified?.length)
@@ -577,8 +582,19 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       })
     }
   } catch (error) {
-    ctx.signal.throwIfAborted()
     if (error instanceof ExecutorFailure) throw error
+    if (ctx.signal.aborted) {
+      if (NoObjectGeneratedError.isInstance(error)) usage = measuredUsage(error.usage)
+      throw new ExecutorFailure('验收模型执行已中断', {
+        code: 'cancelled',
+        detail: {
+          model: modelName(model),
+          usage,
+          usagePartial: true,
+          maxOutputTokens: maxOutputTokens ?? null,
+        },
+      })
+    }
     if (NoObjectGeneratedError.isInstance(error)) {
       usage = measuredUsage(error.usage)
       if (error.finishReason === 'length') throw outputLimitFailure()
