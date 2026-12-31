@@ -41,6 +41,7 @@ import {
 import { idSchema } from '../src/schema.ts'
 import {
   classifyTask,
+  deniesNetwork,
   generationCategorySchema,
   taskTools,
   workflowTemplate,
@@ -107,10 +108,8 @@ export function buildGeneratedDocument(
       n.type === 'read-webpage' &&
       !permitted.includes('readWebpage') &&
       (permitted.includes('webFetch') ||
-        (typeof task === 'string' &&
-          /不联网|不要联网|无需联网|禁止联网|禁止搜索|不搜索|纯润色|润色|校对|格式转换|翻译|offline|no web|without search/i.test(
-            task,
-          )))
+        deniesNetwork(task) ||
+        (typeof task === 'string' && /纯润色|润色|校对|格式转换|翻译/i.test(task)))
     )
       throw Error('纯文本任务不允许生成网页读取节点')
     if (n.type === 'agent')

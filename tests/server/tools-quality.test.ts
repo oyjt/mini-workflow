@@ -816,3 +816,54 @@ it('真实核实入口拒绝人为联网回执，旧人工产物及返工复用�
     store.close()
   }
 })
+
+it('明确拒绝搜索的模板任务不产生 Tavily 请求，已授权保存图的含义不变', async () => {
+  const calls = networkFixture()
+  const model = fixture(true)
+  const store = new StudioStore(':memory:')
+  const engine = new WorkflowEngine(createRegistry(model), { store })
+  const app = createApp({ engine, store, model })
+  try {
+    for (const text of [
+      '请不要搜索，撰写小米汽车公众号文章',
+      '无需搜索：写一篇最新产品新闻',
+      '不许检索，写公众号',
+      '不要联网，搜索只是主题',
+      "Don't search; write product news",
+    ]) {
+      expect(taskTools(text)).toEqual([])
+    }
+    expect(taskTools('搜索小米汽车近期公开新闻')).toEqual(['webSearch', 'webFetch'])
+    expect(taskTools('不要搜索，计算平均值')).toEqual(['calculator'])
+    const input = '请不要搜索，撰写小米汽车公众号文章'
+    const started = await app.request('http://localhost/api/runs/template/content', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input }),
+    })
+    expect(started.status).toBe(201)
+    const { id } = (await started.json()) as WorkflowRun
+    await vi.waitFor(() => expect(store.read(id).status).toBe('succeeded'))
+    await delay(10)
+    expect(calls).toEqual([])
+    expect(store.read(id).definition.nodes.some((n) => n.id === 'facts')).toBe(false)
+    // 保存并运行显式授权的工作流不会被重新解释为自动推荐。
+    const authorized = buildBuiltinDocument('content', false, issue, true)
+    const saved = store.createDocument(authorized)
+    const next = await app.request(
+      'http://localhost/api/workflows/' + saved.definition.id + '/runs',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ input: issue, version: saved.version }),
+      },
+    )
+    expect(next.status).toBe(201)
+    const nextId = ((await next.json()) as WorkflowRun).id
+    await vi.waitFor(() => expect(store.read(nextId).status).toBe('succeeded'))
+    await delay(10)
+    expect(calls).toEqual(['https://api.tavily.com/search', 'https://api.tavily.com/extract'])
+  } finally {
+    store.close()
+  }
+})
