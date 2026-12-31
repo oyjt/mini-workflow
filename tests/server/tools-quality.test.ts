@@ -15,6 +15,7 @@ import { StudioService } from '../../server/service.ts'
 import { createApp } from '../../server/app.ts'
 import { defaultNode, emptyDocument } from '../../studio/document.ts'
 import { executeVerify } from '../../server/verify.ts'
+import { runUsage } from '../../studio/run-usage.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ExecutorContext, WorkflowRun } from '../../src/types.ts'
 const usage = {
@@ -865,5 +866,98 @@ it('明确拒绝搜索的模板任务不产生 Tavily 请求，已授权保存�
     expect(calls).toEqual(['https://api.tavily.com/search', 'https://api.tavily.com/extract'])
   } finally {
     store.close()
+  }
+})
+
+it('超时与用户取消仅持久化已观测的工具回执和用量，不激活后续节点', async () => {
+  for (const mode of ['timeout', 'cancel'] as const) {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ results: [{ url, raw_content: '实际正文' }], usage: { credits: 1 } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        if (model.doGenerateCalls.length === 1)
+          return {
+            ...answer(''),
+            content: [
+              {
+                type: 'tool-call' as const,
+                toolCallId: 'c1',
+                toolName: 'calculator',
+                input: JSON.stringify({ operation: 'sum', values: [2, 3] }),
+              },
+            ],
+            finishReason: { unified: 'tool-calls' as const, raw: 'tool_calls' },
+          }
+        await delay(5000, undefined, { signal: options.abortSignal })
+        return answer('不应返回')
+      },
+    })
+    const store = new StudioStore(':memory:')
+    const engine = new WorkflowEngine(createRegistry(model), { store })
+    try {
+      const id = engine.createRun(
+        {
+          id: 'observed-interruption',
+          nodes: [
+            {
+              id: 'facts',
+              executor: 'agent',
+              timeoutMs: mode === 'timeout' ? 500 : 4000,
+              config: {
+                prompt: '读取并计算',
+                tools: ['webFetch', 'calculator'],
+                webProvider: 'tavily',
+                maxSteps: 2,
+              },
+            },
+            { id: 'end', executor: 'end' },
+          ],
+          edges: [{ from: 'facts', to: 'end' }],
+        },
+        url,
+      )
+      const task = engine.execute(id)
+      if (mode === 'cancel') {
+        await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2))
+        engine.cancel(id)
+      }
+      const run = await task
+      const actual = store.read(id)
+      expect(run.status).toBe('uncertain')
+      expect(actual.nodes.facts).toMatchObject({ status: 'uncertain', attempts: 1 })
+      expect(actual.nodes.facts?.output).toBeUndefined()
+      expect(actual.nodes.end?.attempts).toBe(0)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const failure = {
+        code: mode === 'timeout' ? 'timeout' : 'cancelled',
+        detail: {
+          network: { extractRequests: 1, extractCredits: 1 },
+          evidence: [expect.objectContaining({ url, status: 'extracted', summary: '实际正文' })],
+          toolResults: [
+            expect.objectContaining({ name: 'web_fetch', status: 'succeeded' }),
+            expect.objectContaining({ name: 'calculator', status: 'succeeded' }),
+          ],
+          usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
+          usagePartial: true,
+        },
+      }
+      expect(actual.nodes.facts?.failure).toMatchObject(failure)
+      expect(actual.nodes.facts?.attemptHistory?.[0]?.failure).toMatchObject(failure)
+      expect(runUsage(actual)).toMatchObject({
+        inputTokens: 2,
+        outputTokens: 1,
+        totalTokens: 3,
+        partial: true,
+      })
+      expect(
+        store.events(id).filter((e) => e.type === 'attempt_finished' && e.nodeId === 'facts'),
+      ).toHaveLength(1)
+      expect((await engine.resume(id)).status).toBe('uncertain')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      store.close()
+    }
   }
 })

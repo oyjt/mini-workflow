@@ -766,7 +766,12 @@ export async function executeAgent(
           throw new AgentToolError('Tavily 未能读取要求的公开原文；请提供可访问的来源或粘贴正文')
       }
     } catch (error) {
-      ctx.signal.throwIfAborted()
+      // 已取得的 Tavily 结果与请求计数不因后续取消而丢失；未返回的结果仍未知。
+      if (ctx.signal.aborted)
+        throw new ExecutorFailure('联网执行已中断', {
+          code: 'cancelled',
+          detail: { network, evidence, toolResults, modelCalled: false, usage: measuredUsage() },
+        })
       if (error instanceof ExecutorFailure) throw error
       const message =
         error instanceof AgentToolError || error instanceof WebpageError
@@ -903,7 +908,7 @@ export async function executeAgent(
       abortSignal: ctx.signal,
     })
   const result = await runAgent().catch((error: unknown) => {
-    ctx.signal.throwIfAborted()
+    // 保留中断前已报告的 step 与网络回执；Core 负责 timeout/cancelled/uncertain。
     // 不记录供应商异常名称、正文、响应或请求头。
     const errorUsage = NoObjectGeneratedError.isInstance(error)
       ? measuredUsage(error.usage)
@@ -920,7 +925,26 @@ export async function executeAgent(
     const invalidOutput =
       finishReason !== 'error' &&
       (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error))
-    const provider = providerFailureDetail(error)
+    const provider = ctx.signal.aborted ? {} : providerFailureDetail(error)
+    const observedDetail = {
+      model: modelName(model),
+      usagePartial: true,
+      maxOutputTokens: maxOutputTokens ?? null,
+      ...(finishReason ? { finishReason } : {}),
+      ...networkDetail,
+      evidence,
+      toolResults,
+      usage: {
+        inputTokens: sum('inputTokens'),
+        outputTokens: sum('outputTokens'),
+        totalTokens: sum('totalTokens'),
+      },
+    }
+    if (ctx.signal.aborted)
+      throw new ExecutorFailure('AI Agent 执行已中断', {
+        code: 'cancelled',
+        detail: observedDetail,
+      })
     const message =
       finishReason === 'length'
         ? 'Agent 输出达到单次长度限制，产物不完整；请提高输出 Token 预算后重新运行。'
@@ -940,25 +964,14 @@ export async function executeAgent(
               ? 'invalid_output'
               : 'model_error',
       detail: {
-        model: modelName(model),
-        usagePartial: true,
-        maxOutputTokens: maxOutputTokens ?? null,
-        ...(finishReason ? { finishReason } : {}),
+        ...observedDetail,
         ...provider,
-        ...networkDetail,
-        evidence,
-        toolResults,
         ...(toolFailure
           ? {
               tool: failedTool,
               reason: toolFailure instanceof WebpageError ? toolFailure.kind : 'tool_error',
             }
           : {}),
-        usage: {
-          inputTokens: sum('inputTokens'),
-          outputTokens: sum('outputTokens'),
-          totalTokens: sum('totalTokens'),
-        },
       },
     })
   })

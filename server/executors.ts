@@ -108,8 +108,8 @@ export function createRegistry(
       try {
         return await executeAgent(selected, ctx, articleReader)
       } catch (error) {
-        ctx.signal.throwIfAborted()
         if (error instanceof ExecutorFailure) throw error
+        ctx.signal.throwIfAborted()
         // API 错误可能含有模型凭据或完整请求体，不保存原始异常。
         throw new ExecutorFailure('AI Agent 执行失败，请检查模型配置、服务状态和输入。', {
           code: 'model_error',

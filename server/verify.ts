@@ -582,8 +582,19 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
       })
     }
   } catch (error) {
-    ctx.signal.throwIfAborted()
     if (error instanceof ExecutorFailure) throw error
+    if (ctx.signal.aborted) {
+      if (NoObjectGeneratedError.isInstance(error)) usage = measuredUsage(error.usage)
+      throw new ExecutorFailure('验收模型执行已中断', {
+        code: 'cancelled',
+        detail: {
+          model: modelName(model),
+          usage,
+          usagePartial: true,
+          maxOutputTokens: maxOutputTokens ?? null,
+        },
+      })
+    }
     if (NoObjectGeneratedError.isInstance(error)) {
       usage = measuredUsage(error.usage)
       if (error.finishReason === 'length') throw outputLimitFailure()

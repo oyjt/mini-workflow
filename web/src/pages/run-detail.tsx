@@ -206,7 +206,15 @@ const resultViewSchema = z.object({
   error: z.string().optional(),
   output: z.unknown().optional(),
 })
-function ToolResultView({ value, config }: { value: unknown; config?: unknown }) {
+function ToolResultView({
+  value,
+  config,
+  historical = false,
+}: {
+  value: unknown
+  config?: unknown
+  historical?: boolean
+}) {
   const data = z
     .object({
       toolResults: z.array(resultViewSchema).optional(),
@@ -249,7 +257,9 @@ function ToolResultView({ value, config }: { value: unknown; config?: unknown })
   }
   return (
     <section className="space-y-2 rounded-lg border p-3 text-xs" aria-label="实际工具与证据">
-      <h3 className="font-semibold">实际工具与证据</h3>
+      <h3 className="font-semibold">
+        {historical ? '复用产物中的历史工具记录（本轮未执行）' : '实际工具与证据'}
+      </h3>
       {allowed?.length ? (
         <p className="text-muted-foreground">
           授权：{allowed.map((t) => toolLabels[t]).join('、')}
@@ -386,10 +396,12 @@ function OutputView({
   title,
   value,
   verification = false,
+  manual = false,
 }: {
   title: string
   value: unknown
   verification?: boolean
+  manual?: boolean
 }) {
   const text =
     typeof value === 'string'
@@ -400,7 +412,7 @@ function OutputView({
           typeof value.text === 'string'
         ? value.text
         : undefined
-  const usage = reportUsage(value)
+  const usage = manual ? undefined : reportUsage(value)
   if (verification && verificationSchema.safeParse(value).success)
     return (
       <div className="space-y-2">
@@ -436,6 +448,11 @@ function OutputView({
           </Collapsible>
         )}
       {usage && <UsageView usage={usage} />}
+      {manual && (
+        <p className="rounded-md bg-muted p-2 text-xs">
+          用户手工补录产物，不是模型或联网工具的实际执行回执。
+        </p>
+      )}
       {value !== null &&
         typeof value === 'object' &&
         'provider' in value &&
@@ -465,7 +482,8 @@ function OutputView({
               : '已请求，服务商未报告完整搜索次数'}
           </p>
         )}
-      {typeof value === 'object' &&
+      {!manual &&
+        typeof value === 'object' &&
         value !== null &&
         'model' in value &&
         typeof value.model === 'string' && (
@@ -564,6 +582,9 @@ function RunDetailContent() {
     node = run.nodes[selected],
     def = run.definition.nodes.find((n) => n.id === selected),
     meta = doc.meta[selected]
+  const manualOutput =
+    node?.reconciliation?.action === 'succeeded' &&
+    node.attemptHistory?.at(-1)?.status !== 'succeeded'
   const action = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     try {
@@ -1188,6 +1209,14 @@ function RunDetailContent() {
                   {reportUsage(node.failure.detail) && (
                     <UsageView usage={reportUsage(node.failure.detail)!} />
                   )}
+                  {node.failure.detail &&
+                    typeof node.failure.detail === 'object' &&
+                    'usagePartial' in node.failure.detail &&
+                    node.failure.detail.usagePartial === true && (
+                      <p className="text-xs text-muted-foreground">
+                        仅显示中断前已报告的部分用量；未报告部分未知。
+                      </p>
+                    )}
                 </div>
               )}
               {run.rework?.reused.includes(selected) && (
@@ -1232,9 +1261,11 @@ function RunDetailContent() {
                 title="输出 / 产物"
                 value={node.output}
                 verification={def.executor === 'verify'}
+                manual={manualOutput}
               />
               <ToolResultView
-                value={node.output ?? node.failure?.detail}
+                value={manualOutput ? node.failure?.detail : (node.output ?? node.failure?.detail)}
+                historical={run.rework?.reused.includes(selected)}
                 config={def?.executor === 'agent' ? def.config : undefined}
               />
               {node.failure?.detail &&

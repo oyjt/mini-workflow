@@ -470,6 +470,13 @@ export class WorkflowEngine {
             : String(error)
       const uncertain =
         error instanceof UncertainExecutionError || (signal.aborted && !definition.idempotent)
+      // 中断的状态和错误码仍由 Core 决定；可信执行器已观测的回执/用量仅保留为失败详情。
+      const interruption = (code: 'timeout' | 'cancelled'): NodeFailure => ({
+        code,
+        ...(error instanceof ExecutorFailure && error.failure.detail !== undefined
+          ? { detail: error.failure.detail }
+          : {}),
+      })
       if (signal.aborted && !timedOut) {
         const status = uncertain ? 'uncertain' : 'cancelled'
         return {
@@ -478,7 +485,7 @@ export class WorkflowEngine {
           status,
           error: message,
           attemptStatus: status,
-          failure: { code: 'cancelled' },
+          failure: interruption('cancelled'),
         }
       }
       if (
@@ -492,7 +499,7 @@ export class WorkflowEngine {
           status: 'retry_wait',
           error: message,
           attemptStatus: uncertain ? 'uncertain' : 'failed',
-          ...(timedOut ? { failure: { code: 'timeout' } } : {}),
+          ...(timedOut ? { failure: interruption('timeout') } : {}),
         }
       const status = uncertain ? 'uncertain' : 'failed'
       return {
@@ -502,7 +509,7 @@ export class WorkflowEngine {
         error: message,
         attemptStatus: status,
         ...(timedOut
-          ? { failure: { code: 'timeout' } }
+          ? { failure: interruption('timeout') }
           : !signal.aborted && error instanceof ExecutorFailure
             ? { failure: error.failure }
             : {}),
