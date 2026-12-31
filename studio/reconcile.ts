@@ -38,6 +38,18 @@ export function validateReconcileOutput(
         message: 'Agent 核实输出必须包含非空 text 字符串，请填写真实产物。',
       } as const
     const fields = config?.outputFields ?? []
+    // 人工只补录产品正文及声明字段；模型、计量、网络和工具回执始终由执行器提供。
+    if (
+      value === null ||
+      typeof value !== 'object' ||
+      Array.isArray(value) ||
+      Object.keys(value).some((key) => key !== 'text' && (key !== 'structured' || !fields.length))
+    )
+      return {
+        ok: false,
+        reason: 'agent_output',
+        message: '人工核实仅允许正文 text 与声明的 structured 字段，不能补录工具回执、来源或用量。',
+      } as const
     if (fields.length) {
       const structured = readPath(value, ['structured']).value
       if (

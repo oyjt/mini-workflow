@@ -12,9 +12,11 @@ import { WorkflowEngine } from '../../src/engine.ts'
 import { createRegistry } from '../../server/executors.ts'
 import { StudioStore } from '../../server/storage.ts'
 import { StudioService } from '../../server/service.ts'
+import { createApp } from '../../server/app.ts'
+import { defaultNode, emptyDocument } from '../../studio/document.ts'
 import { executeVerify } from '../../server/verify.ts'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { ExecutorContext } from '../../src/types.ts'
+import type { ExecutorContext, WorkflowRun } from '../../src/types.ts'
 const usage = {
   inputTokens: { total: 2, noCache: 2, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 1, text: 1, reasoning: undefined },
@@ -349,6 +351,7 @@ it('仅采信单一来源、未截断且和实际远程工具记录一致的摘�
     idempotencyKey: 'r:v',
     input: issue,
     config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    executedUpstream: ['facts'],
     upstream: { writer: { text: '测试材料 ' + url }, facts: { evidence, toolResults: [record] } },
     signal: new AbortController().signal,
   }
@@ -405,6 +408,7 @@ it('最终稿引用未核实的搜索线索时，返工原因指明网址与未�
     idempotencyKey: 'r:v',
     input: issue,
     config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    executedUpstream: ['facts'],
     upstream: {
       writer: { text: '测试材料 ' + url + '，另引用搜索线索 ' + lead },
       facts: { evidence, toolResults: [record] },
@@ -489,6 +493,7 @@ it('仅真实回执中的完整延伸链接可独立标注，不作为事实证�
     idempotencyKey: 'r:v',
     input: issue,
     config: { mode: 'judge', criteria: ['实际证据'], source: 'writer', evidenceSource: 'facts' },
+    executedUpstream: ['facts'],
     upstream: {
       writer: { text: writer },
       facts: { evidence, toolResults: [record] },
@@ -694,4 +699,120 @@ it('Tavily 事实模板明确授权远程提取；离线、附件和旧文档不
     true,
   )
   expect(manual.definition.nodes.find((n) => n.id === 'read')?.executor).toBe('read-webpage')
+})
+
+it('真实核实入口拒绝人为联网回执，旧人工产物及返工复用不能冒充执行器回执', async () => {
+  const calls = networkFixture()
+  // 真实 SDK 前置提取成功，首次模型未及时返回。
+  const model = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      await delay(5000, undefined, { signal: options.abortSignal })
+      return answer('不应返回的正文')
+    },
+  })
+  const store = new StudioStore(':memory:')
+  const engine = new WorkflowEngine(createRegistry(model), { store })
+  const app = createApp({ engine, store, model })
+  const post = (path: string, body: unknown) =>
+    app.request('http://localhost' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const doc = emptyDocument('evidence-probe')
+  const fabricated = 'https://example.com/not-read'
+  const facts = {
+    ...defaultNode('agent', 'facts'),
+    timeoutMs: 300,
+    config: { prompt: '读取', tools: ['webFetch'], webProvider: 'tavily', maxSteps: 1 },
+  }
+  const writer = {
+    ...defaultNode('task', 'writer'),
+    config: { delayMs: 1, value: { text: '测试材料 ' + fabricated } },
+  }
+  const verify = {
+    ...defaultNode('verify', 'verify'),
+    config: { mode: 'judge', source: 'writer', evidenceSource: 'facts', criteria: ['可追溯事实'] },
+  }
+  doc.definition.nodes = [
+    defaultNode('start', 'start'),
+    facts,
+    writer,
+    verify,
+    defaultNode('end', 'end'),
+  ]
+  doc.definition.edges = [
+    { from: 'start', to: 'facts' },
+    { from: 'start', to: 'writer' },
+    { from: 'facts', to: 'verify' },
+    { from: 'writer', to: 'verify' },
+    { from: 'verify', to: 'end' },
+  ]
+  for (const [node, type] of [
+    [facts, 'agent'],
+    [writer, 'task'],
+    [verify, 'verify'],
+  ] as const) {
+    doc.layout.nodes[node.id] = { x: 10, y: 10 }
+    doc.meta[node.id] = { type, title: node.id }
+  }
+  try {
+    const started = await post('/api/runs/draft', { document: doc, input: url })
+    expect(started.status).toBe(201)
+    const { id } = (await started.json()) as WorkflowRun
+    await vi.waitFor(() => expect(store.read(id).status).toBe('uncertain'))
+    await delay(10)
+    const output = {
+      text: '人为文本',
+      evidence: [
+        {
+          url: fabricated,
+          title: '人为',
+          status: 'extracted',
+          summary: '测试材料',
+          publishedAt: null,
+          fetchedAt: new Date().toISOString(),
+        },
+      ],
+      toolResults: [
+        {
+          name: 'web_fetch',
+          status: 'succeeded',
+          output: { urls: [fabricated], excerpt: '测试材料', truncated: false },
+        },
+      ],
+      usage: { totalTokens: 1 },
+    }
+    const decision = { action: 'succeeded' as const, reason: '手工录入', output }
+    const denied = await post('/api/runs/' + id + '/nodes/facts/reconcile', {
+      ...decision,
+      expectedAttempt: 1,
+      continueRun: true,
+    })
+    expect(denied.status).toBe(400)
+    expect(store.read(id).nodes.facts).toMatchObject({ status: 'uncertain' })
+    expect(store.read(id).nodes.facts?.reconciliation).toBeUndefined()
+    // 模拟修复前已保存的人工补录，不改任何生产数据库或真实历史。
+    engine.reconcile(id, 'facts', decision)
+    await engine.resume(id)
+    expect(store.read(id).nodes.verify?.failure).toMatchObject({
+      code: 'acceptance_failed',
+      detail: { failureKind: 'missing_evidence', modelCalled: false },
+    })
+    expect(calls).toEqual(['https://api.tavily.com/extract'])
+    expect(model.doGenerateCalls).toHaveLength(1)
+    // 原来的人工结果可以被普通下游当文本使用，但复用到新一轮不会提升为联网证据。
+    const service = new StudioService(store, engine, true)
+    // 真实返工本来就拒绝重放存在未知尝试的目标；这里直接选择 Verify，facts 只复用。
+    const child = service.rework(id, 'verify', '重新验收')
+    await vi.waitFor(() => expect(store.read(child.id).status).toBe('failed'))
+    await delay(10)
+    expect(store.read(child.id).nodes.verify?.failure).toMatchObject({
+      code: 'acceptance_failed',
+      detail: { failureKind: 'missing_evidence', modelCalled: false },
+    })
+    expect(model.doGenerateCalls).toHaveLength(1)
+  } finally {
+    store.close()
+  }
 })

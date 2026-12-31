@@ -147,6 +147,8 @@ export interface ExecutorContext {
   idempotencyKey: string
   input: JsonValue
   upstream: Readonly<Record<string, JsonValue>>
+  /** 已持久化成功执行的直接上游；人工核实的产物不属于执行回执。 */
+  executedUpstream?: readonly string[]
   config: JsonValue
   signal: AbortSignal
 }

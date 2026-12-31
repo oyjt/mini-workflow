@@ -150,6 +150,7 @@ export function ReconcilePanel({
           <CollapsibleContent className="space-y-2 pt-2">
             <p className="text-xs text-muted-foreground">
               仅补录你确实拿到的真实结果，不要猜测。
+              {agent ? '仅可填写正文与声明字段；不补造联网来源、工具回执或用量。' : ''}
               {required.length ? '已知下游依赖：' + formatPaths(required) + '。' : ''}
             </p>
             <label className="block space-y-1 text-xs">

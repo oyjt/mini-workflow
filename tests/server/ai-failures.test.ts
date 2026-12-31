@@ -49,7 +49,7 @@ async function generate(model: MockLanguageModelV4 | null) {
     store.close()
   }
 }
-const flow = (executor: 'agent' | 'verify', timeoutMs?: number): WorkflowDefinition => ({
+const flow = (executor: 'agent' | 'verify' | 'effect', timeoutMs?: number): WorkflowDefinition => ({
   id: 'failure-flow',
   nodes: [
     {
@@ -228,6 +228,9 @@ describe('AI 生成及节点安全错误协议', () => {
       const engine = new WorkflowEngine(createRegistry(model), { store })
       const app = createApp({ store, engine, model })
       const definition = flow('agent', 25)
+      definition.nodes.find((n) => n.id === 'model')!.config = {
+        outputFields: [{ name: 'use', description: '是否启用分支' }],
+      }
       definition.nodes.push({
         id: 'report',
         executor: 'agent',
@@ -238,7 +241,7 @@ describe('AI 生成及节点安全错误协议', () => {
       definition.edges.push({
         from: 'model',
         to: 'report',
-        when: { op: 'eq', path: ['use'], value: true },
+        when: { op: 'eq', path: ['structured', 'use'], value: 'yes' },
       })
       const id = engine.createRun(definition)
       expect((await engine.execute(id)).status).toBe('uncertain')
@@ -253,11 +256,11 @@ describe('AI 生成及节点安全错误协议', () => {
             expectedAttempt: 1,
           }),
         })
-      for (const output of [null, { text: '真实正文', use: true }]) {
+      for (const output of [null, { text: '真实正文', structured: { use: 'yes' } }]) {
         expect((await submit(output)).status).toBe(400)
         expect(engine.getRun(id).nodes.model?.status).toBe('uncertain')
       }
-      expect((await submit({ text: '真实正文', use: false })).status).toBe(200)
+      expect((await submit({ text: '真实正文', structured: { use: 'no' } })).status).toBe(200)
       expect(engine.getRun(id).nodes.model?.status).toBe('succeeded')
     } finally {
       store.close()
@@ -275,10 +278,12 @@ describe('AI 生成及节点安全错误协议', () => {
             return answer('恢复后的真实产物')
           },
         })
-        const engine = new WorkflowEngine(createRegistry(model), { store })
+        const registry = createRegistry(model).register('effect', () => {
+          throw new UncertainExecutionError('回执丢失')
+        })
+        const engine = new WorkflowEngine(registry, { store })
         const app = createApp({ store, engine, model })
-        const definition = flow('agent', 25)
-        definition.nodes.find((n) => n.id === 'model')!.config = { prompt: '待核实源' }
+        const definition = flow('effect', 25)
         definition.nodes.push(
           { id: 'other', kind: 'approval' },
           {
@@ -287,9 +292,7 @@ describe('AI 生成及节点安全错误协议', () => {
             join,
             config: {
               prompt: '总结正文',
-              bindings: [
-                { name: 'facts', source: 'upstream', nodeId: 'model', path: ['evidence'] },
-              ],
+              bindings: [{ name: 'facts', source: 'upstream', nodeId: 'model', path: ['facts'] }],
             },
           },
         )
@@ -311,7 +314,7 @@ describe('AI 生成及节点安全错误协议', () => {
           })
         expect((await submit({ text: '真实正文' })).status).toBe(400)
         expect(engine.getRun(id).nodes.model?.status).toBe('uncertain')
-        expect((await submit({ text: '真实正文', evidence: [] })).status).toBe(200)
+        expect((await submit({ text: '真实正文', facts: [] })).status).toBe(200)
         engine.approve(id, 'other', { approved: true })
         const done = await engine.resume(id)
         expect(done.status).toBe('succeeded')

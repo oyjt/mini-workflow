@@ -410,6 +410,28 @@ export class WorkflowEngine {
     })
   }
 
+  /** 返工复用结果沿冻结谱系追溯，不能把人工补录当作执行器成功回执。 */
+  private executedOutput(run: WorkflowRun, id: string): boolean {
+    const seen = new Set<string>()
+    let current = run
+    while (!seen.has(current.id)) {
+      seen.add(current.id)
+      const node = current.nodes[id]
+      if (node?.status !== 'succeeded') return false
+      const latest = node.attemptHistory?.at(-1)
+      if (latest?.status === 'succeeded' && latest.attempt === node.attempts) return true
+      if (!current.rework?.reused.includes(id) || node.attempts !== 0) return false
+      try {
+        const parent = this.store.read(current.rework.parentId)
+        if (!isDeepStrictEqual(node.output, parent.nodes[id]?.output)) return false
+        current = parent
+      } catch {
+        return false
+      }
+    }
+    return false
+  }
+
   private async invoke(
     run: WorkflowRun,
     id: string,
@@ -423,12 +445,16 @@ export class WorkflowEngine {
       ? setTimeout(() => controller.abort(new TimeoutError()), definition.timeoutMs)
       : undefined
     try {
+      const input = executionInput(run, id, graph)
       const output = await this.registry.get(definition.executor!)({
         runId: run.id,
         nodeId: id,
         attempt,
         idempotencyKey: run.id + ':' + id,
-        ...executionInput(run, id, graph),
+        ...input,
+        executedUpstream: Object.keys(input.upstream).filter((source) =>
+          this.executedOutput(run, source),
+        ),
         signal,
       })
       signal.throwIfAborted()

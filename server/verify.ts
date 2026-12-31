@@ -415,6 +415,11 @@ export async function executeVerify(ctx: ExecutorContext, model?: LanguageModel)
         },
       })
     }
+    if (!ctx.executedUpstream?.includes(config.evidenceSource))
+      rejectEvidence(
+        'missing_evidence',
+        '证据来源没有可信的成功执行回执；人工补录不可作为已核验原文。',
+      )
     if (!source)
       rejectEvidence('invalid_evidence', '证据来源结构异常；请重新获取可靠原文或补充资料。')
     if (!verified?.length)
